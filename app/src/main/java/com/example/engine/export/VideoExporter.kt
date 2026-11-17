@@ -30,7 +30,20 @@ import kotlin.math.min
 enum class CodecProfile(val label: String, val mimeType: String) {
   AUTO("Auto (Best Performance)", "auto"),
   H264_AVC("H.264 / AVC (Universal)", MediaFormat.MIMETYPE_VIDEO_AVC),
-  H265_HEVC("H.265 / HEVC (High Efficiency 4K)", MediaFormat.MIMETYPE_VIDEO_HEVC)
+  H265_HEVC("H.265 / HEVC (High Efficiency 4K)", MediaFormat.MIMETYPE_VIDEO_HEVC),
+  /**
+   * Fix #3 (REMOVE_BG_OVERLAY_AUDIT_2026-11-18.md, defect P3): VP9 in a WebM container is the only
+   * widely-supported Android codec path that can preserve the alpha channel for a Remove-BG
+   * MODE_TRANSPARENT clip. H.264/HEVC in MP4 structurally discard alpha (YUV 4:2:0 only), so a
+   * transparent cutout exports as opaque black; the VP9/WebM path is the alpha-preserving option.
+   *
+   * Device support is probed at planning time (ExportEncoderPlanner.encodersFor); if the device has
+   * no VP9 surface encoder the planner falls back to AVC/HEVC (alpha is lost but the export still
+   * succeeds - the user picked the wrong codec for their device). The muxer (AsyncFramePipelineEngine)
+   * switches to MUXER_OUTPUT_WEBM and the audio encoder switches to Opus when the chosen plan's
+   * mime is VP9; MP4 containers reject AAC for WebM, so the audio path is per-container too.
+   */
+  VP9_WEBM("VP9 / WebM (Alpha Transparency)", MediaFormat.MIMETYPE_VIDEO_VP9)
 }
 
 data class ExportConfig(
@@ -796,7 +809,12 @@ class VideoExporter(private val context: Context) {
         Resolution.RES_4K, Resolution.RES_VERTICAL_4K -> 35_000_000L
         Resolution.RES_SQUARE_2K -> 22_000_000L
       }
-      val codecMultiplier = if (config.codecProfile == CodecProfile.H265_HEVC) 0.75f else 1.0f
+      val codecMultiplier = when (config.codecProfile) {
+        CodecProfile.H265_HEVC -> 0.75f
+        // Fix #3 (defect P3): VP9 is ~30% more efficient than AVC at the same visual quality.
+        CodecProfile.VP9_WEBM -> 0.70f
+        else -> 1.0f
+      }
       (baseBitrate * config.quality.bitrateMultiplier * (config.frameRate.fps / 30f) * codecMultiplier).toLong()
     }
     return (effectiveBitrate * durationSec / 8).toLong()

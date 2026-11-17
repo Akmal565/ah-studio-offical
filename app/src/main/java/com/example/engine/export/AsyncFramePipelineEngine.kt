@@ -1110,30 +1110,52 @@ class AsyncFramePipelineEngine(private val context: Context) {
       // shows one continuous frame-driven progress with no separate "Mixing audio" stage.
       val encodeAudio = hasAudio
 
+      // Fix #3 (REMOVE_BG_OVERLAY_AUDIT_2026-11-18.md, defect P3): when the chosen plan's mime is
+      // VP9 the muxer is WebM (MUXER_OUTPUT_WEBM), which officially supports only Vorbis/Opus
+      // audio - AAC is rejected by MediaMuxer.addTrack. Switch the audio encoder to Opus in that
+      // case. The existing 48000 Hz / 2 channel setup matches Opus's preferred config exactly.
+      // If the device has no Opus encoder, MediaCodec.createEncoderByType throws and the existing
+      // error path surfaces "The Opus audio encoder could not be started (...)" - the user can
+      // pick H.264/MP4 instead, or remove audio from the project. (Opus is part of AOSP since
+      // Android 5.0 / API 21, so this branch is unreachable on any currently-supported device
+      // - but the explicit error keeps the export honest if a stripped build omits it.)
+      val isWebM = plan.mime.equals(MediaFormat.MIMETYPE_VIDEO_VP9, ignoreCase = true)
+      val audioMime = if (isWebM) MediaFormat.MIMETYPE_AUDIO_OPUS else MediaFormat.MIMETYPE_AUDIO_AAC
+
       // 4. Audio encoder. If the timeline has audio, failing to encode it is an error, not a silent drop.
       var audioEncoder: MediaCodec? = null
       if (encodeAudio) {
         enterPhase(ExportPhase.OPENING_AUDIO_ENCODER)
         try {
-          val aacFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, audioSampleRate, audioChannels).apply {
+          val audioFormat = MediaFormat.createAudioFormat(audioMime, audioSampleRate, audioChannels).apply {
             setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
-            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            // KEY_AAC_PROFILE is AAC-specific; Opus ignores it. Setting it on an Opus format would
+            // either be silently dropped or trigger an IllegalArgumentException on configure(),
+            // depending on the vendor. AACProfileLC is the universal AAC-EC baseline.
+            if (audioMime == MediaFormat.MIMETYPE_AUDIO_AAC) {
+              setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            }
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
           }
           audioEncoder = runBoundedStage(
-            label = "starting the AAC audio encoder",
+            label = "starting the ${if (isWebM) "Opus" else "AAC"} audio encoder",
             timeoutMs = phaseBudget(ExportPhase.OPENING_AUDIO_ENCODER).hardMs,
             stalled = { stallFailure }
           ) {
-            MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).also {
+            MediaCodec.createEncoderByType(audioMime).also {
               audioEncoderRef = it
-              it.configure(aacFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+              it.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
               it.start()
             }
           }
         } catch (e: Exception) {
-          ExportDiagnostics.configureError(audioEncoderRef?.name, MediaFormat.MIMETYPE_AUDIO_AAC, 0, 0, e)
-          throw ExportPipelineException("The AAC audio encoder could not be started (${e.message}); the project has audio, so export was stopped instead of dropping it.", e, retryable = false)
+          ExportDiagnostics.configureError(audioEncoderRef?.name, audioMime, 0, 0, e)
+          val codecLabel = if (isWebM) "Opus" else "AAC"
+          throw ExportPipelineException(
+            "The $codecLabel audio encoder could not be started (${e.message}); the project has audio, so export was stopped instead of dropping it. " +
+              if (isWebM) "VP9/WebM exports require an Opus encoder; pick H.264 or H.265 (MP4) if your device lacks Opus." else "",
+            e, retryable = false
+          )
         }
       }
       val aenc: MediaCodec? = audioEncoder
@@ -1143,11 +1165,22 @@ class AsyncFramePipelineEngine(private val context: Context) {
       enterPhase(ExportPhase.OPENING_MUXER)
       outputFile.parentFile?.mkdirs()
       if (outputFile.exists()) outputFile.delete()
+      // Fix #3 (defect P3): pick the container by the chosen plan's mime. VP9 -> WebM (only
+      // container that officially supports VP9 + Opus, and the only one that can carry the alpha
+      // channel). H.264/HEVC -> MP4 (unchanged). The muxer output extension follows naturally
+      // because the caller already picks the filename based on the user's codec choice; the
+      // container is the authoritative signal.
+      val muxerFormat = if (isWebM) {
+        MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM
+      } else {
+        MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
+      }
+      val muxerLabel = if (isWebM) "WebM" else "MP4"
       val localMuxer = runBoundedStage(
-        label = "creating the MP4 muxer",
+        label = "creating the $muxerLabel muxer",
         timeoutMs = phaseBudget(ExportPhase.OPENING_MUXER).hardMs,
         stalled = { stallFailure }
-      ) { MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4) }
+      ) { MediaMuxer(outputFile.absolutePath, muxerFormat) }
       val coordinator = MuxerCoordinator(localMuxer, aenc != null, videoMime = plan.mime)
       muxerCoordinator = coordinator
       coordinator.setOrientationHint(ExportOrientationPolicy.MUXER_ORIENTATION_HINT_DEGREES)

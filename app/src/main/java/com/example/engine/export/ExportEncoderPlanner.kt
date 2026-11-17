@@ -103,6 +103,17 @@ object ExportEncoderPlanner {
     val mimes = when (config.codecProfile) {
       CodecProfile.H265_HEVC -> listOf(MediaFormat.MIMETYPE_VIDEO_HEVC, MediaFormat.MIMETYPE_VIDEO_AVC)
       CodecProfile.H264_AVC -> listOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_VIDEO_HEVC)
+      // Fix #3 (defect P3): VP9 is preferred for alpha-preserving exports; the device is probed
+      // via encodersFor() below. If no VP9 surface encoder exists, the planner silently falls back
+      // to AVC/HEVC (alpha is lost, but the export still works - the user picked the wrong codec
+      // for their device, and the export dialog can warn them at UI time later). The muxer/audio
+      // path switches based on the chosen plan's mime, not on the user's pick, so a fallback to
+      // AVC produces an MP4 with AAC audio as before.
+      CodecProfile.VP9_WEBM -> listOf(
+        MediaFormat.MIMETYPE_VIDEO_VP9,
+        MediaFormat.MIMETYPE_VIDEO_AVC,
+        MediaFormat.MIMETYPE_VIDEO_HEVC
+      )
       CodecProfile.AUTO ->
         if (highRes) listOf(MediaFormat.MIMETYPE_VIDEO_HEVC, MediaFormat.MIMETYPE_VIDEO_AVC)
         else listOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_VIDEO_HEVC)
@@ -208,7 +219,14 @@ object ExportEncoderPlanner {
         Resolution.RES_4K, Resolution.RES_VERTICAL_4K -> 35_000_000L
         Resolution.RES_SQUARE_2K -> 22_000_000L
       }
-      val codecMultiplier = if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC) 0.75 else 1.0
+      val codecMultiplier = when (mime) {
+        MediaFormat.MIMETYPE_VIDEO_HEVC -> 0.75
+        // Fix #3 (defect P3): VP9 is ~30% more efficient than AVC at the same visual quality, so
+        // scale the bitrate down similarly to HEVC. The actual encoder will still clamp to its
+        // own bitrate range via encodersFor(mime).firstOrNull()?.videoCapabilities?.bitrateRange.
+        MediaFormat.MIMETYPE_VIDEO_VP9 -> 0.70
+        else -> 1.0
+      }
       val pixelRatio = (w.toDouble() * h) / (reqW.toDouble() * reqH)
       (base * config.quality.bitrateMultiplier * (fps / 30.0) * codecMultiplier * pixelRatio).toLong()
     }

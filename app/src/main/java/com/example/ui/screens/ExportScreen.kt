@@ -337,6 +337,11 @@ fun ExportScreen(
                             CodecProfile.AUTO -> "Auto"
                             CodecProfile.H264_AVC -> "H.264"
                             CodecProfile.H265_HEVC -> "H.265 (4K)"
+                            // Fix #3 (defect P3): VP9 in WebM is the alpha-preserving path. The label
+                            // surfaces it to the user; the planner/muxer/audio switch based on the
+                            // chosen plan's mime, falling back to H.264/MP4 silently when the device
+                            // lacks a VP9 surface encoder.
+                            CodecProfile.VP9_WEBM -> "VP9"
                           },
                           style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,

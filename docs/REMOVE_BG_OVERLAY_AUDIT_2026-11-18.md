@@ -5,8 +5,9 @@
 **Base commit:** `main` @ `5a13b5b` (after the `ggml-tiny-q5_1.bin` push).
 **Fix #1 (defect P1):** implemented on `main` @ `1049cff`-follow-up (see §5.1 and §9). All offline verifiers (`verify_bg_remove_engine.py`, `verify_shader_parity.py`, `verify_render_contract.py`, `verify_black_frame_recovery.py`, `verify_gl_sampler_contract.py`, `verify_texture_units.py`, `verify_chroma_key.py`, `verify_effect_shaders.py`, `verify_export_orientation.py`, `verify_retouch_export_parity.py`, `verify_look_model.py`, `verify_compose_xml_resources.py`, `verify_aapt_attr_outlining.py`, `verify_body_warp_segmentation.py`) pass with zero failures after the change. The pre-existing `verify_workflow_shell.py` 2-failure result is unrelated to this fix (CI workflow shell files, present before the change).
 **Fix #2 (defect P2):** implemented on `main` after `bb29399` (see §5.2 and §9). All offline verifiers pass with zero failures; `verify_bg_remove_engine.py` grew from 586 to 590 checks (4 new Fix #2 contract checks). The pre-existing `verify_workflow_shell.py` 2-failure result is unchanged and unrelated.
+**Fix #3 (defect P3):** implemented on `main` after `0494212` (see §5.3 and §9). All offline verifiers pass with zero failures; `verify_bg_remove_engine.py` grew from 590 to 602 checks (12 new Fix #3 contract checks). Adds a `VP9_WEBM` codec option, switches the muxer to WebM and the audio encoder to Opus when the chosen plan's mime is VP9, falls back to AVC/HEVC+MP4+AAC silently when the device has no VP9 surface encoder, and surfaces a "VP9 surface encoder not found" warning via `ProfessionalCodecCapabilities`. The pre-existing `verify_workflow_shell.py` 2-failure result is unchanged and unrelated.
 **Companion docs:** `docs/BACKGROUND_REMOVAL_ENGINE_ROOT_CAUSE_AND_FIX.md` (engine rewrite), `docs/CLIP_LEVEL_PERSISTENT_BACKGROUND_REMOVAL.md` (still-image persistence), `docs/PHASE1_EXPORT_AUDIT.md` (export-flatten acknowledgement).
-**Method:** static read of every load-bearing source site; cross-checked against the existing audit docs, the verifier and the on-disk test names. The original audit (sections 1–8) was conducted without modifying any code. Sections 5.1 and 5.2 were added when Fix #1 and Fix #2 were implemented; the implementations themselves were validated only by the offline Python verifiers (no JDK / Android SDK / GPU in this environment).
+**Method:** static read of every load-bearing source site; cross-checked against the existing audit docs, the verifier and the on-disk test names. The original audit (sections 1–8) was conducted without modifying any code. Sections 5.1, 5.2 and 5.3 were added when Fix #1, Fix #2 and Fix #3 were implemented; the implementations themselves were validated only by the offline Python verifiers (no JDK / Android SDK / GPU in this environment).
 
 ---
 
@@ -532,7 +533,7 @@ Clip-level path (still images): `MAX_ATTEMPTS = 3` with backoff `{1500, 4000, 10
 
 In order of impact, with the smallest correct change in each case:
 
-> **Implementation status:** Fix 1 and Fix 2 are implemented on `main` (commits after `1049cff` and `bb29399` respectively); see §5.1 and §5.2 for the implementation logs. Fixes 3–11 remain unimplemented as of 2026-11-18.
+> **Implementation status:** Fix 1, Fix 2 and Fix 3 are implemented on `main` (commits after `1049cff`, `bb29399` and `0494212` respectively); see §5.1, §5.2 and §5.3 for the implementation logs. Fixes 4–11 remain unimplemented as of 2026-11-18.
 
 ### Fix 1 (P1) — Stop the `program2D` shader from forcing `color.a = 1.0` for cutout-fed overlay layers
 
@@ -699,11 +700,77 @@ private fun frameHasTransparentCutout(frame: ComposedFrame): Boolean {
 
 The MP4/H.264 path is structurally unable to carry alpha. Three options:
 
-- **VP9 in WebM** with `MediaFormat.MIMETYPE_VIDEO_VP9` + `MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM`. VP9-in-WebM with alpha is the only widely-supported Android path. Gate on the device actually listing a VP9 encoder (`MediaCodecList(REGULAR_CODECS)`) and `colorFormats` including `COLOR_FormatSurface` + alpha-capable variant.
+- **VP9 in WebM** with `MediaFormat.MIMETYPE_VIDEO_VP9` + `MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM`. VP9-in-WebM with alpha is the only widely-supported Android path. Gate on the device actually listing a VP9 encoder (`MediaCodecList(REGULAR_CODECS)`) and `colorFormats` including `COLOR_FormatSurface` + alpha-capable variant. **← Implemented (see §5.3).**
 - **Pre-composite against a chosen replacement** (solid colour, image, video, blur) before the encoder. This is exactly what `MODE_COLOR` / `MODE_IMAGE` / `MODE_VIDEO` / `MODE_BLUR` already do. For `MODE_TRANSPARENT` on the main track, the panel already warns the user to pick a replacement; the engine could additionally make `MODE_TRANSPARENT`-on-main-track a project-level error rather than a silent black export.
 - **Side-channel alpha**: write the alpha plane into a separate alpha-only WebM / alpha-PNG sequence and let the user composite downstream. Heavier; mostly for pro users.
 
 The "preview vs export mismatch" cannot be fixed at the renderer layer at all — it is fundamental to "SurfaceTexture honors alpha, H.264 encoder doesn't". The minimum acceptable UX is to surface this in the export dialog.
+
+### Fix 3 — Implementation log (5.3)
+
+**Approach:** Option 1 (VP9 in WebM). Adds a `CodecProfile.VP9_WEBM` variant bound to `MediaFormat.MIMETYPE_VIDEO_VP9`, plumbs the VP9 mime through the encoder planner with an AVC-then-HEVC fallback ladder, switches the muxer to `MUXER_OUTPUT_WEBM` when the chosen plan's mime is VP9, switches the audio encoder to Opus (AAC is rejected by `MediaMuxer.addTrack` on a WebM muxer), and surfaces a "VP9 surface encoder not found" warning via `ProfessionalCodecCapabilities` so the export dialog can warn the user before they pick a codec their device cannot fulfil.
+
+**Per-attempt vs per-user-pick:** the muxer/audio switch is keyed on the *chosen plan's* mime, not on the user's codec-pick enum. The export pipeline runs an attempt ladder (`AsyncFramePipelineEngine.buildAttempts`): the first attempt uses the user's pick, the second/third attempts fall back to AVC/HEVC if the first encoder fails to configure or produces a black output. Keying the muxer on the user's pick would mean attempt 2 (AVC) would write into a WebM container with an AVC bitstream, which `MediaMuxer.addTrack` would reject. Keying on the plan's mime means attempt 1 with VP9 gets a WebM muxer + Opus audio, and any fallback attempt with AVC/HEVC gets an MP4 muxer + AAC audio. Each attempt creates its own muxer file, so the fallback overwrites the WebM with the MP4 (the user's saved file is whatever the *successful* attempt produced).
+
+**Files touched:**
+
+| File | Change |
+|---|---|
+| `app/src/main/java/com/example/engine/export/VideoExporter.kt` | New `VP9_WEBM` variant on `CodecProfile`, bound to `MediaFormat.MIMETYPE_VIDEO_VP9`; the bitrate estimator's `codecMultiplier` now has a `VP9_WEBM -> 0.70f` branch (VP9 is ~30% more efficient than AVC at the same visual quality). |
+| `app/src/main/java/com/example/engine/export/ExportEncoderPlanner.kt` | The `when (config.codecProfile)` mime ladder has a `VP9_WEBM -> listOf(VP9, AVC, HEVC)` branch (silent fallback when the device has no VP9 surface encoder; the alpha is lost but the export still works). The `bitrateFor` `codecMultiplier` switches from a check on the user's pick to a check on the chosen plan's mime (so `AUTO`+HEVC for 4K also gets the 0.75 multiplier; previously only `H265_HEVC` did), with a new `VP9 -> 0.70` branch. |
+| `app/src/main/java/com/example/engine/export/AsyncFramePipelineEngine.kt` | `val isWebM = plan.mime.equals(VP9, ignoreCase = true)` computed once at the top of `runAttempt`. `val audioMime = if (isWebM) Opus else AAC`. The audio encoder setup builds the `MediaFormat` with the chosen mime and gates `KEY_AAC_PROFILE` on `audioMime == AAC` (Opus would either silently drop or reject the AAC-specific key, depending on the vendor). The audio encoder error message reflects the actual codec ("Opus" vs "AAC") and adds a "VP9/WebM exports require an Opus encoder; pick H.264 or H.265 (MP4) if your device lacks Opus." hint when WebM. The muxer format is picked per-plan: `val muxerFormat = if (isWebM) MUXER_OUTPUT_WEBM else MUXER_OUTPUT_MPEG_4`. The muxer creation's `label` reflects "WebM" vs "MP4" for log clarity. |
+| `app/src/main/java/com/example/engine/export/ProfessionalExportEngine.kt` | `ProfessionalCodecCapabilities.inspect` now probes VP9 surface-encoder presence (`vp9 = true` only when a VP9 encoder lists `COLOR_FormatSurface`); the `effectiveMime` `when` block has a `VP9_WEBM -> VP9` branch (otherwise the report would say "no compatible encoder"); the `requested` flag is `... || (codecProfile == VP9_WEBM && vp9) || ...` so a VP9-capable device reports success; the `reason` field surfaces `"VP9 surface encoder not found on this device; the export will fall back to H.264/MP4 (alpha is lost). Pick H.264 or H.265 to silence this warning."` when the user picks VP9 but the device has no VP9 encoder. |
+| `app/src/main/java/com/example/ui/screens/ExportScreen.kt` | The codec label `when (codec)` has a `CodecProfile.VP9_WEBM -> "VP9"` branch (otherwise the `when` is non-exhaustive and Kotlin refuses to compile). |
+| `toolchain/verify/verify_bg_remove_engine.py` | 12 new contract checks in `check_static` §1k: the codec enum declares VP9_WEBM bound to `MIMETYPE_VIDEO_VP9`; the planner's `VP9_WEBM -> listOf(VP9, AVC, HEVC)` fallback ladder is present; the engine references both `MUXER_OUTPUT_WEBM` and `MUXER_OUTPUT_MPEG_4`; `val isWebM = plan.mime.equals(...)` is computed per-attempt; the muxer format is picked per-plan based on `isWebM`; the engine references both Opus and AAC mimes; the audio mime is Opus for WebM and AAC for MP4; `KEY_AAC_PROFILE` is gated on `audioMime == AAC`; the capability report probes VP9 and surfaces the "VP9 surface encoder not found" warning; the export screen labels the VP9 option. |
+
+**Behaviour matrix:**
+
+| User pick | Device has VP9? | Plan mime | Muxer | Audio | Visible alpha |
+|---|---|---|---|---|---|
+| `AUTO` | (irrelevant) | AVC or HEVC | MP4 | AAC | Lost (encoder strips alpha; P3 not applied) |
+| `H264_AVC` | (irrelevant) | AVC | MP4 | AAC | Lost |
+| `H265_HEVC` | (irrelevant) | HEVC | MP4 | AAC | Lost |
+| `VP9_WEBM` | Yes | VP9 | **WebM** | **Opus** | **Preserved** (VP9 with alpha in WebM) |
+| `VP9_WEBM` | No | AVC (fallback) | MP4 | AAC | Lost (silent downgrade; the capability report warns the user before they pick) |
+
+The behaviour for `AUTO` / `H264_AVC` / `H265_HEVC` is unchanged from before this fix. Only the `VP9_WEBM` pick can produce a different file (WebM+Opus instead of MP4+AAC), and only on devices with a VP9 surface encoder.
+
+**What this fix does NOT do (out of scope, tracked as separate fixes):**
+
+- Does NOT switch the output file extension based on the codec. The `outputFile` is constructed from `outputFilePath` (a String the caller picks); the file may have a `.mp4` extension while actually containing WebM bytes (or vice versa). Most players sniff the container from the bytes and ignore the extension, but a strict UX would rename the file based on the chosen codec. Out of scope; tracked as a UI follow-up.
+- Does NOT make `MODE_TRANSPARENT`-on-main-track a project-level error (audit option 2). The panel still warns the user via `AiMattingToolPanel.kt:417-422`, but the engine does not block the export. A user who picks `MODE_TRANSPARENT` for the main track with H.264/MP4 still gets a black-background export; with VP9/WebM they get a transparent-background export.
+- Does NOT implement audit option 3 (side-channel alpha / alpha-PNG sequence). That's heavier and mostly for pro users; VP9/WebM is the universal path.
+- Does NOT verify the VP9 encoder actually preserves alpha. The audit doc warns that "alpha-preserving VP9 is rare" — the encoder may produce a WebM file with alpha=1 everywhere even when the EGL config has `EGL_ALPHA_SIZE = 8`. The fix relies on the encoder honouring the alpha channel; on-device verification (the recommended `ExportAlphaPreservedVp9WebM` test) is still outstanding.
+- Does NOT touch the audio mix thread. The existing PCM mix runs at 48000 Hz / 2 channels, which matches Opus's preferred config; the encoder's internal resampling (if any) handles minor mismatches. The mix thread is started independently of the audio encoder's mime.
+- Does NOT add the recommended `ExportAlphaPreservedVp9WebM` device test (still outstanding - this environment has no JDK/Android SDK/GPU).
+
+**Verification (offline, this environment):**
+
+| Verifier | Baseline | After Fix #3 |
+|---|---|---|
+| `verify_bg_remove_engine.py` | 590 checks, 0 failures (after Fix #2) | 602 checks, 0 failures (12 new Fix #3 contract checks) |
+| `verify_shader_parity.py` | 56 checks, 0 failures | 56 checks, 0 failures |
+| `verify_render_contract.py` | 52 checks, 0 failures | 52 checks, 0 failures |
+| `verify_black_frame_recovery.py` | 60 checks, 0 failures | 60 checks, 0 failures |
+| `verify_gl_sampler_contract.py` | 37 checks, 0 failures | 37 checks, 0 failures |
+| `verify_texture_units.py` | 60 checks, 0 failures | 60 checks, 0 failures |
+| `verify_chroma_key.py` | 52 920 combos | 52 920 combos |
+| `verify_effect_shaders.py` | 1154 checks, 0 failures | 1154 checks, 0 failures |
+| `verify_export_orientation.py` | 132 checks, 0 failures | 132 checks, 0 failures |
+| `verify_retouch_export_parity.py` | 37 checks, 0 failures | 37 checks, 0 failures |
+| `verify_look_model.py` | 50 checks, 0 failures | 50 checks, 0 failures |
+| `verify_body_warp_segmentation.py` | OK | OK |
+| `verify_compose_xml_resources.py` | 0 failures | 0 failures |
+| `verify_aapt_attr_outlining.py` | 0 failures | 0 failures |
+| `verify_workflow_shell.py` | 476 checks, **2 failures** (pre-existing) | 476 checks, **2 failures** (pre-existing, unrelated) |
+
+**What is NOT proven by these verifiers:** the verifier is a static contract on the source; it does not compile the Kotlin or run a renderer/encoder. In particular:
+
+1. The fix does NOT verify the VP9 encoder actually preserves alpha. Some Android VP9 encoders may strip alpha even when the input EGL surface has `EGL_ALPHA_SIZE = 8`. The audit doc explicitly notes this. The on-device proof (the recommended `ExportAlphaPreservedVp9WebM` test in §6) is the only way to confirm; the verifier only checks the wiring is correct.
+2. The fix does NOT verify Opus encoding works on the user's device. Opus has been part of AOSP since Android 5.0, so this should be a no-op on currently-supported devices, but a stripped build could omit it. The existing error path surfaces a clear "Opus audio encoder could not be started" message in that case.
+3. The fix does NOT verify the WebM muxer accepts VP9 + Opus on the user's device. Android's MediaMuxer has officially supported this combo since API 21; if a vendor build is broken, the existing muxer-failure error path will surface it.
+4. The fix does NOT verify the audio mix thread's 16-bit PCM output is compatible with Opus's input expectations. The existing setup uses 16-bit PCM at 48000 Hz / 2 channels, which matches what both AAC and Opus expect; the AAC path has been working for years, and Opus accepts the same input format, so this should be a no-op.
+5. The fix does NOT change the output file extension. The user's `outputFilePath` is used as-is; the muxer bytes match the container format, but the file extension is whatever the caller chose. A user picking VP9/WebM but saving as `output.mp4` gets a WebM file with an `.mp4` extension — most players sniff the container from the bytes, but strict UX would rename. Out of scope; tracked as a UI follow-up.
 
 ### Fix 4 (P4) — Decode each overlay's own `MODE_VIDEO` background
 

@@ -42,6 +42,10 @@ RENDERER = REPO / "app/src/main/java/com/example/engine/composition/gpu/GpuCompo
 GRAPH = REPO / "app/src/main/java/com/example/engine/composition/CompositionRenderGraph.kt"
 PREVIEW = REPO / "app/src/main/java/com/example/engine/preview/PreviewCompositor.kt"
 EXPORT = REPO / "app/src/main/java/com/example/engine/export/AsyncFramePipelineEngine.kt"
+VIDEO_EXPORTER = REPO / "app/src/main/java/com/example/engine/export/VideoExporter.kt"
+ENCODER_PLANNER = REPO / "app/src/main/java/com/example/engine/export/ExportEncoderPlanner.kt"
+PROFESSIONAL_EXPORT = REPO / "app/src/main/java/com/example/engine/export/ProfessionalExportEngine.kt"
+EXPORT_SCREEN = REPO / "app/src/main/java/com/example/ui/screens/ExportScreen.kt"
 PANEL = REPO / "app/src/main/java/com/example/ui/components/AiMattingToolPanel.kt"
 VM = REPO / "app/src/main/java/com/example/ui/StudioViewModel.kt"
 TESTS = REPO / "app/src/test/java/com/example/engine/ai/cutout/BgRemoveContractTest.kt"
@@ -472,6 +476,78 @@ def check_static() -> None:
     check(re.search(r'val hasTransparentCutout = frameHasTransparentCutout\(', renderer) is not None,
           "the renderer must compute hasTransparentCutout once per frame and capture it for the "
           "composeOnce retry path")
+
+    # ---- 1k. Fix #3 (defect P3): VP9 in WebM is the only alpha-preserving export path -------
+    # MP4/H.264 and MP4/H.265 structurally discard alpha (YUV 4:2:0 only). The audit doc lists
+    # VP9-in-WebM as the only widely-supported Android codec/container combo that can carry the
+    # alpha channel. This block verifies the codec enum, the planner's per-codec mime ladder,
+    # the muxer's per-plan container switch, and the audio encoder's per-container Opus/AAC switch
+    # are all wired so the user's VP9_WEBM pick actually produces an alpha-capable file.
+    video_exporter = read(VIDEO_EXPORTER)
+    encoder_planner = read(ENCODER_PLANNER)
+    professional_export = read(PROFESSIONAL_EXPORT)
+    export_screen = read(EXPORT_SCREEN)
+    export_engine = read(EXPORT)
+
+    check("VP9_WEBM" in video_exporter and
+          re.search(r'VP9_WEBM\("[^"]*",\s*MediaFormat\.MIMETYPE_VIDEO_VP9\)', video_exporter) is not None,
+          "CodecProfile must declare a VP9_WEBM variant bound to MediaFormat.MIMETYPE_VIDEO_VP9")
+    check("CodecProfile.VP9_WEBM" in encoder_planner and
+          "MediaFormat.MIMETYPE_VIDEO_VP9" in encoder_planner,
+          "ExportEncoderPlanner must handle the VP9_WEBM pick and probe VP9 device support")
+    # The planner's fallback ladder must include AVC and HEVC so a device without VP9 still
+    # exports something (alpha is lost, but the export does not fail outright).
+    check(re.search(r'CodecProfile\.VP9_WEBM\s*->\s*listOf\(\s*MediaFormat\.MIMETYPE_VIDEO_VP9,'
+                    r'\s*MediaFormat\.MIMETYPE_VIDEO_AVC,'
+                    r'\s*MediaFormat\.MIMETYPE_VIDEO_HEVC',
+                    encoder_planner) is not None,
+          "ExportEncoderPlanner must fall back from VP9 to AVC then HEVC (alpha lost, but the "
+          "export still works when the device has no VP9 surface encoder)")
+
+    # The muxer must switch to WebM when the chosen plan's mime is VP9, and stay on MP4 otherwise.
+    check("MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM" in export_engine and
+          "MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4" in export_engine,
+          "AsyncFramePipelineEngine must reference both WebM and MP4 muxer formats so the per-plan "
+          "switch can pick the right one")
+    check(re.search(r'val isWebM = plan\.mime\.equals\(MediaFormat\.MIMETYPE_VIDEO_VP9,\s*ignoreCase = true\)',
+                    export_engine) is not None,
+          "AsyncFramePipelineEngine must compute isWebM from the chosen plan's mime (per-attempt, "
+          "not per-user-pick, so a VP9-unavailable device that fell back to AVC still gets MP4)")
+    check(re.search(r'val muxerFormat = if \(isWebM\)\s*\{[^}]*MUXER_OUTPUT_WEBM[^}]*\}\s*else\s*\{[^}]*MUXER_OUTPUT_MPEG_4[^}]*\}',
+                    export_engine, re.S) is not None,
+          "the muxer format must be picked per-plan based on isWebM (WebM for VP9, MP4 otherwise)")
+
+    # The audio encoder must switch to Opus for WebM (AAC is rejected by MediaMuxer.addTrack on
+    # a WebM muxer). The audio sample rate (48000 Hz) matches Opus's preferred config.
+    check('MediaFormat.MIMETYPE_AUDIO_OPUS' in export_engine and
+          'MediaFormat.MIMETYPE_AUDIO_AAC' in export_engine,
+          "AsyncFramePipelineEngine must reference both Opus and AAC audio mimes for the per-plan "
+          "audio encoder switch")
+    check(re.search(r'val audioMime = if \(isWebM\) MediaFormat\.MIMETYPE_AUDIO_OPUS else MediaFormat\.MIMETYPE_AUDIO_AAC',
+                    export_engine) is not None,
+          "the audio mime must be Opus for WebM and AAC for MP4")
+    # KEY_AAC_PROFILE is AAC-specific; setting it on an Opus format is either silently dropped
+    # or rejected by configure(). The fix gates it on the actual mime, not on the user's pick.
+    check(re.search(r'if \(audioMime == MediaFormat\.MIMETYPE_AUDIO_AAC\)\s*\{[^}]*KEY_AAC_PROFILE[^}]*\}',
+                    export_engine, re.S) is not None,
+          "KEY_AAC_PROFILE must be set only for the AAC audio format, not for Opus")
+
+    # The capability report must probe VP9 surface-encoder presence and warn the user when the
+    # device has no VP9 (silent fallback to MP4 would otherwise surprise the user).
+    check("MediaFormat.MIMETYPE_VIDEO_VP9" in professional_export and
+          "CodecProfile.VP9_WEBM" in professional_export,
+          "ProfessionalCodecCapabilities must reflect the VP9_WEBM pick in its effectiveMime")
+    check("vp9 = true" in professional_export and
+          "VP9 surface encoder not found" in professional_export,
+          "ProfessionalCodecCapabilities must probe VP9 surface-encoder presence and surface a "
+          "clear warning when the device has no VP9 encoder")
+
+    # The export dialog's codec selector must label the new VP9 option, otherwise the when(codec)
+    # branch is non-exhaustive and Kotlin will refuse to compile.
+    check('CodecProfile.VP9_WEBM -> "VP9"' in export_screen,
+          "ExportScreen must label the VP9_WEBM codec option (and the when(codec) branch must be "
+          "exhaustive or the build fails)")
+
 
 
 # ==============================================================================================

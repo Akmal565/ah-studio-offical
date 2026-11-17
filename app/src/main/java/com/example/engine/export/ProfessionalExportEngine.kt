@@ -67,12 +67,22 @@ object ProfessionalCodecCapabilities {
     val width = dimensions.first; val height = dimensions.second
     val videoEncoders = mutableListOf<String>(); val audioEncoders = mutableListOf<String>()
     var h264 = false; var hevc = false
+    // Fix #3 (defect P3): track VP9 surface-encoder presence so the capability report can warn
+    // the user when the device has no VP9 encoder. The planner would silently fall back to
+    // H.264/MP4 (alpha lost) without this signal; surfacing it lets the export dialog explain.
+    var vp9 = false
     return try {
       for (info in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
         if (!info.isEncoder) continue
         val types = info.supportedTypes.asList()
         if (types.any { it.equals(MediaFormat.MIMETYPE_VIDEO_AVC, true) }) h264 = true
         if (types.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, true) }) hevc = true
+        if (types.any { it.equals(MediaFormat.MIMETYPE_VIDEO_VP9, true) }) {
+          val vp9Caps = runCatching { info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_VP9) }.getOrNull()
+          if (vp9Caps != null && vp9Caps.colorFormats.contains(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)) {
+            vp9 = true
+          }
+        }
         if (types.any { it.equals(AAC, true) }) audioEncoders += info.name
         for (mime in listOf(MediaFormat.MIMETYPE_VIDEO_AVC, MediaFormat.MIMETYPE_VIDEO_HEVC)) {
           if (!types.any { it.equals(mime, true) }) continue
@@ -89,10 +99,23 @@ object ProfessionalCodecCapabilities {
       val effectiveMime = when (config.codecProfile) {
         CodecProfile.H265_HEVC -> MediaFormat.MIMETYPE_VIDEO_HEVC
         CodecProfile.H264_AVC -> MediaFormat.MIMETYPE_VIDEO_AVC
+        // Fix #3 (defect P3): the capability report should reflect the user's VP9/WebM pick so the
+        // export dialog can warn when the device has no VP9 encoder. The actual fallback happens
+        // inside ExportEncoderPlanner (which silently picks AVC/HEVC if VP9 is unavailable).
+        CodecProfile.VP9_WEBM -> MediaFormat.MIMETYPE_VIDEO_VP9
         CodecProfile.AUTO -> if ((width >= 2160 || height >= 2160) && hevc) MediaFormat.MIMETYPE_VIDEO_HEVC else if (h264) MediaFormat.MIMETYPE_VIDEO_AVC else MediaFormat.MIMETYPE_VIDEO_HEVC
       }
-      val requested = videoEncoders.any { it.endsWith(":$effectiveMime") } || videoEncoders.isNotEmpty() || h264 || hevc
-      ExportCapabilityReport(videoEncoders.distinct(), audioEncoders.distinct(), h264, hevc, requested, width, height, effectiveMime, if (!requested) "No compatible video encoder found for ${width}x${height} @ ${config.frameRate.fps}fps ($effectiveMime)." else null)
+      val requested = videoEncoders.any { it.endsWith(":$effectiveMime") } ||
+        (config.codecProfile == CodecProfile.VP9_WEBM && vp9) ||
+        videoEncoders.isNotEmpty() || h264 || hevc
+      val reason = when {
+        config.codecProfile == CodecProfile.VP9_WEBM && !vp9 ->
+          "VP9 surface encoder not found on this device; the export will fall back to H.264/MP4 (alpha is lost). Pick H.264 or H.265 to silence this warning."
+        !requested ->
+          "No compatible video encoder found for ${width}x${height} @ ${config.frameRate.fps}fps ($effectiveMime)."
+        else -> null
+      }
+      ExportCapabilityReport(videoEncoders.distinct(), audioEncoders.distinct(), h264, hevc, requested, width, height, effectiveMime, reason)
     } catch (t: Throwable) {
       ExportCapabilityReport(emptyList(), emptyList(), h264, hevc, false, width, height, null, "Codec capability scan failed: ${t.message ?: "unknown error"}")
     }

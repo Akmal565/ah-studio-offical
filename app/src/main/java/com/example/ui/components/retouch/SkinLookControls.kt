@@ -25,7 +25,10 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -36,6 +39,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.engine.retouch.core.RetouchCatalog
+import com.example.engine.retouch.core.RetouchPanelFormat
+import com.example.engine.retouch.core.RetouchSliderMapping
+import com.example.engine.retouch.core.RetouchToolSpec
 import com.example.engine.retouch.skin.SkinLookPanel
 import com.example.engine.retouch.skin.SkinLookPresets
 import com.example.engine.retouch.state.RetouchState
@@ -83,6 +90,11 @@ internal fun SkinWorkspaceSection(
   // Recomputed only when the state that feeds them actually changes.
   val cards = remember(face) { SkinLookPanel.presetCards(face) }
   val rows = remember(face) { if (SkinLookPanel.hasActivePreset(face)) SkinLookPanel.sliderRows(face) else emptyList() }
+  // Local "Applied all" banner state — the parent passes a fresh showApplyAll flag, but the
+  // banner's transient "Applied all ✓" copy is a UX nicety owned here so a re-render of the
+  // parent does not reset it. A new clip selection / new project would (the state lives in this
+  // composition, which is keyed by clipId via the parent's remember(clipId)).
+  var appliedAllBanner by remember { mutableStateOf(false) }
 
   Column(Modifier.fillMaxWidth().testTag("skin_preset_section")) {
     Row(
@@ -118,7 +130,7 @@ internal fun SkinWorkspaceSection(
             .testTag("retouch_apply_all"),
         )
       }
-      if (activeLookId != null) {
+      if (activeId != null) {
         Text(
           "Clear",
           color = AccentSoft,
@@ -151,7 +163,7 @@ internal fun SkinWorkspaceSection(
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
       items(cards, key = { it.id }) { card ->
-        SkinPresetCard(card = card, onClick = { onPick(card.id) })
+        SkinPresetCard(card = card, onClick = { onPickLook(card.id) })
       }
     }
 
@@ -171,7 +183,7 @@ internal fun SkinWorkspaceSection(
           modifier = Modifier.padding(bottom = 2.dp),
         )
         rows.forEach { row ->
-          SkinAdjustRow(row = row, onAdjust = onAdjust)
+          SkinAdjustRow(row = row, onAdjust = onAdjustLook)
         }
       }
     }
@@ -223,7 +235,7 @@ internal fun SkinWorkspaceSection(
     val tool = selectedToolId?.let { RetouchCatalog.toolOf(it) }
     if (tool != null) {
       val engineValue = toolEngineValue(state, faceKey, tool)
-      val sliderValue = engineToSlider(tool, engineValue)
+      val sliderValue = RetouchSliderMapping.engineToSlider(tool, engineValue)
       Row(
         Modifier
           .fillMaxWidth()
@@ -231,7 +243,7 @@ internal fun SkinWorkspaceSection(
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Text(
-          tool.label + if (faceCount >= 2) " · " + faceLabel(faceKey) else "",
+          tool.label + if (faceCount >= 2) " · " + RetouchPanelFormat.faceLabel(faceKey) else "",
           color = TextPrimary,
           fontSize = 13.sp,
           fontWeight = FontWeight.SemiBold,
@@ -240,7 +252,7 @@ internal fun SkinWorkspaceSection(
           modifier = Modifier.weight(1f),
         )
         Text(
-          sliderDisplay(tool, engineValue),
+          RetouchSliderMapping.display(tool, engineValue),
           color = Accent,
           fontSize = 13.sp,
           fontWeight = FontWeight.Bold,

@@ -767,7 +767,7 @@ internal fun ContextualControls(
 // Unsigned tools: slider 0..100 == engine 0..1. Signed tools: slider 50 is neutral, the readout
 // shows -100..+100. Master strength: engine 0..2 with 1.0 neutral (slider 50).
 
-private fun toolEngineValue(state: RetouchState, faceKey: String, tool: RetouchToolSpec): Float =
+internal fun toolEngineValue(state: RetouchState, faceKey: String, tool: RetouchToolSpec): Float =
   if (RetouchSliderMapping.isMaster(tool)) state.masterIntensity
   else toolIntensity(state, faceKey, tool)
 

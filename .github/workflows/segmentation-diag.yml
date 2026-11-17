@@ -1,0 +1,190 @@
+name: Segmentation Init Diagnostics (emulator)
+
+# Forensic reproduction of the device-reported
+# "Person segmentation failed to initialize: bundled selfie model: NullPointerException /
+#  play-services subject model: NullPointerException".
+#
+# Boots a headless emulator, installs the SAME builds users side-load (debug = unminified,
+# release = R8-minified), opens the editor (which triggers SubjectMaskWorker.ensureProbed())
+# and captures the full logcat — the probe already logs every failure WITH its stack trace
+# and -keepattributes SourceFile,LineNumberTable keeps original line numbers in release.
+#
+# v2: runner KVM permission fix (sudo chmod), emulator boot log persisted to the workspace
+# and uploaded even on failure, bounded adb wait, verbose boot polling.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'diag/**'
+
+env:
+  PROJECT_PATH: '.'
+  CMAKE_VERSION: '3.22.1'
+  NDK_VERSION: '28.2.13676358'
+
+jobs:
+  emulator-diag:
+    name: Reproduce segmentation init on emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+
+    defaults:
+      run:
+        working-directory: ${{ env.PROJECT_PATH }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle Wrapper executable
+        run: chmod +x gradlew
+
+      - name: Install Android SDK toolchain (CMake + NDK)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          if [ ! -d "$SDK_ROOT/cmake/$CMAKE_VERSION" ] || [ ! -d "$SDK_ROOT/ndk/$NDK_VERSION" ]; then
+            "$SDKMANAGER" --install "cmake;$CMAKE_VERSION" "ndk;$NDK_VERSION" || exit 1
+          fi
+          echo "SDK ready"
+
+      - name: Build debug APK (unminified)
+        run: ./gradlew assembleDebug --stacktrace
+
+      - name: Build release APK (R8-minified, as users side-load)
+        run: ./gradlew assembleRelease --stacktrace
+
+      # The emulator's disk check counts the AVD data partition against FREE space: the NDK +
+      # CMake + Gradle caches (~10 GB) are dead weight once the APKs exist and would fail it.
+      - name: Free disk space for the emulator
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          rm -rf "$SDK_ROOT/ndk" "$SDK_ROOT/cmake" "$HOME/.gradle" || true
+          df -h /
+
+      - name: Boot emulator (KVM when the runner grants it, else ATD software emulation)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -1)"
+          AVM="$(find "$SDK_ROOT/cmdline-tools" -type f -name avdmanager | sort | tail -1)"
+
+          # GitHub runners ship /dev/kvm but the runner user often lacks write permission.
+          # Nested virtualization works when the node allows it — try to unlock, then decide.
+          ls -la /dev/kvm || true
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+          if [ -e /dev/kvm ] && [ -w /dev/kvm ]; then
+            IMAGE="system-images;android-34;google_apis;x86_64"
+            KVM_FLAG=""
+            echo "KVM available -> full google_apis image (closest to a real device)"
+          else
+            IMAGE="system-images;android-30;aosp_atd;x86_64"
+            KVM_FLAG="-no-accel"
+            echo "No usable KVM -> ATD image, software emulation (slow boot, still decisive)"
+          fi
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+          # The image install also pulls the emulator package; discover the binaries AFTER so
+          # a not-preinstalled emulator package is present before the find runs.
+          "$SDKMANAGER" --install "emulator" "$IMAGE" || exit 1
+          EMU="$(find "$SDK_ROOT/emulator" -type f -name emulator | sort | tail -1)"
+          echo "EMU=$EMU"
+          test -n "$EMU"
+
+          # avdmanager and the emulator must agree on the AVD directory: runner images set
+          # ANDROID_USER_HOME (avdmanager writes there) while the emulator searches
+          # $ANDROID_AVD_HOME / $HOME/.android/avd and fails with "Unknown AVD name".
+          # Pin one explicit location for BOTH the creation and the launch.
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+
+          echo no | "$AVM" create avd -n diag -k "$IMAGE" -d pixel_4 --force
+          # Smaller data partition = smaller disk-check footprint; the diagnostic only needs
+          # app install + one editor session.
+          sed -i 's/disk.dataPartition.size=.*/disk.dataPartition.size=1024M/' "$ANDROID_AVD_HOME/diag.avd/config.ini" || true
+          grep -E "dataPartition|cachePartition" "$ANDROID_AVD_HOME/diag.avd/config.ini" || true
+          ls -la "$ANDROID_AVD_HOME"
+
+          nohup "$EMU" -avd diag -no-window -no-audio -no-boot-anim \
+            -gpu swiftshader_indirect -no-snapshot $KVM_FLAG -memory 2048 \
+            > /tmp/emulator-boot.log 2>&1 &
+          echo "Emulator PID $!"
+          sleep 20
+          tail -30 /tmp/emulator-boot.log || true
+
+      - name: Wait for emulator boot (bounded, verbose)
+        run: |
+          ADB="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/platform-tools" -type f -name adb | sort | tail -1)"
+          echo "ADB=$ADB" >> "$GITHUB_ENV"
+          timeout 120 "$ADB" wait-for-device || {
+            echo "## Emulator never reached adb" >> "$GITHUB_STEP_SUMMARY"
+            tail -60 /tmp/emulator-boot.log >> "$GITHUB_STEP_SUMMARY" || true
+            exit 1
+          }
+          BOOTED=0
+          for i in $(seq 1 90); do
+            BOOT=$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            echo "boot check $i: sys.boot_completed=$BOOT"
+            if [ "$BOOT" = "1" ]; then BOOTED=1; echo "Boot completed after ~$((i * 20))s"; break; fi
+            sleep 20
+          done
+          if [ "$BOOTED" != "1" ]; then
+            echo "## Emulator did not finish booting" >> "$GITHUB_STEP_SUMMARY"
+            tail -60 /tmp/emulator-boot.log >> "$GITHUB_STEP_SUMMARY" || true
+            "$ADB" devices >> "$GITHUB_STEP_SUMMARY" || true
+            exit 1
+          fi
+          "$ADB" shell getprop ro.build.version.release
+
+      - name: Reproduce on RELEASE build (minified)
+        run: |
+          "$ADB" install -r app/build/outputs/apk/release/app-release.apk
+          python3 .github/scripts/emulator_drive.py \
+            --adb "$ADB" --label "release-minified" --out "$GITHUB_WORKSPACE/logcat-release.txt"
+
+      - name: Reproduce on DEBUG build (unminified)
+        if: always()
+        run: |
+          "$ADB" uninstall com.aistudio.videostudio.hkmqzp || true
+          "$ADB" install -r app/build/outputs/apk/debug/app-debug.apk
+          python3 .github/scripts/emulator_drive.py \
+            --adb "$ADB" --label "debug-unminified" --out "$GITHUB_WORKSPACE/logcat-debug.txt"
+
+      - name: Summarize findings
+        if: always()
+        run: |
+          echo "## Segmentation diagnostics" >> "$GITHUB_STEP_SUMMARY"
+          for f in "$GITHUB_WORKSPACE/logcat-release.txt" "$GITHUB_WORKSPACE/logcat-debug.txt"; do
+            if [ -f "$f" ]; then
+              echo "### $(basename "$f")" >> "$GITHUB_STEP_SUMMARY"
+              echo '```' >> "$GITHUB_STEP_SUMMARY"
+              grep -aE "SubjectMaskWorker|ComponentDiscovery|MlKitInitProvider|Person segmentation|NullPointer|Invalid component registrar" "$f" \
+                | head -60 >> "$GITHUB_STEP_SUMMARY" || echo "(no matching lines)" >> "$GITHUB_STEP_SUMMARY"
+              echo '```' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+
+      - name: Upload full logcats + emulator boot log
+        if: always()
+        run: |
+          cp /tmp/emulator-boot.log "$GITHUB_WORKSPACE/emulator-boot.log" 2>/dev/null || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: segmentation-diagnostics
+          path: |
+            logcat-release.txt
+            logcat-debug.txt
+            emulator-boot.log
+          if-no-files-found: warn

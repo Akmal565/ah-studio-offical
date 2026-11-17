@@ -1,0 +1,15 @@
+app/src/main/assets/captions/models/ggml-small-q5_1.bin
+app/src/main/assets/captions/models/ggml-base-q5_1.bin
+
+# Build artifacts (local Gradle outputs must never be committed)
+build/
+.gradle/
+.kotlin/
+local.properties
+.idea/
+*.iml
+captures/
+
+# Python bytecode from the offline verification scripts
+__pycache__/
+*.pyc

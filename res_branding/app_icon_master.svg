@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<defs>
+  <linearGradient id="bg" x1="0.1" y1="0" x2="0.92" y2="1">
+    <stop offset="0" stop-color="#0A1020"/><stop offset="0.42" stop-color="#0F172A"/>
+    <stop offset="0.74" stop-color="#3B1665"/><stop offset="1" stop-color="#581C87"/>
+  </linearGradient>
+  <radialGradient id="glowC"><stop offset="0" stop-color="#22D3EE" stop-opacity="0.38"/><stop offset="0.6" stop-color="#0EA5E9" stop-opacity="0.12"/><stop offset="1" stop-color="#22D3EE" stop-opacity="0"/></radialGradient>
+  <radialGradient id="glowM"><stop offset="0" stop-color="#C084FC" stop-opacity="0.44"/><stop offset="0.6" stop-color="#A855F7" stop-opacity="0.14"/><stop offset="1" stop-color="#C084FC" stop-opacity="0"/></radialGradient>
+  <linearGradient id="letter" gradientUnits="userSpaceOnUse" x1="286" y1="200" x2="742" y2="812">
+    <stop offset="0" stop-color="#5EEAD4"/><stop offset="0.22" stop-color="#38BDF8"/>
+    <stop offset="0.5" stop-color="#6366F1"/><stop offset="0.78" stop-color="#A855F7"/>
+    <stop offset="1" stop-color="#F0ABFC"/>
+  </linearGradient>
+  <linearGradient id="play" gradientUnits="userSpaceOnUse" x1="458" y1="434" x2="592" y2="590">
+    <stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#A5F3FC"/><stop offset="1" stop-color="#22D3EE"/>
+  </linearGradient>
+  <linearGradient id="rail" gradientUnits="userSpaceOnUse" x1="352" y1="700" x2="672" y2="700">
+    <stop offset="0" stop-color="#22D3EE"/><stop offset="1" stop-color="#F472B6"/>
+  </linearGradient>
+  <linearGradient id="sheen" x1="0" y1="0" x2="0.35" y2="1">
+    <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.11"/><stop offset="0.55" stop-color="#FFFFFF" stop-opacity="0"/>
+  </linearGradient><clipPath id="shape"><rect width="1024" height="1024" rx="230" ry="230"/></clipPath></defs>
+<g clip-path="url(#shape)">
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <circle cx="250" cy="820" r="440" fill="url(#glowC)"/>
+  <circle cx="790" cy="216" r="430" fill="url(#glowM)"/>
+  <rect width="1024" height="1024" fill="url(#sheen)"/>
+  
+  <g fill="none" stroke="url(#letter)" stroke-width="108" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 512 232 L 296 730"/>
+    <path d="M 512 232 L 728 730"/>
+  </g>
+  <g stroke="url(#rail)" stroke-width="30" stroke-linecap="round" fill="none"><path d="M 352 700 L 672 700"/></g>
+  <circle cx="352" cy="700" r="21" fill="#22D3EE"/>
+  <circle cx="672" cy="700" r="21" fill="#F472B6"/>
+  <ellipse cx="512" cy="512" rx="165" ry="165" fill="url(#glowC)"/>
+  <path d="M 458 434 L 458 590 L 592 512 Z" fill="url(#play)"/>
+</g>
+</svg>

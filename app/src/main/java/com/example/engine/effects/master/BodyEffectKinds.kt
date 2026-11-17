@@ -1,0 +1,137 @@
+package com.example.engine.effects.master
+
+import com.example.engine.effects.BodyPose
+
+/**
+ * Concrete visual mode executed by BodyMaskFxStage for the mask-based Body Effects. Every mode
+ * is a distinct shader branch driven by the REAL on-device subject mask
+ * (SubjectCutoutStage.ensureMask -> ML Kit foreground confidence) - never a fixed rectangle.
+ */
+enum class BodyMaskMode(val label: String) {
+  /** Flat colour fill of the detected person region (adjustable colour + opacity). */
+  SILHOUETTE("Silhouette"),
+  /** Glowing outline extracted from the mask edge (dilate-erode) with a soft halo. */
+  NEON_OUTLINE("Neon outline"),
+  /** Soft luminous glow over / around the detected silhouette. */
+  GLOW("Glow"),
+  /** Pixelate only the person's region; the background keeps its detail. */
+  PIXELATE("Pixelate"),
+  /** Blur only the person's region; the background keeps its detail. */
+  BLUR("Blur"),
+  /** Highlight the person and dim the rest of the frame. */
+  SPOTLIGHT("Spotlight"),
+
+  // ---- The ACTIVE preset set (animated, deterministic in preview and export via uTimeMs) ----
+
+  /** Glowing double: a luminous ghost copy of the person offset from the real silhouette. */
+  GHOST_DOUBLE("Glowing double"),
+  /** Animated ink sketch outline tracing the person's real mask edge. */
+  HAND_DRAWN("Hand-drawn outline"),
+  /** Animated electric arcs running along the person's mask edge. */
+  ELECTRIC_BORDER("Electric border"),
+  /** Burning ember edge eating into the person region from the mask boundary. */
+  ELECTRIC_BURN("Electric burn"),
+  /** Glass flash and shatter streaks laid over the person region. */
+  FLASH_GLASSING("Flash glassing"),
+}
+
+/**
+ * Concrete drawing executed by BodyPoseCanvasStage for the pose-based Body Effects. Every kind
+ * renders from ACTUAL BlazePose landmarks/history - never from fixed screen coordinates.
+ */
+enum class BodyPoseOverlayKind(val label: String) {
+  /** Pose landmarks + skeletal connections drawn from the detected joints. */
+  SKELETON("Skeleton"),
+  /** The same detected skeleton with a neon glow treatment. */
+  NEON_SKELETON("Neon skeleton"),
+  /** Fading trail of the tracked hand/nose movement over recent frames (timestamp-aware). */
+  POSE_TRAIL("Pose trail"),
+  /** Deterministic particles emitted along the tracked landmark motion. */
+  PARTICLE_TRAIL("Particle trail"),
+
+  // ---- The ACTIVE preset set (all deterministic functions of landmarks + timestamp) ----
+
+  /** Animated flames anchored on the detected eye landmarks. */
+  FLAME_EYES("Flame eyes"),
+  /** Jagged lightning bolts flickering around the detected eye landmarks. */
+  LIGHTNING_EYES("Lightning eyes"),
+  /** Butterflies orbiting the tracked body centre, wings flapping on the clock. */
+  BUTTERFLY_DREAMS("Butterfly dreams"),
+  /** Ribbon streamer strokes drawn along the tracked movement trail. */
+  STREAMER_STROKE("Streamer stroke"),
+  /** Impact burst (ring + speed lines) pulsing at the tracked torso/head anchor. */
+  STRUCK("Struck"),
+}
+
+/** One pending (not yet committed) Body Effect previewed from the panel tap. */
+data class BodyEffectsDraft(
+  val clipId: String,
+  val definition: MasterEffectDefinition,
+  val intensity: Float,
+  /** ARGB tint for colour-capable mask effects; null = the definition's default colour. */
+  val colorArgb: Long? = null,
+)
+
+/**
+ * Preview-only bridge between the Effects panel and the GPU compositor for the clip-based
+ * (EffectType-carrying) Body Effects. Tapping a card puts a draft here and the compositor renders
+ * it on the next frame; the checkmark commits through [EffectsEngine] (which hydrates the timeline
+ * and makes the effect a real EffectClip), the cross clears the draft so the committed look returns.
+ *
+ * Drafts NEVER reach export: the stage consumers only read the draft when `blocking == false`
+ * (the live preview), so an export always renders committed effects.
+ */
+object BodyEffectsDraftRegistry {
+  @Volatile private var draft: BodyEffectsDraft? = null
+
+  @Volatile var onDraftChanged: (() -> Unit)? = null
+
+  fun set(d: BodyEffectsDraft) {
+    draft = d
+    onDraftChanged?.invoke()
+  }
+
+  /** The draft for [clipId], or null. [blocking] = true (export) never sees a draft. */
+  fun draftFor(clipId: String?, blocking: Boolean): BodyEffectsDraft? {
+    if (blocking || clipId == null) return null
+    val d = draft ?: return null
+    return d.takeIf { it.clipId == clipId && !it.definition.isRouteOnly }
+  }
+
+  fun clear() {
+    if (draft == null) return
+    draft = null
+    onDraftChanged?.invoke()
+  }
+
+  /** True while any draft exists (drives the compositor-activation gate in the playback engine). */
+  val isActive: Boolean get() = draft != null
+}
+
+/** Shared tuning for the pose-canvas overlays (also consumed by the deterministic-math tests). */
+object BodyPoseOverlaySpec {
+  /** How much pose history the trails keep visible, in microseconds. */
+  const val TRAIL_WINDOW_US = 1_200_000L
+
+  /** Particle lifetime in microseconds (deterministic function of history + current time). */
+  const val PARTICLE_LIFETIME_US = 900_000L
+
+  /**
+   * The landmark whose motion drives trails/particles: tracked hands when detected, else the
+   * nose, else the torso centre. Chosen per pose so a cropped body still produces a trail.
+   */
+  fun trailAnchor(pose: BodyPose): com.ahstudio.face.core.Vec2? {
+    val wrists = listOfNotNull(pose.leftWrist, pose.rightWrist)
+    if (wrists.isNotEmpty()) {
+      return com.ahstudio.face.core.Vec2(
+        wrists.map { it.x }.average().toFloat(),
+        wrists.map { it.y }.average().toFloat()
+      )
+    }
+    pose.nose?.let { return it }
+    return pose.bodyCenterX()?.let { cx ->
+      val ys = listOfNotNull(pose.leftShoulder?.y, pose.rightShoulder?.y)
+      com.ahstudio.face.core.Vec2(cx, if (ys.isEmpty()) 0.5f else ys.average().toFloat())
+    }
+  }
+}

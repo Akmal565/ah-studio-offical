@@ -1,0 +1,1733 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AH Video Studio - Professional Video Editor & Face Effects</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-darkest: #090d16;
+      --bg-dark: #0f172a;
+      --bg-card: #1e293b;
+      --bg-card-hover: #273549;
+      --border-color: rgba(255, 255, 255, 0.08);
+      --border-focus: #6366f1;
+      --primary: #6366f1;
+      --primary-hover: #4f46e5;
+      --accent-cyan: #06b6d4;
+      --accent-pink: #ec4899;
+      --accent-emerald: #10b981;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-faint: #64748b;
+      --radius-sm: 6px;
+      --radius-md: 10px;
+      --radius-lg: 14px;
+      --shadow-glow: 0 0 25px rgba(99, 102, 241, 0.25);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    body {
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--bg-darkest);
+      color: var(--text-main);
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Top Studio Header */
+    header.studio-header {
+      height: 54px;
+      background: var(--bg-dark);
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      z-index: 50;
+      flex-shrink: 0;
+    }
+
+    .brand-section {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .studio-logo {
+      width: 32px;
+      height: 32px;
+      background:
+        radial-gradient(58% 58% at 18% 92%, rgba(34, 211, 238, 0.38), rgba(34, 211, 238, 0) 70%),
+        radial-gradient(58% 58% at 88% 10%, rgba(192, 132, 252, 0.44), rgba(192, 132, 252, 0) 70%),
+        linear-gradient(135deg, #0A1020 0%, #0F172A 42%, #3B1665 74%, #581C87 100%);
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2px 10px rgba(99, 102, 241, 0.35);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .studio-logo svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .brand-title {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge-tag {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 6px;
+      background: rgba(99, 102, 241, 0.15);
+      color: #818cf8;
+      border: 1px solid rgba(99, 102, 241, 0.3);
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .header-center {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .aspect-selector {
+      display: flex;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 2px;
+    }
+
+    .aspect-btn {
+      padding: 4px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      border-radius: 4px;
+      transition: all 0.15s ease;
+    }
+
+    .aspect-btn.active, .aspect-btn:hover {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-main);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .btn:hover {
+      background: var(--bg-card-hover);
+      border-color: rgba(255, 255, 255, 0.18);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, var(--primary), #4338ca);
+      border: none;
+      box-shadow: 0 2px 10px rgba(99, 102, 241, 0.3);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: linear-gradient(135deg, #4f46e5, #3730a3);
+      box-shadow: 0 4px 15px rgba(99, 102, 241, 0.45);
+    }
+
+    /* Main Workspace Layout */
+    .studio-workspace {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      background: var(--bg-darkest);
+    }
+
+    /* Left: Player Stage */
+    .player-stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #060911;
+      position: relative;
+      padding: 16px;
+      overflow: hidden;
+    }
+
+    .canvas-container {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.8), 0 0 1px 1px var(--border-color);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      background: #000;
+      transition: width 0.3s ease, height 0.3s ease;
+    }
+
+    canvas#previewCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    /* Overlays on Player */
+    .player-floating-bar {
+      position: absolute;
+      bottom: 24px;
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border-color);
+      border-radius: 30px;
+      padding: 6px 16px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+      z-index: 20;
+    }
+
+    .play-pause-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: var(--primary);
+      border: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: #fff;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .play-pause-btn:hover {
+      transform: scale(1.05);
+      background: var(--primary-hover);
+    }
+
+    .time-readout {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--text-muted);
+    }
+
+    .time-readout span.current {
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .active-lut-badge {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent-cyan);
+      background: rgba(6, 182, 212, 0.12);
+      border: 1px solid rgba(6, 182, 212, 0.3);
+      padding: 3px 8px;
+      border-radius: 12px;
+    }
+
+    /* Right: Side Inspector & Tools */
+    .studio-sidebar {
+      width: 380px;
+      background: var(--bg-dark);
+      border-left: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 30;
+    }
+
+    .sidebar-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border-color);
+      background: rgba(15, 23, 42, 0.5);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .sidebar-tabs::-webkit-scrollbar {
+      display: none;
+    }
+
+    .tab-btn {
+      flex: 1;
+      padding: 12px 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .tab-btn svg {
+      width: 16px;
+      height: 16px;
+      fill: currentColor;
+    }
+
+    .tab-btn.active {
+      color: var(--primary);
+      border-bottom-color: var(--primary);
+      background: rgba(99, 102, 241, 0.08);
+    }
+
+    .sidebar-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px;
+    }
+
+    .tool-group {
+      margin-bottom: 20px;
+    }
+
+    .tool-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-faint);
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .tool-title button.reset-btn {
+      background: transparent;
+      border: none;
+      color: var(--accent-cyan);
+      font-size: 10px;
+      cursor: pointer;
+      text-transform: none;
+    }
+
+    /* Grid of Look Presets */
+    .luts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .lut-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      padding: 10px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .lut-card:hover {
+      border-color: rgba(99, 102, 241, 0.4);
+      background: var(--bg-card-hover);
+    }
+
+    .lut-card.active {
+      border-color: var(--primary);
+      background: rgba(99, 102, 241, 0.15);
+      box-shadow: 0 0 12px rgba(99, 102, 241, 0.2);
+    }
+
+    .lut-preview-swatch {
+      height: 50px;
+      border-radius: 4px;
+      margin-bottom: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+    }
+
+    .lut-name {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-main);
+    }
+
+    .lut-desc {
+      font-size: 10px;
+      color: var(--text-muted);
+      margin-top: 2px;
+    }
+
+    /* Slider Rows */
+    .slider-row {
+      margin-bottom: 12px;
+    }
+
+    .slider-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-muted);
+      margin-bottom: 4px;
+    }
+
+    .slider-value {
+      font-family: 'JetBrains Mono', monospace;
+      color: var(--text-main);
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      height: 4px;
+      background: #334155;
+      border-radius: 2px;
+      appearance: none;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--primary);
+      cursor: pointer;
+      box-shadow: 0 0 8px rgba(99, 102, 241, 0.5);
+      transition: transform 0.1s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.2);
+    }
+
+    /* Sticker / Elements Grid */
+    .elements-category-bar {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 8px;
+      margin-bottom: 12px;
+    }
+
+    .elem-pill {
+      padding: 4px 10px;
+      font-size: 10px;
+      font-weight: 600;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: 12px;
+      color: var(--text-muted);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.15s ease;
+    }
+
+    .elem-pill.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .elements-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      max-height: 380px;
+      overflow-y: auto;
+    }
+
+    .elem-item {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      aspect-ratio: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 6px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      position: relative;
+    }
+
+    .elem-item:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent-cyan);
+      box-shadow: 0 4px 12px rgba(6, 182, 212, 0.2);
+    }
+
+    .elem-item img {
+      width: 80%;
+      height: 80%;
+      object-fit: contain;
+    }
+
+    .elem-label {
+      font-size: 9px;
+      color: var(--text-muted);
+      margin-top: 4px;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      width: 100%;
+    }
+
+    /* Bottom Multi-Track Timeline */
+    .studio-timeline {
+      height: 220px;
+      background: var(--bg-dark);
+      border-top: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 40;
+    }
+
+    .timeline-toolbar {
+      height: 36px;
+      border-bottom: 1px solid var(--border-color);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      background: rgba(15, 23, 42, 0.4);
+    }
+
+    .timeline-tools {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tool-icon-btn {
+      width: 26px;
+      height: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      border: 1px solid var(--border-color);
+      background: var(--bg-card);
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .tool-icon-btn:hover {
+      background: var(--bg-card-hover);
+      color: #fff;
+    }
+
+    .timeline-tracks-area {
+      flex: 1;
+      display: flex;
+      overflow-x: auto;
+      position: relative;
+      background: #090d16;
+    }
+
+    .tracks-headers {
+      width: 110px;
+      background: var(--bg-dark);
+      border-right: 1px solid var(--border-color);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 10;
+    }
+
+    .track-header-item {
+      height: 42px;
+      border-bottom: 1px solid var(--border-color);
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      gap: 6px;
+    }
+
+    .tracks-lanes-wrapper {
+      flex: 1;
+      position: relative;
+      overflow-x: auto;
+      min-width: 800px;
+    }
+
+    /* Timeline Ruler */
+    .timeline-ruler {
+      height: 24px;
+      border-bottom: 1px solid var(--border-color);
+      background: rgba(30, 41, 59, 0.3);
+      position: relative;
+    }
+
+    .ruler-tick {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      border-left: 1px solid rgba(255, 255, 255, 0.1);
+      padding-left: 4px;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 9px;
+      color: var(--text-faint);
+      line-height: 22px;
+    }
+
+    /* Playhead */
+    .playhead-needle {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      width: 2px;
+      background: var(--accent-pink);
+      z-index: 30;
+      pointer-events: none;
+      box-shadow: 0 0 10px var(--accent-pink);
+    }
+
+    .playhead-handle {
+      position: absolute;
+      top: 0;
+      left: -6px;
+      width: 14px;
+      height: 14px;
+      background: var(--accent-pink);
+      clip-path: polygon(0% 0%, 100% 0%, 100% 60%, 50% 100%, 0% 60%);
+    }
+
+    /* Track Lanes */
+    .track-lane {
+      height: 42px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+      position: relative;
+      background: rgba(15, 23, 42, 0.2);
+    }
+
+    .clip-block {
+      position: absolute;
+      top: 4px;
+      height: 34px;
+      border-radius: 4px;
+      padding: 0 8px;
+      display: flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 600;
+      color: #fff;
+      cursor: grab;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .clip-video {
+      background: linear-gradient(90deg, #3b82f6, #6366f1);
+    }
+
+    .clip-sticker {
+      background: linear-gradient(90deg, #ec4899, #f43f5e);
+    }
+
+    .clip-text {
+      background: linear-gradient(90deg, #8b5cf6, #a855f7);
+    }
+
+    .clip-audio {
+      background: linear-gradient(90deg, #10b981, #059669);
+    }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.75);
+      backdrop-filter: blur(8px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+    }
+
+    .modal-box {
+      width: 480px;
+      background: var(--bg-dark);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-lg);
+      padding: 24px;
+      box-shadow: 0 25px 60px rgba(0,0,0,0.8), var(--shadow-glow);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+    }
+
+    .modal-title {
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .export-option-group {
+      margin-bottom: 16px;
+    }
+
+    .export-option-group label {
+      display: block;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .option-chips {
+      display: flex;
+      gap: 8px;
+    }
+
+    .chip-btn {
+      flex: 1;
+      padding: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--radius-sm);
+      color: var(--text-main);
+      cursor: pointer;
+      text-align: center;
+      transition: all 0.15s ease;
+    }
+
+    .chip-btn.active {
+      border-color: var(--primary);
+      background: rgba(99, 102, 241, 0.15);
+      color: #fff;
+    }
+
+    .export-progress-bar {
+      height: 8px;
+      background: #334155;
+      border-radius: 4px;
+      overflow: hidden;
+      margin: 16px 0 8px 0;
+      display: none;
+    }
+
+    .export-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--accent-cyan), var(--primary));
+      transition: width 0.1s linear;
+    }
+
+    .toast-notice {
+      position: fixed;
+      top: 68px;
+      right: 20px;
+      background: var(--bg-card);
+      border: 1px solid var(--primary);
+      border-radius: var(--radius-sm);
+      padding: 10px 16px;
+      font-size: 12px;
+      font-weight: 600;
+      color: #fff;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      z-index: 99;
+      opacity: 0;
+      transform: translateY(-10px);
+      transition: all 0.25s ease;
+      pointer-events: none;
+    }
+
+    .toast-notice.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Top Studio Header -->
+  <header class="studio-header">
+    <div class="brand-section">
+      <div class="studio-logo">
+        <svg viewBox="0 0 32 32" aria-label="AH Video Studio">
+          <defs>
+            <linearGradient id="pcMark" x1="6" y1="4" x2="26" y2="28" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#5EEAD4"/><stop offset="0.22" stop-color="#38BDF8"/>
+              <stop offset="0.5" stop-color="#6366F1"/><stop offset="0.78" stop-color="#A855F7"/>
+              <stop offset="1" stop-color="#F0ABFC"/>
+            </linearGradient>
+            <linearGradient id="pcRail" x1="9" y1="23" x2="23" y2="23" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#22D3EE"/><stop offset="1" stop-color="#F472B6"/>
+            </linearGradient>
+            <linearGradient id="pcPlay" x1="14" y1="13" x2="19" y2="19" gradientUnits="userSpaceOnUse">
+              <stop offset="0" stop-color="#FFFFFF"/><stop offset="0.45" stop-color="#A5F3FC"/>
+              <stop offset="1" stop-color="#22D3EE"/>
+            </linearGradient>
+          </defs>
+          <path d="M16 5.4 L8.4 24" fill="none" stroke="url(#pcMark)" stroke-width="3.4" stroke-linecap="round"/>
+          <path d="M16 5.4 L23.6 24" fill="none" stroke="url(#pcMark)" stroke-width="3.4" stroke-linecap="round"/>
+          <path d="M10.6 22.9 L21.4 22.9" fill="none" stroke="url(#pcRail)" stroke-width="1.1" stroke-linecap="round"/>
+          <circle cx="10.6" cy="22.9" r="0.9" fill="#22D3EE"/>
+          <circle cx="21.4" cy="22.9" r="0.9" fill="#F472B6"/>
+          <path d="M14.2 13 L14.2 19.4 L19.2 16.2 Z" fill="url(#pcPlay)"/>
+        </svg>
+      </div>
+      <div class="brand-title">
+        AH Video Studio
+        <span class="badge-tag">GPU Engine v3</span>
+      </div>
+    </div>
+
+    <div class="header-center">
+      <div class="aspect-selector">
+        <button class="aspect-btn active" onclick="setAspectRatio('16:9', this)">16:9 Landscape</button>
+        <button class="aspect-btn" onclick="setAspectRatio('9:16', this)">9:16 Shorts/Reels</button>
+        <button class="aspect-btn" onclick="setAspectRatio('1:1', this)">1:1 Square</button>
+      </div>
+    </div>
+
+    <div class="header-actions">
+      <button class="btn" onclick="addSampleClip()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+        Add Media
+      </button>
+      <button class="btn btn-primary" onclick="openExportModal()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a1 1 0 0 1 1 1v10.586l3.293-3.293a1 1 0 1 1 1.414 1.414l-5 5a1 1 0 0 1-1.414 0l-5-5a1 1 0 1 1 1.414-1.414L11 13.586V3a1 1 0 0 1 1-1zM4 19a1 1 0 0 1 1-1h14a1 1 0 1 1 0 2H5a1 1 0 0 1-1-1z"/></svg>
+        Export 4K
+      </button>
+    </div>
+  </header>
+
+  <!-- Studio Workspace -->
+  <div class="studio-workspace">
+    <!-- Left: Video Canvas Stage -->
+    <main class="player-stage">
+      <div class="canvas-container" id="canvasBox" style="width: 640px; height: 360px;">
+        <canvas id="previewCanvas" width="1280" height="720"></canvas>
+      </div>
+
+      <!-- Floating Transport Controls -->
+      <div class="player-floating-bar">
+        <button class="play-pause-btn" id="playPauseBtn" onclick="togglePlay()">
+          <svg id="playIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+          <svg id="pauseIcon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="display: none;"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+        </button>
+
+        <div class="time-readout">
+          <span class="current" id="timeDisplay">00:00:03.24</span> / <span>00:00:15.00</span>
+        </div>
+
+        <div class="active-lut-badge" id="activeFilterBadge">
+          Look: Cinematic Green
+        </div>
+      </div>
+    </main>
+
+    <!-- Right: Studio Tool Panels -->
+    <aside class="studio-sidebar">
+      <div class="sidebar-tabs">
+        <button class="tab-btn active" onclick="switchTab('filters', this)">
+          <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm1 17.93A8 8 0 0 1 13 4.07v15.86zm-2 0V4.07a8 8 0 0 0 0 15.86z"/></svg>
+          LUT Looks
+        </button>
+        <button class="tab-btn" onclick="switchTab('adjust', this)">
+          <svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"/></svg>
+          Color Grade
+        </button>
+        <button class="tab-btn" onclick="switchTab('face', this)">
+          <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 14h-2v-2h2v2zm0-4h-2V7h2v5z"/></svg>
+          Face & AR
+        </button>
+        <button class="tab-btn" onclick="switchTab('stickers', this)">
+          <svg viewBox="0 0 24 24"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z"/></svg>
+          Elements
+        </button>
+        <button class="tab-btn" onclick="switchTab('audio', this)">
+          <svg viewBox="0 0 24 24"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+          Audio
+        </button>
+      </div>
+
+      <div class="sidebar-content">
+        <!-- 1. LUT Filter Tab -->
+        <div id="tab-filters" class="tab-pane">
+          <div class="tool-group">
+            <div class="tool-title">
+              <span>Cinematic 3D LUT Presets</span>
+              <button class="reset-btn" onclick="selectLut('natural')">Reset Look</button>
+            </div>
+            <div class="luts-grid">
+              <div class="lut-card active" onclick="selectLut('cinematic_green', this)">
+                <div class="lut-preview-swatch" style="background: linear-gradient(135deg, #134e4a, #042f2e, #14b8a6);"></div>
+                <div class="lut-name">Cinematic Green</div>
+                <div class="lut-desc">Film Matrix look</div>
+              </div>
+              <div class="lut-card" onclick="selectLut('teal_orange', this)">
+                <div class="lut-preview-swatch" style="background: linear-gradient(135deg, #0e7490, #ea580c, #0284c7);"></div>
+                <div class="lut-name">Teal & Orange</div>
+                <div class="lut-desc">Blockbuster Hollywood</div>
+              </div>
+              <div class="lut-card" onclick="selectLut('moody_film', this)">
+                <div class="lut-preview-swatch" style="background: linear-gradient(135deg, #312e81, #1e1b4b, #6366f1);"></div>
+                <div class="lut-name">Moody Film</div>
+                <div class="lut-desc">Deep dramatic shadows</div>
+              </div>
+              <div class="lut-card" onclick="selectLut('warm_vintage', this)">
+                <div class="lut-preview-swatch" style="background: linear-gradient(135deg, #78350f, #d97706, #451a03);"></div>
+                <div class="lut-name">Warm Vintage</div>
+                <div class="lut-desc">70s retro Kodak tones</div>
+              </div>
+              <div class="lut-card" onclick="selectLut('bleach_bypass', this)">
+                <div class="lut-preview-swatch" style="background: linear-gradient(135deg, #52525b, #18181b, #a1a1aa);"></div>
+                <div class="lut-name">Bleach Bypass</div>
+                <div class="lut-desc">High contrast desaturated</div>
+              </div>
+              <div class="lut-card" onclick="selectLut('bw_contrast', this)">
+                <div class="lut-preview-swatch" style="background: linear-gradient(135deg, #000000, #71717a, #ffffff);"></div>
+                <div class="lut-name">B&W Contrast</div>
+                <div class="lut-desc">Noir monochrome</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="tool-group">
+            <div class="tool-title">Filter Intensity</div>
+            <div class="slider-row">
+              <div class="slider-header"><span>Blend Amount</span><span class="slider-value" id="lutIntensityVal">100%</span></div>
+              <input type="range" id="lutIntensity" min="0" max="100" value="100" oninput="updateLutIntensity(this.value)">
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Color Grade Adjust Tab -->
+        <div id="tab-adjust" class="tab-pane" style="display: none;">
+          <div class="tool-group">
+            <div class="tool-title">
+              <span>Primary Color Wheels</span>
+              <button class="reset-btn" onclick="resetAdjustments()">Reset All</button>
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-header"><span>Exposure</span><span class="slider-value" id="valExposure">0.0</span></div>
+              <input type="range" id="paramExposure" min="-100" max="100" value="0" oninput="updateAdj('exposure', this.value)">
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-header"><span>Contrast</span><span class="slider-value" id="valContrast">1.0</span></div>
+              <input type="range" id="paramContrast" min="50" max="180" value="100" oninput="updateAdj('contrast', this.value)">
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-header"><span>Saturation</span><span class="slider-value" id="valSaturation">1.0</span></div>
+              <input type="range" id="paramSaturation" min="0" max="200" value="100" oninput="updateAdj('saturation', this.value)">
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-header"><span>Temperature (Kelvin)</span><span class="slider-value" id="valTemp">0</span></div>
+              <input type="range" id="paramTemp" min="-100" max="100" value="0" oninput="updateAdj('temp', this.value)">
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-header"><span>Tint (Green/Magenta)</span><span class="slider-value" id="valTint">0</span></div>
+              <input type="range" id="paramTint" min="-100" max="100" value="0" oninput="updateAdj('tint', this.value)">
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-header"><span>Vignette Edge</span><span class="slider-value" id="valVignette">0.3</span></div>
+              <input type="range" id="paramVignette" min="0" max="100" value="30" oninput="updateAdj('vignette', this.value)">
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-header"><span>Film Grain</span><span class="slider-value" id="valGrain">0.15</span></div>
+              <input type="range" id="paramGrain" min="0" max="100" value="15" oninput="updateAdj('grain', this.value)">
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Face & AR Tab -->
+        <div id="tab-face" class="tab-pane" style="display: none;">
+          <div class="tool-group">
+            <div class="tool-title">ML Kit Face Retouching</div>
+            <div class="slider-row">
+              <div class="slider-header"><span>Skin Smoothing</span><span class="slider-value" id="valBeauty">65%</span></div>
+              <input type="range" min="0" max="100" value="65" oninput="document.getElementById('valBeauty').textContent = this.value + '%'">
+            </div>
+            <div class="slider-row">
+              <div class="slider-header"><span>Face Slimming</span><span class="slider-value" id="valSlim">20%</span></div>
+              <input type="range" min="0" max="100" value="20" oninput="document.getElementById('valSlim').textContent = this.value + '%'">
+            </div>
+            <div class="slider-row">
+              <div class="slider-header"><span>Eye Brightening</span><span class="slider-value" id="valEyes">40%</span></div>
+              <input type="range" min="0" max="100" value="40" oninput="document.getElementById('valEyes').textContent = this.value + '%'">
+            </div>
+          </div>
+
+          <div class="tool-group">
+            <div class="tool-title">AR Face Masks & Anchors</div>
+            <div class="option-chips" style="flex-wrap: wrap;">
+              <button class="chip-btn active" onclick="setArMask('none', this)">None</button>
+              <button class="chip-btn" onclick="setArMask('cyber_visor', this)">Cyber Visor</button>
+              <button class="chip-btn" onclick="setArMask('neon_horns', this)">Neon Horns</button>
+              <button class="chip-btn" onclick="setArMask('gold_crown', this)">Golden Crown</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. Elements & Stickers Tab -->
+        <div id="tab-stickers" class="tab-pane" style="display: none;">
+          <div class="elements-category-bar">
+            <button class="elem-pill active" onclick="filterElements('animals', this)">Animals</button>
+            <button class="elem-pill" onclick="filterElements('3d', this)">3D Shapes</button>
+            <button class="elem-pill" onclick="filterElements('characters', this)">Characters</button>
+            <button class="elem-pill" onclick="filterElements('graphics', this)">Graphics</button>
+            <button class="elem-pill" onclick="filterElements('vehicles', this)">Vehicles</button>
+            <button class="elem-pill" onclick="filterElements('frames', this)">Frames</button>
+          </div>
+
+          <div class="elements-grid" id="elementsCatalogGrid">
+            <!-- Dynamically populated from bundled assets -->
+          </div>
+        </div>
+
+        <!-- 5. Audio Tab -->
+        <div id="tab-audio" class="tab-pane" style="display: none;">
+          <div class="tool-group">
+            <div class="tool-title">Master Audio Controls</div>
+            <div class="slider-row">
+              <div class="slider-header"><span>Master Volume</span><span class="slider-value" id="valVol">100%</span></div>
+              <input type="range" min="0" max="150" value="100" oninput="document.getElementById('valVol').textContent = this.value + '%'">
+            </div>
+            <div class="slider-row">
+              <div class="slider-header"><span>Auto Ducking</span><span class="slider-value" id="valDuck">-18 dB</span></div>
+              <input type="range" min="-30" max="-6" value="-18" oninput="document.getElementById('valDuck').textContent = this.value + ' dB'">
+            </div>
+          </div>
+
+          <div class="tool-group">
+            <div class="tool-title">Voice Changer Presets</div>
+            <div class="option-chips" style="flex-wrap: wrap;">
+              <button class="chip-btn active" onclick="setVoicePreset('clean', this)">Studio Clean</button>
+              <button class="chip-btn" onclick="setVoicePreset('deep', this)">Deep Bass</button>
+              <button class="chip-btn" onclick="setVoicePreset('chipmunk', this)">Chipmunk</button>
+              <button class="chip-btn" onclick="setVoicePreset('robot', this)">Cyber Robot</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- Bottom Multi-Track Timeline -->
+  <section class="studio-timeline">
+    <div class="timeline-toolbar">
+      <div class="timeline-tools">
+        <button class="tool-icon-btn" title="Split Clip" onclick="showToast('Clip split at playhead')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M6 2v6h.01L6 8.01 10 12l-4 3.99v.01H6v6h2v-4.59L12 13.41l4 4V22h2v-6h-.01L18 15.99 14 12l4-3.99V8h.01V2h-2v4.59l-4 4-4-4V2H6z"/></svg>
+        </button>
+        <button class="tool-icon-btn" title="Duplicate Track" onclick="showToast('Layer duplicated')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z"/></svg>
+        </button>
+        <button class="tool-icon-btn" title="Speed Ramping" onclick="showToast('Speed: 1.0x Normal')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M20.38 8.57l-1.23 1.85a8 8 0 0 1-.22 7.58H5.07A8 8 0 0 1 15.58 6.85l1.85-1.23A10 10 0 0 0 3.35 19a2 2 0 0 0 1.72 1h13.85a2 2 0 0 0 1.74-1 10 10 0 0 0-.28-10.43zM10.59 15.41a2 2 0 0 0 2.83 0l5.66-8.49-8.49 5.66a2 2 0 0 0 0 2.83z"/></svg>
+        </button>
+      </div>
+
+      <div style="font-size: 11px; font-weight: 600; color: var(--text-faint);">
+        Timeline: 4 Tracks Active
+      </div>
+    </div>
+
+    <div class="timeline-tracks-area">
+      <div class="tracks-headers">
+        <div class="track-header-item">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z"/></svg>
+          Video 1
+        </div>
+        <div class="track-header-item">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+          Stickers
+        </div>
+        <div class="track-header-item">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M5 4v3h5.5v12h3V7H19V4z"/></svg>
+          Text
+        </div>
+        <div class="track-header-item">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z"/></svg>
+          Audio
+        </div>
+      </div>
+
+      <div class="tracks-lanes-wrapper" id="timelineLanes">
+        <!-- Ruler -->
+        <div class="timeline-ruler" id="timeRuler">
+          <div class="ruler-tick" style="left: 0px;">00:00</div>
+          <div class="ruler-tick" style="left: 160px;">00:03</div>
+          <div class="ruler-tick" style="left: 320px;">00:06</div>
+          <div class="ruler-tick" style="left: 480px;">00:09</div>
+          <div class="ruler-tick" style="left: 640px;">00:12</div>
+          <div class="ruler-tick" style="left: 800px;">00:15</div>
+        </div>
+
+        <!-- Playhead -->
+        <div class="playhead-needle" id="playhead" style="left: 172px;">
+          <div class="playhead-handle"></div>
+        </div>
+
+        <!-- Lane 1: Video -->
+        <div class="track-lane">
+          <div class="clip-block clip-video" style="left: 0px; width: 440px;">
+            Clip 01: 4K_Motion_Sequence.mp4 (00:00 - 00:08)
+          </div>
+          <div class="clip-block clip-video" style="left: 450px; width: 350px;">
+            Clip 02: Cinematic_B_Roll.mp4 (00:08 - 00:15)
+          </div>
+        </div>
+
+        <!-- Lane 2: Stickers -->
+        <div class="track-lane">
+          <div class="clip-block clip-sticker" id="timelineStickerClip" style="left: 120px; width: 280px;">
+            Overlay: <span id="stickerClipName">cute_bunny.png</span>
+          </div>
+        </div>
+
+        <!-- Lane 3: Text -->
+        <div class="track-lane">
+          <div class="clip-block clip-text" style="left: 60px; width: 340px;">
+            Title: "AH Studio Cinematic Master"
+          </div>
+        </div>
+
+        <!-- Lane 4: Audio -->
+        <div class="track-lane">
+          <div class="clip-block clip-audio" style="left: 0px; width: 800px;">
+            Music: Future_Bass_Atmosphere_48kHz.wav (Auto-Ducked)
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Export Modal -->
+  <div class="modal-backdrop" id="exportModal">
+    <div class="modal-box">
+      <div class="modal-header">
+        <h3 class="modal-title">Export Production Master</h3>
+        <button class="btn" style="padding: 4px 8px;" onclick="closeExportModal()">✕</button>
+      </div>
+
+      <div class="export-option-group">
+        <label>RESOLUTION PRESET</label>
+        <div class="option-chips">
+          <button class="chip-btn active" onclick="setExportRes('4k', this)">4K UHD (2160p)</button>
+          <button class="chip-btn" onclick="setExportRes('1080p', this)">1080p FHD</button>
+          <button class="chip-btn" onclick="setExportRes('720p', this)">720p HD</button>
+        </div>
+      </div>
+
+      <div class="export-option-group">
+        <label>VIDEO ENCODER & BITSTREAM</label>
+        <div class="option-chips">
+          <button class="chip-btn active" onclick="setExportCodec('hevc', this)">HEVC / H.265 (Fast)</button>
+          <button class="chip-btn" onclick="setExportCodec('avc', this)">AVC / H.264 (Universal)</button>
+        </div>
+      </div>
+
+      <div class="export-option-group">
+        <label>TARGET BITRATE</label>
+        <div class="option-chips">
+          <button class="chip-btn active">45 Mbps (High Q)</button>
+          <button class="chip-btn">25 Mbps (Balanced)</button>
+        </div>
+      </div>
+
+      <div class="export-progress-bar" id="exportBar">
+        <div class="export-progress-fill" id="exportFill"></div>
+      </div>
+      <div id="exportStatusText" style="font-size: 11px; color: var(--text-muted); text-align: center; margin-bottom: 8px;"></div>
+
+      <div style="display: flex; gap: 10px; margin-top: 16px;">
+        <button class="btn" style="flex: 1;" onclick="closeExportModal()">Cancel</button>
+        <button class="btn btn-primary" style="flex: 1;" id="startExportBtn" onclick="runExportSimulation()">Start Export</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast-notice" id="toastNotice">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="var(--accent-emerald)"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+    <span id="toastMsg">Operation successful</span>
+  </div>
+
+  <script>
+    // Studio State
+    let isPlaying = true;
+    let currentTime = 3.24;
+    const duration = 15.0;
+    let activeLut = 'cinematic_green';
+    let lutIntensity = 1.0;
+    let activeArMask = 'none';
+
+    // Color Grading adjustments
+    const adjustments = {
+      exposure: 0,
+      contrast: 1.0,
+      saturation: 1.0,
+      temp: 0,
+      tint: 0,
+      vignette: 0.3,
+      grain: 0.15
+    };
+
+    // Active overlay sticker
+    let activeSticker = {
+      src: 'app/src/main/assets/elements/thumbnails/animals/animals_cute_bunny.png',
+      x: 0.5,
+      y: 0.5,
+      size: 0.28,
+      visible: true
+    };
+
+    const canvas = document.getElementById('previewCanvas');
+    const ctx = canvas.getContext('2d');
+    let stickerImg = new Image();
+    stickerImg.src = activeSticker.src;
+
+    // Bundled Asset Catalog
+    const bundledCatalog = {
+      animals: [
+        { name: 'Cute Bunny', file: 'animals_cute_bunny.png' },
+        { name: 'Happy Cat', file: 'animals_happy_cat.png' },
+        { name: 'Playful Dog', file: 'animals_playful_dog.png' },
+        { name: 'Brave Tiger', file: 'animals_brave_tiger.png' },
+        { name: 'Brown Bear', file: 'animals_brown_bear.png' },
+        { name: 'Giant Panda', file: 'animals_giant_panda.png' }
+      ],
+      '3d': [
+        { name: 'Glossy Sphere', file: '3d_glossy_sphere.png' },
+        { name: 'Sunset Cube', file: '3d_sunset_cube.png' },
+        { name: 'Amber Pyramid', file: '3d_amber_pyramid.png' },
+        { name: 'Crystal Prism', file: '3d_crystal_prism.png' },
+        { name: 'Coral Cone', file: '3d_coral_cone.png' },
+        { name: 'Violet Torus', file: '3d_violet_torus.png' }
+      ],
+      characters: [
+        { name: 'Smiling Boy', file: 'characters_smiling_boy.png' },
+        { name: 'Happy Woman', file: 'characters_happy_woman.png' },
+        { name: 'Happy Man', file: 'characters_happy_man.png' },
+        { name: 'Long Hair Girl', file: 'characters_long_hair_girl.png' },
+        { name: 'Kid with Cap', file: 'characters_kid_with_cap.png' }
+      ],
+      graphics: [
+        { name: 'Golden Sparkle', file: 'graphics_golden_sparkle.png' },
+        { name: 'Starburst Badge', file: 'graphics_starburst_badge.png' },
+        { name: 'Award Seal', file: 'graphics_award_seal.png' },
+        { name: 'Confetti Pop', file: 'graphics_confetti_pop.png' },
+        { name: 'Ocean Wave', file: 'graphics_ocean_wave.png' }
+      ],
+      vehicles: [
+        { name: 'Sports Car', file: 'vehicles_sports_car.png' },
+        { name: 'Rocket', file: 'vehicles_rocket.png' },
+        { name: 'Airplane', file: 'vehicles_airplane.png' },
+        { name: 'Sail Boat', file: 'vehicles_sail_boat.png' },
+        { name: 'City Bus', file: 'vehicles_city_bus.png' }
+      ],
+      frames: [
+        { name: 'Cinema Film', file: 'frames_cinema_film_frame.png' },
+        { name: 'Film Strip', file: 'frames_film_strip_frame.png' },
+        { name: 'Polaroid', file: 'frames_polaroid_frame.png' },
+        { name: 'Instant Photo', file: 'frames_instant_photo_frame.png' }
+      ]
+    };
+
+    // Initialize Elements Gallery
+    function filterElements(category, btn) {
+      if (btn) {
+        document.querySelectorAll('.elem-pill').forEach(p => p.classList.remove('active'));
+        btn.classList.add('active');
+      }
+
+      const grid = document.getElementById('elementsCatalogGrid');
+      grid.innerHTML = '';
+      const items = bundledCatalog[category] || [];
+
+      items.forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'elem-item';
+        const imgPath = `app/src/main/assets/elements/thumbnails/${category}/${item.file}`;
+        div.innerHTML = `
+          <img src="${imgPath}" alt="${item.name}">
+          <div class="elem-label">${item.name}</div>
+        `;
+        div.onclick = () => {
+          activeSticker.src = imgPath;
+          activeSticker.visible = true;
+          stickerImg.src = imgPath;
+          document.getElementById('stickerClipName').textContent = item.file;
+          showToast(`Attached ${item.name} to timeline`);
+        };
+        grid.appendChild(div);
+      });
+    }
+
+    // Switch Inspector Tab
+    function switchTab(tabId, btn) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-pane').forEach(p => p.style.display = 'none');
+
+      btn.classList.add('active');
+      const pane = document.getElementById(`tab-${tabId}`);
+      if (pane) pane.style.display = 'block';
+    }
+
+    // LUT preset selection
+    function selectLut(lutId, el) {
+      activeLut = lutId;
+      document.querySelectorAll('.lut-card').forEach(c => c.classList.remove('active'));
+      if (el) el.classList.add('active');
+
+      const lutNames = {
+        cinematic_green: 'Cinematic Green',
+        teal_orange: 'Teal & Orange',
+        moody_film: 'Moody Film',
+        warm_vintage: 'Warm Vintage',
+        bleach_bypass: 'Bleach Bypass',
+        bw_contrast: 'B&W Contrast',
+        natural: 'Natural Look'
+      };
+
+      document.getElementById('activeFilterBadge').textContent = `Look: ${lutNames[lutId] || 'Custom'}`;
+      showToast(`Applied ${lutNames[lutId] || 'Look'}`);
+    }
+
+    function updateLutIntensity(val) {
+      lutIntensity = val / 100;
+      document.getElementById('lutIntensityVal').textContent = `${val}%`;
+    }
+
+    function updateAdj(key, rawVal) {
+      if (key === 'exposure') {
+        adjustments.exposure = rawVal / 100;
+        document.getElementById('valExposure').textContent = (rawVal > 0 ? '+' : '') + adjustments.exposure.toFixed(2);
+      } else if (key === 'contrast') {
+        adjustments.contrast = rawVal / 100;
+        document.getElementById('valContrast').textContent = adjustments.contrast.toFixed(2);
+      } else if (key === 'saturation') {
+        adjustments.saturation = rawVal / 100;
+        document.getElementById('valSaturation').textContent = adjustments.saturation.toFixed(2);
+      } else if (key === 'temp') {
+        adjustments.temp = rawVal;
+        document.getElementById('valTemp').textContent = rawVal;
+      } else if (key === 'tint') {
+        adjustments.tint = rawVal;
+        document.getElementById('valTint').textContent = rawVal;
+      } else if (key === 'vignette') {
+        adjustments.vignette = rawVal / 100;
+        document.getElementById('valVignette').textContent = adjustments.vignette.toFixed(2);
+      } else if (key === 'grain') {
+        adjustments.grain = rawVal / 100;
+        document.getElementById('valGrain').textContent = adjustments.grain.toFixed(2);
+      }
+    }
+
+    function resetAdjustments() {
+      document.getElementById('paramExposure').value = 0; updateAdj('exposure', 0);
+      document.getElementById('paramContrast').value = 100; updateAdj('contrast', 100);
+      document.getElementById('paramSaturation').value = 100; updateAdj('saturation', 100);
+      document.getElementById('paramTemp').value = 0; updateAdj('temp', 0);
+      document.getElementById('paramTint').value = 0; updateAdj('tint', 0);
+      document.getElementById('paramVignette').value = 30; updateAdj('vignette', 30);
+      document.getElementById('paramGrain').value = 15; updateAdj('grain', 15);
+      showToast('Color adjustments reset');
+    }
+
+    // AR Mask
+    function setArMask(mask, btn) {
+      activeArMask = mask;
+      document.querySelectorAll('#tab-face .chip-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      showToast(mask === 'none' ? 'AR Mask removed' : `Enabled ${mask.replace('_', ' ')}`);
+    }
+
+    function setVoicePreset(preset, btn) {
+      document.querySelectorAll('#tab-audio .chip-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      showToast(`Voice DSP: ${preset}`);
+    }
+
+    // Aspect Ratio
+    function setAspectRatio(ratio, btn) {
+      document.querySelectorAll('.aspect-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+
+      const box = document.getElementById('canvasBox');
+      if (ratio === '16:9') {
+        box.style.width = '640px';
+        box.style.height = '360px';
+        canvas.width = 1280;
+        canvas.height = 720;
+      } else if (ratio === '9:16') {
+        box.style.width = '320px';
+        box.style.height = '568px';
+        canvas.width = 720;
+        canvas.height = 1280;
+      } else if (ratio === '1:1') {
+        box.style.width = '420px';
+        box.style.height = '420px';
+        canvas.width = 1080;
+        canvas.height = 1080;
+      }
+      showToast(`Canvas: ${ratio}`);
+    }
+
+    // Transport
+    function togglePlay() {
+      isPlaying = !isPlaying;
+      document.getElementById('playIcon').style.display = isPlaying ? 'none' : 'block';
+      document.getElementById('pauseIcon').style.display = isPlaying ? 'block' : 'none';
+    }
+
+    function formatTimecode(t) {
+      const mins = Math.floor(t / 60);
+      const secs = Math.floor(t % 60);
+      const centis = Math.floor((t % 1) * 100);
+      return `00:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${String(centis).padStart(2, '0')}`;
+    }
+
+    // Toast
+    function showToast(msg) {
+      const toast = document.getElementById('toastNotice');
+      document.getElementById('toastMsg').textContent = msg;
+      toast.classList.add('show');
+      clearTimeout(window.toastTimer);
+      window.toastTimer = setTimeout(() => {
+        toast.classList.remove('show');
+      }, 2400);
+    }
+
+    function addSampleClip() {
+      showToast('Media added to video track');
+    }
+
+    // Modals
+    function openExportModal() {
+      document.getElementById('exportModal').style.display = 'flex';
+      document.getElementById('exportBar').style.display = 'none';
+      document.getElementById('exportFill').style.width = '0%';
+      document.getElementById('exportStatusText').textContent = '';
+      document.getElementById('startExportBtn').disabled = false;
+      document.getElementById('startExportBtn').textContent = 'Start Export';
+    }
+
+    function closeExportModal() {
+      document.getElementById('exportModal').style.display = 'none';
+    }
+
+    function setExportRes(res, btn) {
+      btn.parentElement.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    function setExportCodec(codec, btn) {
+      btn.parentElement.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+    }
+
+    function runExportSimulation() {
+      const btn = document.getElementById('startExportBtn');
+      const bar = document.getElementById('exportBar');
+      const fill = document.getElementById('exportFill');
+      const text = document.getElementById('exportStatusText');
+
+      btn.disabled = true;
+      btn.textContent = 'Rendering 4K...';
+      bar.style.display = 'block';
+
+      let progress = 0;
+      const interval = setInterval(() => {
+        progress += 4;
+        fill.style.width = progress + '%';
+        const frame = Math.floor((progress / 100) * 900);
+        text.textContent = `Encoding frame ${frame} of 900 (HEVC 4K UHD 60fps)...`;
+
+        if (progress >= 100) {
+          clearInterval(interval);
+          text.textContent = 'Export Complete! Master video and project APK ready.';
+          btn.textContent = 'Download Finished';
+          showToast('Video successfully exported to gallery');
+          setTimeout(() => {
+            closeExportModal();
+          }, 1500);
+        }
+      }, 80);
+    }
+
+    // Real-Time Canvas Render Loop
+    let lastTs = performance.now();
+    function render(now) {
+      const dt = (now - lastTs) / 1000;
+      lastTs = now;
+
+      if (isPlaying) {
+        currentTime += dt;
+        if (currentTime >= duration) currentTime = 0;
+      }
+
+      // Update Time Display & Playhead
+      document.getElementById('timeDisplay').textContent = formatTimecode(currentTime);
+      const playheadX = (currentTime / duration) * 800;
+      document.getElementById('playhead').style.left = `${playheadX}px`;
+
+      // Draw Video Canvas Scene
+      const W = canvas.width;
+      const H = canvas.height;
+
+      // Base dynamic background (Simulating 4K High-Res Video Footage)
+      const grad = ctx.createLinearGradient(0, 0, W, H);
+      const wave = Math.sin(currentTime * 1.5) * 0.5 + 0.5;
+      const wave2 = Math.cos(currentTime * 0.8) * 0.5 + 0.5;
+
+      grad.addColorStop(0, `rgb(${Math.floor(20 + wave * 40)}, ${Math.floor(25 + wave2 * 30)}, ${Math.floor(45 + wave * 60)})`);
+      grad.addColorStop(0.5, `rgb(${Math.floor(35 + wave2 * 50)}, ${Math.floor(20 + wave * 40)}, ${Math.floor(60 + wave2 * 50)})`);
+      grad.addColorStop(1, `rgb(${Math.floor(15 + wave * 30)}, ${Math.floor(35 + wave2 * 40)}, ${Math.floor(30 + wave * 50)})`);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Draw stylized dynamic video objects (3D depth layers)
+      ctx.save();
+      const cx = W / 2 + Math.sin(currentTime * 1.2) * 50;
+      const cy = H / 2 + Math.cos(currentTime * 0.9) * 30;
+
+      // Ambient light orb
+      const radGrad = ctx.createRadialGradient(cx, cy, 20, cx, cy, W * 0.45);
+      radGrad.addColorStop(0, 'rgba(99, 102, 241, 0.4)');
+      radGrad.addColorStop(0.6, 'rgba(6, 182, 212, 0.15)');
+      radGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = radGrad;
+      ctx.fillRect(0, 0, W, H);
+
+      // Geometric Studio Stage Grid
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = 2;
+      const gridOffset = (currentTime * 60) % 80;
+      for (let x = -gridOffset; x < W + 80; x += 80) {
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, H);
+        ctx.stroke();
+      }
+      for (let y = 0; y < H; y += 80) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+
+      // Live Tracking Reticle (Simulating ML Kit Face Tracker)
+      ctx.strokeStyle = 'rgba(6, 182, 212, 0.7)';
+      ctx.lineWidth = 3;
+      const reticleX = W * 0.5 + Math.sin(currentTime * 1.4) * 40;
+      const reticleY = H * 0.42 + Math.cos(currentTime * 1.1) * 25;
+      const boxW = 160;
+      const boxH = 200;
+
+      ctx.strokeRect(reticleX - boxW/2, reticleY - boxH/2, boxW, boxH);
+      ctx.fillStyle = 'rgba(6, 182, 212, 0.8)';
+      ctx.font = '600 14px "JetBrains Mono"';
+      ctx.fillText('MLKit: FACE_TRACKED #1 [99.4%]', reticleX - boxW/2, reticleY - boxH/2 - 10);
+
+      // AR Mask Rendering on Face Anchor
+      if (activeArMask === 'cyber_visor') {
+        ctx.fillStyle = 'rgba(236, 72, 153, 0.85)';
+        ctx.fillRect(reticleX - 70, reticleY - 20, 140, 36);
+        ctx.strokeStyle = '#fff';
+        ctx.strokeRect(reticleX - 70, reticleY - 20, 140, 36);
+      } else if (activeArMask === 'neon_horns') {
+        ctx.strokeStyle = '#06b6d4';
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(reticleX - 50, reticleY - 100);
+        ctx.lineTo(reticleX - 80, reticleY - 150);
+        ctx.moveTo(reticleX + 50, reticleY - 100);
+        ctx.lineTo(reticleX + 80, reticleY - 150);
+        ctx.stroke();
+      } else if (activeArMask === 'gold_crown') {
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath();
+        ctx.moveTo(reticleX - 60, reticleY - 100);
+        ctx.lineTo(reticleX - 60, reticleY - 140);
+        ctx.lineTo(reticleX - 30, reticleY - 110);
+        ctx.lineTo(reticleX, reticleY - 150);
+        ctx.lineTo(reticleX + 30, reticleY - 110);
+        ctx.lineTo(reticleX + 60, reticleY - 140);
+        ctx.lineTo(reticleX + 60, reticleY - 100);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Draw Attached Element / Sticker
+      if (activeSticker.visible && stickerImg.complete) {
+        const sw = W * activeSticker.size;
+        const sh = (stickerImg.naturalHeight / (stickerImg.naturalWidth || 1)) * sw;
+        const sx = W * 0.75 + Math.sin(currentTime * 0.8) * 30 - sw/2;
+        const sy = H * 0.45 - sh/2;
+
+        ctx.drawImage(stickerImg, sx, sy, sw, sh);
+
+        // Bounding Selection Box
+        ctx.strokeStyle = 'rgba(99, 102, 241, 0.7)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.strokeRect(sx - 4, sy - 4, sw + 8, sh + 8);
+        ctx.setLineDash([]);
+      }
+
+      // Draw Animated Title
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '700 36px "Plus Jakarta Sans"';
+      ctx.textAlign = 'center';
+      ctx.fillText('AH VIDEO STUDIO', W / 2, H * 0.85);
+
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.font = '500 16px "Plus Jakarta Sans"';
+      ctx.fillText('Real-Time GPU Composition Engine • 4K HDR 60fps', W / 2, H * 0.90);
+      ctx.restore();
+
+      // Apply Post-Processing LUT / Color Grade Simulation
+      applyColorGrade(ctx, W, H);
+
+      requestAnimationFrame(render);
+    }
+
+    // Color Grading & Look Pipeline
+    function applyColorGrade(ctx, W, H) {
+      ctx.save();
+
+      // LUT Color Wash
+      if (activeLut === 'cinematic_green') {
+        ctx.fillStyle = `rgba(16, 185, 129, ${0.12 * lutIntensity})`;
+        ctx.globalCompositeOperation = 'color';
+        ctx.fillRect(0, 0, W, H);
+      } else if (activeLut === 'teal_orange') {
+        ctx.fillStyle = `rgba(14, 116, 144, ${0.15 * lutIntensity})`;
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = `rgba(234, 88, 12, ${0.12 * lutIntensity})`;
+        ctx.globalCompositeOperation = 'screen';
+        ctx.fillRect(0, 0, W, H);
+      } else if (activeLut === 'moody_film') {
+        ctx.fillStyle = `rgba(49, 46, 129, ${0.18 * lutIntensity})`;
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.fillRect(0, 0, W, H);
+      } else if (activeLut === 'warm_vintage') {
+        ctx.fillStyle = `rgba(217, 119, 6, ${0.16 * lutIntensity})`;
+        ctx.globalCompositeOperation = 'overlay';
+        ctx.fillRect(0, 0, W, H);
+      } else if (activeLut === 'bleach_bypass') {
+        ctx.fillStyle = `rgba(161, 161, 170, ${0.25 * lutIntensity})`;
+        ctx.globalCompositeOperation = 'luminosity';
+        ctx.fillRect(0, 0, W, H);
+      } else if (activeLut === 'bw_contrast') {
+        ctx.fillStyle = `rgba(0, 0, 0, ${lutIntensity})`;
+        ctx.globalCompositeOperation = 'color';
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // Exposure adjustment
+      if (adjustments.exposure !== 0) {
+        if (adjustments.exposure > 0) {
+          ctx.globalCompositeOperation = 'screen';
+          ctx.fillStyle = `rgba(255, 255, 255, ${adjustments.exposure * 0.4})`;
+        } else {
+          ctx.globalCompositeOperation = 'multiply';
+          ctx.fillStyle = `rgba(0, 0, 0, ${Math.abs(adjustments.exposure) * 0.5})`;
+        }
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // Vignette
+      if (adjustments.vignette > 0) {
+        ctx.globalCompositeOperation = 'multiply';
+        const vigGrad = ctx.createRadialGradient(W/2, H/2, W * 0.3, W/2, H/2, W * 0.72);
+        vigGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        vigGrad.addColorStop(1, `rgba(0, 0, 0, ${adjustments.vignette * 0.9})`);
+        ctx.fillStyle = vigGrad;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      ctx.restore();
+    }
+
+    // Initialize Default View
+    window.addEventListener('DOMContentLoaded', () => {
+      filterElements('animals');
+      requestAnimationFrame(render);
+    });
+  </script>
+</body>
+</html>

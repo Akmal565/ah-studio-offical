@@ -1,0 +1,633 @@
+package com.example.engine.preview
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.SurfaceTexture
+import android.opengl.GLES20
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
+import android.os.SystemClock
+import android.util.Log
+import android.view.Choreographer
+import android.view.Surface
+import androidx.core.net.toUri
+import com.example.domain.model.Timeline
+import com.example.domain.model.VideoClip
+import com.example.engine.ai.cutout.BgRemoveResolver
+import com.example.engine.ai.cutout.SubjectCutoutRegistry
+import com.example.engine.composition.ChromaKeyResolver
+import com.example.engine.composition.CompositionLookResolver
+import com.example.engine.composition.CompositionRenderGraph
+import com.example.engine.composition.VideoCompositionEngine
+import com.example.engine.effects.master.MasterEffectRegistry
+import com.example.engine.composition.gpu.ChromaBackgroundFrame
+import com.example.engine.composition.gpu.EglCore
+import com.example.engine.composition.gpu.GpuCompositionRenderer
+import com.example.engine.composition.gpu.HardwareVideoTextureSource
+import com.example.engine.composition.gpu.OffscreenSurface
+import com.example.engine.composition.gpu.WindowSurface
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/**
+ * Single-clock GPU preview: every video layer (main track, transition sources, overlays) is decoded
+ * to the exact source time for the master clock position and blended through
+ * [com.example.engine.composition.CompositionRenderGraph], the same assembly the export uses.
+ *
+ * Threading: all GL, decoder and renderer state lives on one GL thread driven by its own
+ * Choreographer. [positionMs] and [isPlaying] are read from that thread and must be thread-safe.
+ */
+class PreviewCompositor(
+  private val context: Context,
+  private val positionMs: () -> Long,
+  private val isPlaying: () -> Boolean,
+  private val resolveUri: (VideoClip) -> String,
+  private val onMainLayerUndecodable: (clipId: String) -> Unit = {}
+) {
+
+  companion object {
+    private const val TAG = "PreviewCompositor"
+    /** Longest buffer edge; the TextureView scales it to the view. Bounds GPU cost on 1440p+ screens. */
+    private const val MAX_BUFFER_EDGE = 1280
+    private const val MAX_IMAGE_EDGE = 1920
+    /** Wait between two decode attempts of the SAME image uri after a failure (transient IO, GL pressure). */
+    private const val IMAGE_RETRY_COOLDOWN_MS = 1500L
+    /** Gate rate: redraw at most once per display frame even for 30 fps sources. */
+    private const val GATE_FPS = 60
+    private const val STATS_EVERY_FRAMES = 120
+  }
+
+  data class Stats(
+    val renderedFrames: Long = 0,
+    val avgFrameMs: Float = 0f,
+    val openDecoders: Int = 0,
+    val lastPositionMs: Long = 0
+  )
+
+  private val _stats = MutableStateFlow(Stats())
+  val stats: StateFlow<Stats> = _stats.asStateFlow()
+
+  private val glThread = HandlerThread("AH-Preview-Compositor", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
+  private val glHandler = Handler(glThread.looper)
+  private val callbackThread = HandlerThread("AH-Preview-Decoder", Process.THREAD_PRIORITY_FOREGROUND).apply { start() }
+  private val callbackHandler = Handler(callbackThread.looper)
+  private val imageLoader = Executors.newSingleThreadExecutor { r -> Thread(r, "AH-Preview-Images").apply { isDaemon = true } }
+
+  @Volatile private var timeline: Timeline = Timeline()
+  private val generation = AtomicLong(0L)
+  private val released = AtomicBoolean(false)
+  private val cancelDecode = AtomicBoolean(false)
+
+  // GL-thread state
+  private var eglCore: EglCore? = null
+  private var offscreen: OffscreenSurface? = null
+  private var window: WindowSurface? = null
+  private var bufferWidth = 0
+  private var bufferHeight = 0
+  private var renderer: GpuCompositionRenderer? = null
+  private val composition = VideoCompositionEngine(context)
+  private val gate = PreviewRenderGate()
+  private val decoders = LinkedHashMap<String, HardwareVideoTextureSource>()
+  private val decoderUris = HashMap<String, String>()
+  private val undecodable = HashSet<String>()
+  /** GL-thread only: consecutive failed attempts per clip (count to firstFailureAt elapsedRealtime). */
+  private val decodeFailures = HashMap<String, Pair<Int, Long>>()
+  /** GL-thread only: at most one pending re-pump pulse for a paused preview after a retryable failure. */
+  private var retryPulsePending = false
+  private val imageTextures = HashMap<String, Int>()
+  private val loadedImages = ConcurrentHashMap<String, Bitmap>()
+  private val requestedImages = ConcurrentHashMap.newKeySet<String>()
+  /**
+   * Decoded pixel size per image uri, recorded on the loader thread the moment the bitmap exists.
+   * The chroma background needs the picture's aspect for the cover-fit, but it can NOT read the
+   * bitmap out of [loadedImages]: [uploadLoadedImages] drains (and recycles) that map at the start
+   * of every frame, long before the chroma path runs. The texture + these recorded dimensions are
+   * the stable pair the background frame is built from.
+   */
+  private val imageDims = ConcurrentHashMap<String, Pair<Int, Int>>()
+  /** uri -> elapsedRealtime of the last FAILED decode; a cooldown keeps the retry off a hot spin. */
+  private val imageRetryAt = ConcurrentHashMap<String, Long>()
+  private var frameCallback: Choreographer.FrameCallback? = null
+  private var renderedFrames = 0L
+  private var statsWindowNs = 0L
+  /** Frames accumulated into the current stats window (reset together with [statsWindowNs]). */
+  private var statsWindowFrames = 0L
+  /** GL-thread only: last "presented" diagnostic timestamp (1/s throttle, no per-frame spam). */
+  @Volatile private var lastPresentLogAtMs = 0L
+
+  init {
+    glHandler.post { setUpGl() }
+  }
+
+  /** Thread-safe. Triggers a redraw of the current position. */
+  fun updateTimeline(newTimeline: Timeline) {
+    timeline = newTimeline
+    generation.incrementAndGet()
+  }
+
+  fun requestRender() {
+    generation.incrementAndGet()
+  }
+
+  /** Binds the compositor output to a TextureView surface. Call from the UI thread. */
+  fun attachSurface(surfaceTexture: SurfaceTexture, viewWidth: Int, viewHeight: Int) {
+    if (released.get() || viewWidth <= 0 || viewHeight <= 0) return
+    val scale = minOf(1f, MAX_BUFFER_EDGE.toFloat() / max(viewWidth, viewHeight))
+    val w = max(2, (viewWidth * scale).roundToInt() / 2 * 2)
+    val h = max(2, (viewHeight * scale).roundToInt() / 2 * 2)
+    surfaceTexture.setDefaultBufferSize(w, h)
+    glHandler.post {
+      val core = eglCore ?: return@post
+      releaseWindow()
+      try {
+        window = WindowSurface(core, Surface(surfaceTexture), releaseSurfaceOnRelease = true).also { it.makeCurrent() }
+        bufferWidth = w
+        bufferHeight = h
+        gate.invalidate()
+        Log.i(TAG, "Surface attached ${w}x$h (view ${viewWidth}x$viewHeight)")
+      } catch (t: Throwable) {
+        Log.e(TAG, "Could not attach preview surface", t)
+        window = null
+      }
+    }
+  }
+
+  /**
+   * Stops drawing into the surface. Blocks briefly: the TextureView destroys its SurfaceTexture
+   * right after this returns, and EGL must not touch it afterwards.
+   */
+  fun detachSurface() {
+    if (released.get()) return
+    val done = CountDownLatch(1)
+    glHandler.post {
+      releaseWindow()
+      done.countDown()
+    }
+    done.await(500, TimeUnit.MILLISECONDS)
+  }
+
+  fun release() {
+    if (!released.compareAndSet(false, true)) return
+    cancelDecode.set(true)
+    glHandler.post {
+      frameCallback?.let { runCatching { Choreographer.getInstance().removeFrameCallback(it) } }
+      frameCallback = null
+      decoders.values.forEach { runCatching { it.release() } }
+      decoders.clear()
+      runCatching { renderer?.release() }
+      renderer = null
+      releaseWindow()
+      runCatching { offscreen?.release() }
+      offscreen = null
+      runCatching { eglCore?.release() }
+      eglCore = null
+      glThread.quitSafely()
+      callbackThread.quitSafely()
+    }
+    imageLoader.shutdownNow()
+    loadedImages.values.forEach { it.recycle() }
+    loadedImages.clear()
+    imageDims.clear()
+    imageRetryAt.clear()
+  }
+
+  private fun setUpGl() {
+    try {
+      val core = EglCore(null, EglCore.FLAG_TRY_GLES3)
+      eglCore = core
+      offscreen = OffscreenSurface(core, 1, 1).also { it.makeCurrent() }
+      renderer = GpuCompositionRenderer(context).also { it.initGl() }
+      val callback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+          if (released.get()) return
+          try {
+            onVsync()
+          } catch (t: Throwable) {
+            Log.e(TAG, "Preview frame failed", t)
+          }
+          Choreographer.getInstance().postFrameCallback(this)
+        }
+      }
+      frameCallback = callback
+      Choreographer.getInstance().postFrameCallback(callback)
+    } catch (t: Throwable) {
+      Log.e(TAG, "GPU preview compositor could not start", t)
+    }
+  }
+
+  private fun releaseWindow() {
+    val w = window ?: return
+    window = null
+    runCatching { offscreen?.makeCurrent() }
+    runCatching { w.release() }
+  }
+
+  private fun onVsync() {
+    val surface = window ?: return
+    val pos = positionMs()
+    if (!gate.shouldRender(pos, GATE_FPS, generation.get())) return
+    val started = SystemClock.elapsedRealtimeNanos()
+    surface.makeCurrent()
+    renderFrame(pos)
+    surface.swapBuffers()
+    recordStats(pos, SystemClock.elapsedRealtimeNanos() - started)
+    // "GL-thread application completed" + "filtered frame presented" diagnostics for the
+    // compositor path. Edge-triggered (1/s): a slider drag must not turn this into a
+    // per-frame log. stats.renderedFrames carries the exact count for tests.
+    val nowMs = SystemClock.elapsedRealtime()
+    if (nowMs - lastPresentLogAtMs > 1_000L) {
+      lastPresentLogAtMs = nowMs
+      Log.i(TAG, "Compositor presented graded frame pos=${pos}ms frames=$renderedFrames gen=${generation.get()}")
+    }
+  }
+
+  private fun renderFrame(pos: Long) {
+    val rend = renderer ?: return
+    val tl = timeline
+    uploadLoadedImages(rend)
+
+    // Video/Photo tap-preview: the panel's UNCOMMITTED effect draft is merged into the evaluated
+    // frame as a synthetic EffectClip, so the REAL effect pipeline (post-process shaders,
+    // procedural overlays, motion transforms - the exact code a committed effect rides) draws it
+    // on the current frame. The timeline itself is never touched before the checkmark commits.
+    // Export never sees drafts: AsyncFramePipelineEngine evaluates through the shared evaluator
+    // and never calls this merge.
+    val evaluated = mergeVideoEffectDraft(composition.evaluateFrame(tl, pos))
+    val plan = PreviewFramePlan.of(evaluated)
+
+    // Chroma key: the keyed main clip can ask for a background video frame. It is decoded like any other
+    // layer, at the source time the loop position maps to, so a paused preview and the export see the same
+    // background picture.
+    val chromaSettings = ChromaKeyResolver.settingsFor(evaluated.activeClip, tl.chromaKey)
+    val chromaBackgroundClip = ChromaKeyResolver.backgroundClip(chromaSettings)
+    // A background video is drawn instead of the keyed pixels, so it ranks first in the decoder budget:
+    // without it the frame would lose the background the user picked. The budget itself stays at the
+    // decoder-manager limit - adding a fifth concurrent hardware decoder is what breaks playback.
+    val chromaBackgroundVideoId = chromaBackgroundClip?.takeIf { it.isVideo }?.id
+    // Background removal with an imported VIDEO behind the subject: decoded exactly like the
+    // chroma background (looped at the clip's own duration), so the extracted subject plays over
+    // real video in the preview and the export renders the same picture.
+    val cutoutParams = SubjectCutoutRegistry.paramsFor(evaluated.activeClip?.id)
+    val cutoutBackgroundClip = BgRemoveResolver.backgroundClip(cutoutParams)
+    val cutoutBackgroundVideoId = cutoutBackgroundClip?.takeIf { it.isVideo }?.id
+    val keep = PreviewLayerPlanner.videoDecoderPlan(
+      tl,
+      pos,
+      listOfNotNull(chromaBackgroundVideoId, cutoutBackgroundVideoId) + plan.decodeClipIds,
+      isPlaying()
+    )
+    PreviewLayerPlanner.evictions(decoders.keys.toList(), keep).forEach(::releaseDecoder)
+    val chromaBackgroundFrame = decodeChromaBackgroundFrame(chromaSettings, chromaBackgroundClip, pos)
+    val cutoutBackgroundFrame = decodeCutoutBackgroundFrame(cutoutParams, cutoutBackgroundClip, pos)
+
+    val decoded = HashMap<String, CompositionRenderGraph.ResolvedLayer>()
+    for (req in plan.decodes) {
+      if (req.clip.id !in keep || req.clip.id in decoded) continue
+      val source = decoderFor(req.clip) ?: continue
+      try {
+        if (source.decodeFrame(req.sourceUs, cancelDecode)) {
+          decodeFailures.remove(req.clip.id)
+          decoded[req.clip.id] = CompositionRenderGraph.ResolvedLayer(
+            textureId = source.oesTextureId,
+            isOes = true,
+            texMatrix = source.updateTexImage().copyOf(),
+            width = source.width,
+            height = source.height
+          )
+        } else {
+          noteDecodeFailure(req.clip.id, req.role == PreviewFramePlan.Role.MAIN, "no frame within the decode deadline")
+        }
+      } catch (e: IllegalStateException) {
+        Log.w(TAG, "Decoder failed for ${req.clip.name}: ${e.message}")
+        noteDecodeFailure(req.clip.id, req.role == PreviewFramePlan.Role.MAIN, "decode error: ${e.message}")
+      }
+    }
+    for (uri in plan.imageUris) requestImage(uri)
+    prerollNext(tl, keep)
+
+    val assembled = CompositionRenderGraph.assemble(
+      frame = evaluated,
+      decoded = decoded,
+      imageTextureId = { uri -> imageTextures[uri] ?: 0 },
+      drawTextAndStickers = true
+    )
+    val lookFallback = CompositionLookResolver.timelineFallback(tl)
+    CompositionRenderGraph.present(
+      renderer = rend,
+      assembled = assembled,
+      viewportWidth = bufferWidth,
+      viewportHeight = bufferHeight,
+      // Project-level fallback only; the renderer resolves each layer against it
+      // (CompositionLookResolver). AsyncFramePipelineEngine passes the very same thing, which is
+      // what makes an exported frame grade every layer the way this preview does.
+      adjustments = lookFallback.adjustments,
+      filter = lookFallback.filter,
+      chromaKey = tl.chromaKey,
+      presentation = CompositionRenderGraph.FramePresentation.PREVIEW,
+      chromaBackgroundFrame = chromaBackgroundFrame,
+      cutoutBackgroundFrame = cutoutBackgroundFrame
+    )
+  }
+
+  /**
+   * Decoded background frame for a chroma key that draws an image or a video behind the subject. Images stay
+   * with the ordinary image loader (uploaded to a 2D texture by [uploadLoadedImages]); videos are decoded here
+   * on the GL thread, exactly like the clip layers are.
+   */
+  private fun decodeChromaBackgroundFrame(
+    settings: com.example.domain.model.ChromaKeySettings,
+    backgroundClip: VideoClip?,
+    posMs: Long
+  ): ChromaBackgroundFrame? {
+    if (backgroundClip == null) return null
+    if (!backgroundClip.isVideo) {
+      // Images go through the ordinary loader (same decode cache the other image layers use).
+      requestImage(backgroundClip.uri)
+      // Read the UPLOADED texture + the recorded decode size, never the bitmap in [loadedImages]:
+      // uploadLoadedImages drains and recycles that map at the top of every frame, so the bitmap is
+      // gone by the time the chroma path runs. Requiring bitmap AND texture here simultaneously is
+      // unsatisfiable, which is exactly why a picked background image never showed up in the preview
+      // (the same picture exported fine, because export's renderer decodes it itself).
+      val tex = imageTextures[backgroundClip.uri] ?: return null
+      val dims = imageDims[backgroundClip.uri] ?: return null
+      return ChromaBackgroundFrame(
+        textureId = tex,
+        isOes = false,
+        texMatrix = null,
+        width = dims.first,
+        height = dims.second
+      )
+    }
+    val source = decoderFor(backgroundClip) ?: return null
+    val loopMs = source.durationUs / 1000L
+    val sourceMs = ChromaKeyResolver.backgroundSourceMs(settings, posMs, loopMs)
+    return try {
+      if (!source.decodeFrame(sourceMs * 1000L, cancelDecode)) {
+        null
+      } else {
+        val matrix = source.updateTexImage()
+        ChromaBackgroundFrame(
+          textureId = source.oesTextureId,
+          isOes = true,
+          texMatrix = matrix.copyOf(),
+          width = source.effectiveWidth,
+          height = source.effectiveHeight,
+          rotationDegrees = source.rotationDegrees
+        )
+      }
+    } catch (e: IllegalStateException) {
+      Log.w(TAG, "Chroma background video could not be decoded: ${e.message}")
+      null
+    }
+  }
+
+  /**
+   * Decoded background frame for a background-removal clip that draws an imported VIDEO behind the
+   * extracted subject: decoded on the GL thread like every other layer, at the looped source time,
+   * so a paused preview, playback and the export all sample the same background picture.
+   * Images are handled by the compositor's own texture cache ([BgRemoveResolver.usesMedia]).
+   */
+  private fun decodeCutoutBackgroundFrame(
+    params: com.example.engine.ai.cutout.BgRemoveParams?,
+    backgroundClip: VideoClip?,
+    posMs: Long
+  ): ChromaBackgroundFrame? {
+    if (backgroundClip == null || !backgroundClip.isVideo) return null
+    if (!com.example.engine.ai.cutout.BgRemoveResolver.usesMedia(params)) return null
+    val source = decoderFor(backgroundClip) ?: return null
+    val loopMs = source.durationUs / 1000L
+    val sourceMs = com.example.engine.ai.cutout.BgRemoveResolver.backgroundSourceMs(params, posMs, loopMs)
+    return try {
+      if (!source.decodeFrame(sourceMs * 1000L, cancelDecode)) {
+        null
+      } else {
+        val matrix = source.updateTexImage()
+        ChromaBackgroundFrame(
+          textureId = source.oesTextureId,
+          isOes = true,
+          texMatrix = matrix.copyOf(),
+          width = source.effectiveWidth,
+          height = source.effectiveHeight,
+          rotationDegrees = source.rotationDegrees
+        )
+      }
+    } catch (e: IllegalStateException) {
+      Log.w(TAG, "Background-removal background video could not be decoded: ${e.message}")
+      null
+    }
+  }
+
+  /**
+   * Merges the Effects panel's UNCOMMITTED Video/Photo effect draft into [frame] as a synthetic
+   * [com.example.domain.model.EffectClip] targeting the active clip, so the ordinary effect
+   * pipeline renders the tap-preview. The synthetic clip spans the host clip's full window with
+   * the drafted intensity/colour, and `timeInEffectMs` follows the real timeline position so
+   * animated shaders advance exactly like a committed effect would during playback.
+   */
+  private fun mergeVideoEffectDraft(
+    frame: com.example.engine.composition.ComposedFrame
+  ): com.example.engine.composition.ComposedFrame {
+    val clip = frame.activeClip ?: return frame
+    val draft = com.example.engine.effects.master.VideoEffectsDraftRegistry.draftFor(clip.id, blocking = false)
+      ?: return frame
+    val effectType = draft.definition.effectType ?: return frame
+    val synthetic = com.example.domain.model.EffectClip(
+      id = "draft_${draft.definition.id}",
+      effectType = effectType,
+      timelineStartMs = clip.timelineStartMs,
+      durationMs = clip.durationMs.coerceAtLeast(1L),
+      intensity = draft.intensity.coerceIn(0f, 1f),
+      customName = draft.definition.displayName,
+      effectCategory = draft.definition.category.name,
+      targetClipId = clip.id,
+      colorArgb = draft.colorArgb
+    )
+    val relTime = (frame.timelinePosMs - clip.timelineStartMs).coerceAtLeast(0L)
+    val draftEffect = com.example.engine.composition.ComposedEffect(
+      clip = synthetic,
+      effectType = effectType,
+      intensity = draft.intensity.coerceIn(0f, 1f),
+      timeInEffectMs = relTime,
+      progress = (relTime.toFloat() / clip.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+    )
+    // The draft REPLACES the same-category committed effect while previewing (the panel tapped a
+    // different preset than the committed one), exactly like the body draft does for masks.
+    val kept = frame.activeEffects.filterNot {
+      it.clip.id != synthetic.id &&
+        MasterEffectRegistry.categoryForType(it.effectType) == draft.definition.category
+    }
+    return frame.copy(activeEffects = kept + draftEffect)
+  }
+
+  private fun decoderFor(clip: VideoClip): HardwareVideoTextureSource? {
+    if (clip.id in undecodable) return null
+    val uri = resolveUri(clip)
+    decoders[clip.id]?.let { existing ->
+      if (decoderUris[clip.id] == uri) return existing
+      releaseDecoder(clip.id)
+    }
+    if (decoders.size >= PreviewLayerPlanner.MAX_VIDEO_DECODERS) return null
+    val source = HardwareVideoTextureSource()
+    val ok = source.initialize(context, clip.copy(uri = uri), glHandler = glHandler, decoderHandler = callbackHandler)
+    if (!ok) {
+      source.release()
+      noteDecodeFailure(clip.id, timeline.videoClips.any { it.id == clip.id }, "open failed: ${source.lastError}")
+      return null
+    }
+    decoders[clip.id] = source
+    decoderUris[clip.id] = uri
+    return source
+  }
+
+  /** Opens one upcoming decoder per frame and decodes its first picture, so the cut is instant. */
+  private fun prerollNext(tl: Timeline, keep: List<String>) {
+    val id = keep.firstOrNull { it !in decoders && it !in undecodable } ?: return
+    val clip = tl.videoClips.firstOrNull { it.id == id } ?: tl.overlayClips.firstOrNull { it.id == id } ?: return
+    val source = decoderFor(clip) ?: return
+    try {
+      if (source.decodeFrame(clip.timelineToSourceMs(clip.timelineStartMs) * 1000L, cancelDecode)) {
+        decodeFailures.remove(id)
+        source.updateTexImage()
+      } else {
+        noteDecodeFailure(id, tl.videoClips.any { it.id == id }, "preroll produced no frame")
+      }
+    } catch (e: IllegalStateException) {
+      noteDecodeFailure(id, tl.videoClips.any { it.id == id }, "preroll error: ${e.message}")
+    }
+  }
+
+  private fun releaseDecoder(id: String) {
+    decoders.remove(id)?.let { runCatching { it.release() } }
+    decoderUris.remove(id)
+  }
+
+  /**
+   * One failed decode/open attempt. A source that keeps failing is blacklisted (and the engine
+   * falls back for a main clip), but a TRANSIENT failure - the reported cold-launch case: the
+   * player's codec slot still held when the compositor's first decode ran, a cold first picture
+   * that missed the deadline - is retried on the following frames up to the retry policy's
+   * bound. A single strike used to tear the whole GPU preview down and leave every look tap
+   * invisible until another tool happened to activate the compositor later.
+   */
+  private fun noteDecodeFailure(id: String, isMain: Boolean, stage: String) {
+    val now = SystemClock.elapsedRealtime()
+    val previous = decodeFailures[id]
+    val attempts = (previous?.first ?: 0) + 1
+    val firstAt = previous?.second ?: now
+    decodeFailures[id] = attempts to firstAt
+    releaseDecoder(id)
+    if (PreviewDecodeRetryPolicy.shouldRetry(attempts, now - firstAt)) {
+      Log.w(
+        TAG,
+        "Decode failed for $id (attempt $attempts/${PreviewDecodeRetryPolicy.MAX_CONSECUTIVE_FAILURES}, $stage) - retrying"
+      )
+      scheduleRetryPulse()
+      return
+    }
+    if (id !in undecodable) {
+      Log.w(TAG, "Clip $id declared undecodable after $attempts attempts ($stage)")
+      undecodable.add(id)
+    }
+    decodeFailures.remove(id)
+    if (isMain) onMainLayerUndecodable(id)
+  }
+
+  /** Re-pumps a PAUSED preview so the retry ladder advances without waiting for a user action. */
+  private fun scheduleRetryPulse() {
+    if (retryPulsePending || released.get()) return
+    retryPulsePending = true
+    glHandler.postDelayed({
+      retryPulsePending = false
+      if (!released.get()) generation.incrementAndGet()
+    }, PreviewDecodeRetryPolicy.RETRY_PULSE_MS)
+  }
+
+  private fun requestImage(uri: String) {
+    if (uri in imageTextures || loadedImages.containsKey(uri)) return
+    // A uri whose last decode FAILED may retry, but only after the cooldown - requestImage is
+    // called on every frame for the chroma background, and a permanently broken file would
+    // otherwise turn the loader thread into a decode-attempt-per-frame spin. The latch below is
+    // released on failure, so one transient IO error no longer silences the image for the whole
+    // compositor lifetime.
+    if (imageRetryAt[uri]?.let { SystemClock.elapsedRealtime() - it < IMAGE_RETRY_COOLDOWN_MS } == true) return
+    if (!requestedImages.add(uri)) return
+    imageLoader.execute {
+      val bmp = decodeSampledBitmap(uri)
+      if (bmp != null && !released.get()) {
+        imageDims[uri] = bmp.width to bmp.height
+        loadedImages[uri] = bmp
+        generation.incrementAndGet()
+      } else {
+        imageRetryAt[uri] = SystemClock.elapsedRealtime()
+        requestedImages.remove(uri)
+      }
+    }
+  }
+
+  private fun uploadLoadedImages(rend: GpuCompositionRenderer) {
+    if (loadedImages.isEmpty()) return
+    for (uri in loadedImages.keys.toList()) {
+      val bmp = loadedImages.remove(uri) ?: continue
+      val tex = rend.uploadImageTexture("preview_img_$uri", bmp)
+      if (tex > 0) {
+        imageTextures[uri] = tex
+      } else {
+        // The GL upload failed (context pressure). Release the decode latch so a later frame can
+        // retry the whole load after the cooldown, instead of losing this image forever - the
+        // bitmap itself is already recycled and gone.
+        requestedImages.remove(uri)
+      }
+      bmp.recycle()
+    }
+  }
+
+  private fun decodeSampledBitmap(uriString: String): Bitmap? = try {
+    val uri = uriString.toUri()
+    fun open() = if (uri.scheme == "content") context.contentResolver.openInputStream(uri) else java.io.FileInputStream(if (uri.scheme == "file") uri.path ?: uriString else uriString)
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_IMAGE_EDGE) sample *= 2
+    open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+  } catch (t: Throwable) {
+    Log.w(TAG, "Image load failed for $uriString: ${t.message}")
+    null
+  }
+
+  private fun recordStats(pos: Long, frameNs: Long) {
+    renderedFrames++
+    statsWindowNs += frameNs
+    statsWindowFrames++
+    val windowComplete = renderedFrames % STATS_EVERY_FRAMES == 0L
+    val avg = statsWindowNs / statsWindowFrames / 1_000_000f
+    if (windowComplete) {
+      statsWindowNs = 0L
+      statsWindowFrames = 0L
+    }
+    // EVERY presented frame is published. The engine's activation watchdog, the paused-repaint
+    // verification (the Body Effects and Filter pipelines both wait on this counter after an
+    // on-demand requestRender while paused) and the UI's GPU-preview health line read exactly
+    // this StateFlow. Publishing only the first frame + every STATS_EVERY_FRAMES window made
+    // every subsequent on-demand (paused) re-render invisible to all of them: the compositor
+    // DID present, the counter still said 1, and anything waiting for "frames advanced" timed
+    // out against real presentation evidence.
+    _stats.value = Stats(renderedFrames, avg, decoders.size, pos)
+    // The LOG stays windowed (1st frame + window boundaries) — the 1/s-class throttling that
+    // keeps a slider drag from turning into per-frame log spam.
+    if (renderedFrames == 1L || windowComplete) {
+      Log.i(TAG, "frames=$renderedFrames avgFrame=%.1fms decoders=${decoders.size} pos=$pos".format(avg))
+    }
+    GLES20.glGetError()
+  }
+}

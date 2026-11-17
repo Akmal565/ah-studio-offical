@@ -1,0 +1,86 @@
+# Device (emulator) verification for the export-engine repair.
+#
+# Runs the production export pipeline on a real Android emulator (API 30, SwiftShader GLES):
+# every instrumented test class under app/src/androidTest, including
+# ChromaBackgroundExportInstrumentedTest (tests A-H: chroma key + background image/video +
+# multi-track + orientations + audio integrity, each exporting an MP4, decoding it back and
+# measuring real pixels and audio RMS).
+#
+# Manual trigger only (workflow_dispatch): the emulator boot + full connected suite costs
+# ~40-60 runner-minutes, so it does not run on every push. The build job in main.yml is the
+# fast gate; this workflow is the device verdict.
+
+name: device-export-verify
+
+on:
+  workflow_dispatch:
+
+jobs:
+  device-tests:
+    name: Instrumented tests on the API 30 emulator (SwiftShader GLES)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK cmdline-tools
+        run: mkdir -p /usr/local/lib/android/sdk/cmdline-tools && curl -sSL -o /tmp/clt.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip && unzip -q /tmp/clt.zip -d /tmp/clt && mv /tmp/clt/cmdline-tools /usr/local/lib/android/sdk/cmdline-tools/latest && echo ANDROID_HOME=/usr/local/lib/android/sdk >> $GITHUB_ENV && echo /usr/local/lib/android/sdk/cmdline-tools/latest/bin >> $GITHUB_PATH && echo /usr/local/lib/android/sdk/platform-tools >> $GITHUB_PATH
+
+      - name: Accept licenses and install NDK + cmake
+        run: yes | /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --licenses > /dev/null 2>&1 || true; /usr/local/lib/android/sdk/cmdline-tools/latest/bin/sdkmanager --install "platform-tools" "ndk;28.2.13676358" "cmake;3.22.1" > ndk-install.log 2>&1 || status=$?; tail -20 ndk-install.log; exit ${status:-0}
+
+      - name: Enable KVM group perms
+        run: echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null && sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+
+      - name: Free runner disk space for the AVD
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/local/lib/android/sdk/ndk-bundle 2> /dev/null || true; sudo docker system prune -af > /dev/null 2>&1 || true; df -h / | tail -1
+
+      - name: Ensure swap exists (free tier runners carry only ~8 GB RAM)
+        run: swapon --show | grep -q . && echo swap-already-present || (sudo fallocate -l 4G /mnt/swapfile && sudo chmod 600 /mnt/swapfile && sudo mkswap /mnt/swapfile > /dev/null && sudo swapon /mnt/swapfile && echo swap-enabled-on-mnt || echo swap-setup-failed-continuing); swapon --show; free -m | head -3
+
+      - name: Cap Gradle memory (project defaults want 4g daemon + 4 workers, too much beside SwiftShader)
+        run: mkdir -p ~/.gradle && printf "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=768m\nkotlin.daemon.jvmargs=-Xmx1536m\n" >> ~/.gradle/gradle.properties && cat ~/.gradle/gradle.properties
+
+      - name: Build test APKs before the emulator starts
+        working-directory: ${{ github.workspace }}/MYCODE2-main
+        run: './gradlew :app:assembleDebug :app:assembleDebugAndroidTest --stacktrace --max-workers=2 -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m" > gradle-prebuild.log 2>&1 || status=$?; status=${status:-0}; grep -E "^e: |error: " gradle-prebuild.log | head -50; tail -12 gradle-prebuild.log; ./gradlew --stop > /dev/null 2>&1 || true; exit $status'
+
+      - name: Upload device job logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: device-job-logs
+          path: MYCODE2-main/gradle-*.log
+          if-no-files-found: warn
+
+      - name: Run instrumented tests on the emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -partition-size 4096 -memory 2048
+          disable-animations: true
+          script: 'adb logcat -c; df -h / | tail -1; cd MYCODE2-main && ./gradlew :app:connectedDebugAndroidTest --max-workers=2 -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m" > gradle-connected.log 2>&1 || status=$?; status=${status:-0}; tail -60 gradle-connected.log; exit $status'
+
+      - name: Gate on the instrumented reports
+        if: always()
+        working-directory: ${{ github.workspace }}/MYCODE2-main
+        run: python3 toolchain/verify/gate_instrumented.py
+
+      - name: Upload instrumented reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: connected-reports
+          path: MYCODE2-main/app/build/outputs/androidTest-results/connected/**
+          if-no-files-found: warn

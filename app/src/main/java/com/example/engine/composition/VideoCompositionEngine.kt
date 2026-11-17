@@ -1,0 +1,338 @@
+package com.example.engine.composition
+
+import android.content.Context
+import android.graphics.*
+import com.example.domain.model.*
+import com.example.engine.KeyframeInterpolator
+import com.example.engine.composition.gpu.GpuCompositionRenderer
+import com.example.engine.effects.ml.AdvancedBitmapDeformer
+import com.example.engine.effects.ml.AdvancedHumanAnalysis
+import com.example.engine.text.TextLayerRenderer
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Opacity for the canvas fallback renderer.
+ * [transitionScale] multiplies the keyframe opacity; it never replaces it with fully opaque.
+ */
+internal fun canvasPaintAlpha(
+  keyframeOpacity: Float,
+  effectAlpha: Float = 1f,
+  transitionScale: Float = 1f
+): Int {
+  val base = keyframeOpacity.coerceIn(0f, 1f) * effectAlpha.coerceIn(0f, 1f)
+  return (base * transitionScale.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+}
+
+class VideoCompositionEngine(private val context: Context) {
+
+  private val humanAnalysis = AdvancedHumanAnalysis()
+
+  val gpuRenderer: GpuCompositionRenderer by lazy {
+    GpuCompositionRenderer(context)
+  }
+
+  /**
+   * Renders the composed frame on the GPU into the currently active OpenGL surface/framebuffer.
+   */
+  fun renderGpuFrame(
+    frame: ComposedFrame,
+    mainTextureId: Int,
+    isMainOes: Boolean,
+    mainTexMatrix: FloatArray? = null,
+    overlayTextures: Map<String, Int> = emptyMap(),
+    viewportWidth: Int,
+    viewportHeight: Int,
+    adjustments: VideoAdjustments = VideoAdjustments(),
+    filter: FilterSettings = FilterSettings(),
+    chromaKey: ChromaKeySettings = ChromaKeySettings()
+  ) {
+    val decoded = HashMap<String, CompositionRenderGraph.ResolvedLayer>()
+    frame.activeClip?.let { clip ->
+      if (mainTextureId > 0) {
+        decoded[clip.id] = CompositionRenderGraph.ResolvedLayer(mainTextureId, isMainOes, mainTexMatrix, 0, 0)
+      }
+    }
+    for (overlay in frame.activeOverlays) {
+      val tex = overlayTextures[overlay.clip.id] ?: continue
+      if (tex > 0) decoded[overlay.clip.id] = CompositionRenderGraph.ResolvedLayer(tex, overlay.clip.isVideo, null, 0, 0)
+    }
+    val assembled = CompositionRenderGraph.assemble(frame, decoded, imageTextureId = { 0 }, drawTextAndStickers = true)
+    CompositionRenderGraph.present(
+      renderer = gpuRenderer,
+      assembled = assembled,
+      viewportWidth = viewportWidth,
+      viewportHeight = viewportHeight,
+      adjustments = adjustments,
+      filter = filter,
+      chromaKey = chromaKey,
+      presentation = CompositionRenderGraph.FramePresentation.PREVIEW
+    )
+  }
+
+  fun releaseGpu() {
+    gpuRenderer.release()
+  }
+
+  /**
+   * Export/preview-capture entry point for VFX_BODY_* effects.
+   *
+   * The same dense ML analysis + segmentation mask + deformation field is used
+   * for every frame. AdvancedHumanAnalysis owns temporal state, so landmark
+   * smoothing survives across sequential frames instead of resetting per frame.
+   */
+  suspend fun renderFrameWithHumanEffects(
+    canvas: Canvas,
+    frame: ComposedFrame,
+    mainBitmap: Bitmap?,
+    overlayBitmaps: Map<String, Bitmap>,
+    canvasWidth: Int,
+    canvasHeight: Int,
+    chromaKey: ChromaKeySettings = ChromaKeySettings()
+  ) {
+    val bodyEffects = frame.activeEffects
+      .map { it.clip }
+      .filter { VfxCatalogRenderer.requiresMlDeformation(it.effectType) }
+
+    if (mainBitmap == null || bodyEffects.isEmpty()) {
+      renderFrame(canvas, frame, mainBitmap, overlayBitmaps, canvasWidth, canvasHeight, chromaKey)
+      return
+    }
+
+    val analysis = humanAnalysis.analyzeSuspending(mainBitmap, frame.timelinePosMs)
+    if (analysis == null || analysis.analysisConfidence < 0.05f) {
+      renderFrame(canvas, frame, mainBitmap, overlayBitmaps, canvasWidth, canvasHeight, chromaKey)
+      return
+    }
+
+    val deformed = AdvancedBitmapDeformer.apply(
+      source = mainBitmap,
+      frame = analysis,
+      effects = bodyEffects,
+      quality = com.example.engine.effects.ml.HumanDeformationQuality.MEDIUM
+    )
+    try {
+      renderFrame(canvas, frame, deformed, overlayBitmaps, canvasWidth, canvasHeight, chromaKey)
+    } finally {
+      if (deformed !== mainBitmap && !deformed.isRecycled) deformed.recycle()
+    }
+  }
+
+  private val timelineEvaluator = com.example.engine.timeline.TimelineEvaluator()
+
+  /**
+   * Calculates the exact state of all timeline elements at any timestamp.
+   * Delegates to the authoritative TimelineEvaluator to guarantee preview/export parity.
+   */
+  fun evaluateFrame(timeline: Timeline, posMs: Long): ComposedFrame {
+    return timelineEvaluator.evaluate(timeline, posMs).toComposedFrame()
+  }
+
+  /** Same graph preview and export sample; wraps [evaluateFrame] for the compositor. */
+  fun evaluateSharedGraph(timeline: Timeline, posMs: Long, fps: Int = 30) =
+    com.example.engine.composition.graph.SharedCompositionGraph.evaluate(timeline, posMs, fps)
+
+  /**
+   * Renders the composed frame onto an Android Canvas for export or preview capture.
+   */
+  fun renderFrame(
+    canvas: Canvas,
+    frame: ComposedFrame,
+    mainBitmap: Bitmap?,
+    overlayBitmaps: Map<String, Bitmap>,
+    canvasWidth: Int,
+    canvasHeight: Int,
+    chromaKey: ChromaKeySettings = ChromaKeySettings()
+  ) {
+    // 1. Draw canvas background
+    canvas.drawColor(Color.BLACK)
+
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    paint.colorFilter = frame.colorFilter
+
+    fun drawMain() {
+      // 2. Draw Main Clip Bitmap
+      if (mainBitmap != null && !mainBitmap.isRecycled) {
+        val clip = frame.activeClip
+        val totalRot = if (clip != null) {
+          val rel = frame.timelinePosMs - clip.timelineStartMs
+          val kf = frame.activeClipTransform ?: KeyframeInterpolator.interpolate(clip, rel)
+          kotlin.math.abs((clip.rotationDegrees + kf.rotation).toInt() % 360)
+        } else 0
+        val isTransposed = (totalRot == 90 || totalRot == 270)
+        val effBitmapW = if (isTransposed) mainBitmap.height else mainBitmap.width
+        val effBitmapH = if (isTransposed) mainBitmap.width else mainBitmap.height
+        val scaleX = canvasWidth.toFloat() / effBitmapW
+        val scaleY = canvasHeight.toFloat() / effBitmapH
+        val baseScale = min(scaleX, scaleY)
+
+        val matrix = Matrix()
+        // Center bitmap
+        matrix.postTranslate(-mainBitmap.width / 2f, -mainBitmap.height / 2f)
+
+        if (clip != null) {
+          val rel = frame.timelinePosMs - clip.timelineStartMs
+          val kf = frame.activeClipTransform ?: KeyframeInterpolator.interpolate(clip, rel)
+          matrix.postScale(
+            if (clip.flipHorizontal) -1f else 1f,
+            if (clip.flipVertical) -1f else 1f
+          )
+          matrix.postRotate((clip.rotationDegrees + kf.rotation) % 360)
+          matrix.postScale(baseScale * clip.cropScale * kf.scaleX, baseScale * clip.cropScale * kf.scaleY)
+          matrix.postTranslate(
+            (canvasWidth / 2f) + (clip.cropOffsetX + kf.posX) * (canvasWidth / 2f),
+            (canvasHeight / 2f) + (clip.cropOffsetY + kf.posY) * (canvasHeight / 2f)
+          )
+          paint.alpha = canvasPaintAlpha(kf.opacity)
+        } else {
+          matrix.postScale(baseScale, baseScale)
+          matrix.postTranslate(canvasWidth / 2f, canvasHeight / 2f)
+        }
+
+        // Apply accumulated camera motion from active effects (Shake, Zoom, Skater Zoom, Vertigo Dolly, Spin, Mirror)
+        if (frame.activeEffects.isNotEmpty()) {
+          val motion = VideoEffectRenderer.calculateMotionTransform(frame.activeEffects.map { it.clip }, frame.timelinePosMs)
+          matrix.postScale(motion.scaleX, motion.scaleY, canvasWidth / 2f, canvasHeight / 2f)
+          matrix.postRotate(motion.rotation, canvasWidth / 2f, canvasHeight / 2f)
+          matrix.postTranslate(motion.translationX * canvasWidth, motion.translationY * canvasHeight)
+          paint.alpha = canvasPaintAlpha(paint.alpha / 255f, effectAlpha = motion.alpha)
+        }
+
+        // Keyframe / effect opacity is already on the paint. The pose scales that alpha
+        // so a faded clip does not jump back to full strength during the transition.
+        // The shader path blends both clips; this matches that motion for the bitmap in hand.
+        val baseAlpha = paint.alpha
+        if (frame.activeTransition != null) {
+          val tr = frame.activeTransition
+          val incoming = clip?.id == tr.clipAfter.id
+          val pose = TransitionPreviewMotion.resolve(tr.type, tr.progress, incoming)
+          paint.alpha = canvasPaintAlpha(baseAlpha / 255f, transitionScale = pose.opacity)
+          matrix.postTranslate(pose.translateX * canvasWidth, pose.translateY * canvasHeight)
+          if (pose.scale != 1f) {
+            matrix.postScale(pose.scale, pose.scale, canvasWidth / 2f, canvasHeight / 2f)
+          }
+          if (pose.rotationDeg != 0f) {
+            matrix.postRotate(pose.rotationDeg, canvasWidth / 2f, canvasHeight / 2f)
+          }
+          if (pose.clipStart != null && pose.clipEnd != null) {
+            canvas.save()
+            canvas.clipRect(
+              pose.clipStart * canvasWidth,
+              0f,
+              pose.clipEnd * canvasWidth,
+              canvasHeight.toFloat()
+            )
+            canvas.drawBitmap(mainBitmap, matrix, paint)
+            canvas.restore()
+          } else {
+            canvas.drawBitmap(mainBitmap, matrix, paint)
+          }
+          if (pose.flash > 0.01f) {
+            val flashPaint = Paint().apply {
+              color = Color.WHITE
+              alpha = (pose.flash * 240f).toInt().coerceIn(0, 255)
+            }
+            canvas.drawRect(0f, 0f, canvasWidth.toFloat(), canvasHeight.toFloat(), flashPaint)
+          }
+        } else {
+          canvas.drawBitmap(mainBitmap, matrix, paint)
+        }
+      }
+    }
+
+    // 3. Draw Overlays (PIP)
+    fun drawOverlay(composedOverlay: ComposedOverlay) {
+      val rawOverlayBitmap = overlayBitmaps[composedOverlay.clip.id]
+      if (rawOverlayBitmap != null && !rawOverlayBitmap.isRecycled) {
+        // Clip-local keying wins over the project default, exactly like the GPU path.
+        val overlayChroma = ChromaKeyResolver.settingsFor(composedOverlay.clip, chromaKey)
+        val overlayBitmap = if (overlayChroma.enabled) {
+          ChromaKeyProcessor.applyChromaKey(rawOverlayBitmap, overlayChroma)
+        } else rawOverlayBitmap
+
+        val overlayMatrix = Matrix()
+        overlayMatrix.postTranslate(-overlayBitmap.width / 2f, -overlayBitmap.height / 2f)
+        overlayMatrix.postRotate(composedOverlay.rotation)
+        val overlayScaleX = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleX * 0.5f
+        val overlayScaleY = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleY * 0.5f
+        overlayMatrix.postScale(overlayScaleX, overlayScaleY)
+
+        val targetX = (canvasWidth / 2f) + (composedOverlay.posX * canvasWidth / 2f)
+        val targetY = (canvasHeight / 2f) + (composedOverlay.posY * canvasHeight / 2f)
+        overlayMatrix.postTranslate(targetX, targetY)
+
+        val overlayPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        overlayPaint.alpha = (composedOverlay.opacity * 255).toInt().coerceIn(0, 255)
+
+        // Blend mode support
+        when (composedOverlay.blendMode.lowercase()) {
+          "screen" -> overlayPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SCREEN)
+          "multiply" -> overlayPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
+          "overlay" -> overlayPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.OVERLAY)
+          "lighten" -> overlayPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
+          else -> overlayPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_OVER)
+        }
+
+        canvas.drawBitmap(overlayBitmap, overlayMatrix, overlayPaint)
+      }
+    }
+
+
+    // Canvas fallback follows exactly the same evaluated order as native/Kotlin GPU composition.
+    val overlaysById = frame.activeOverlays.associateBy { it.clip.id }
+    val textsById = frame.activeTexts.associateBy { it.clip.id }
+    val stickersById = frame.activeStickers.associateBy { it.clip.id }
+    val shapesById = frame.activeShapes.associateBy { it.id }
+    val effectsById = frame.activeEffects.associateBy { it.clip.id }
+    for (id in frame.visualIds()) {
+      when {
+        id == frame.activeClip?.id -> drawMain()
+        id in overlaysById -> drawOverlay(overlaysById.getValue(id))
+        id in textsById -> drawTextClip(canvas, textsById.getValue(id), canvasWidth, canvasHeight)
+        id in stickersById -> drawStickerClip(canvas, stickersById.getValue(id), canvasWidth, canvasHeight, frame.timelinePosMs)
+        id in shapesById -> ShapeLayerRenderer.draw(canvas, shapesById.getValue(id), frame.timelinePosMs, canvasWidth, canvasHeight)
+        id in effectsById -> drawVisualEffect(canvas, effectsById.getValue(id), canvasWidth, canvasHeight)
+      }
+    }
+  }
+
+  private fun drawVisualEffect(canvas: Canvas, effect: ComposedEffect, width: Int, height: Int) {
+    if (effect.intensity <= 0.01f) return
+    VideoEffectRenderer.renderSingleEffect(
+      canvas = canvas,
+      effect = effect.clip,
+      intensity = effect.intensity,
+      relTime = effect.timeInEffectMs,
+      width = width,
+      height = height
+    )
+  }
+
+  private fun drawTextClip(canvas: Canvas, composedText: ComposedText, width: Int, height: Int) {
+    TextLayerRenderer.draw(
+      canvas = canvas,
+      clip = composedText.clip,
+      currentPosMs = composedText.currentPosMs,
+      width = width,
+      height = height,
+      context = context
+    )
+  }
+
+  private fun drawStickerClip(
+    canvas: Canvas,
+    sticker: ComposedSticker,
+    width: Int,
+    height: Int,
+    currentPosMs: Long
+  ) {
+    StickerLayerRenderer.draw(
+      canvas = canvas,
+      clip = sticker.clip,
+      currentPosMs = currentPosMs,
+      width = width,
+      height = height
+    )
+  }
+}

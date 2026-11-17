@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Adaptive icon foreground: minimalist "A" (Premier Cut) whose apex flows into a
+  play triangle, with an editing timeline rail + keyframe nodes as the crossbar.
+  Artwork is drawn inside the 66dp safe zone of the 108dp adaptive canvas.
+
+  NOTE: the original draft used inline aapt:attr gradient fills; AGP 9.1's
+  in-process resource compiler crashes on that pattern here with
+  "IllegalStateException: Cannot find attribute strokeColor", which failed
+  mergeDebugResources for every commit. The shapes are unchanged; the fills
+  are the gradients' midpoint colours as flat values.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- "A" left leg -->
+    <path
+        android:pathData="M54,23.5 L30.5,77.5"
+        android:strokeColor="#FF38BDF8"
+        android:strokeWidth="11.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- "A" right leg -->
+    <path
+        android:pathData="M54,23.5 L77.5,77.5"
+        android:strokeColor="#FFA855F7"
+        android:strokeWidth="11.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Timeline rail (crossbar of the A) -->
+    <path
+        android:pathData="M37.2,74 L70.8,74"
+        android:strokeColor="#FF22D3EE"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round" />
+
+    <!-- Keyframe nodes -->
+    <path android:pathData="M37.2,74 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:fillColor="#FF22D3EE" />
+    <path android:pathData="M70.8,74 m-2.3,0 a2.3,2.3 0 1,0 4.6,0 a2.3,2.3 0 1,0 -4.6,0" android:fillColor="#FFF472B6" />
+
+    <!-- Soft glow behind the play triangle inside the A counter -->
+    <path
+        android:pathData="M54,55 m-16,0 a16,16 0 1,0 32,0 a16,16 0 1,0 -32,0"
+        android:fillColor="#3322D3EE" />
+
+    <!-- Play / record triangle -->
+    <path android:pathData="M48.3,45.3 L48.3,62.3 L62.2,53.8 Z" android:fillColor="#FFA5F3FC" />
+</vector>

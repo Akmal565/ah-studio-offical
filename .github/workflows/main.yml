@@ -1,0 +1,371 @@
+name: Android CI/CD Build and Test
+
+on:
+  push:
+    branches:
+      - main
+      - master
+      - 'feature/**'
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+# Agar project kisi subfolder mein hai toh '.' ki jagah folder ka naam dein (e.g. 'my-app')
+env:
+  PROJECT_PATH: '.'
+  # Both are pinned in app/build.gradle.kts as well and MUST be installed before the first
+  # Gradle invocation. AGP installs a missing package while it configures the project - i.e.
+  # inside the very first `./gradlew` call - and that concurrent auto-download raced itself
+  # (corrupt ZIP). Such a failure skipped the unit tests and both app builds.
+  # 28.2.13676358 is the default NDK of Android Gradle plugin 9.1.
+  CMAKE_VERSION: '3.22.1'
+  NDK_VERSION: '28.2.13676358'
+
+# One build per ref: a new push to a PR cancels the previous (still running) build.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-and-test:
+    name: Build, Test & Quality Checks
+    # Pinned on purpose: the ubuntu-latest label migrates to Ubuntu 26 on 2026-10-19 and
+    # would swap the preinstalled JDK/SDK in the middle of a release cycle.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    defaults:
+      run:
+        working-directory: ${{ env.PROJECT_PATH }}
+
+    # GITHUB_TOKEN needs contents:write to publish the rolling CI release.
+    # GitHub Releases storage does NOT count against the private-repo Actions
+    # artifact quota — that quota blocked every APK upload while the builds
+    # themselves were green, so Releases are the durable delivery channel.
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # ---- Transient-CDN protection ---------------------------------------------
+      # The first two runs of this workflow (42582109905 / 42582210581) died on pure
+      # network flakiness, never on code: services.gradle.org returned HTTP 504 for
+      # gradle-9.3.1-bin.zip, and repo.maven.apache.org redirects big Kotlin jars to
+      # github.com/JetBrains/kotlin/releases whose gateway answered 504 too. The four
+      # steps below are the ones postpatch-verify.yml has used to stay green through
+      # those storms; the cache keys are IDENTICAL on purpose so both workflows share
+      # one warm cache (wrapper, all Maven deps, Robolectric android-all jars).
+      - name: Cache Gradle wrapper distribution
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/wrapper
+          key: gradle-wrapper-9.3.1
+
+      - name: Cache Gradle downloaded dependencies (modules-2)
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches/modules-2
+          key: gradle-deps-9.3.1-v1
+
+      - name: Make Gradle retry throttled downloads (Maven Central / Gradle CDN 504 + 429)
+        run: mkdir -p ~/.gradle && touch ~/.gradle/gradle.properties && grep -q "repository.max.tentatives" ~/.gradle/gradle.properties || printf "org.gradle.internal.repository.max.tentatives=10\norg.gradle.internal.repository.initial.backoff=10000\n" >> ~/.gradle/gradle.properties; cat ~/.gradle/gradle.properties
+
+      - name: Cache Robolectric android-all jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-13-robolectric-9030017-i7-14-robolectric-10818077-i7-16-robolectric-13921718-i7
+
+      - name: Prefetch Robolectric android-all jars (repo1.maven.org 429-throttles CI at test time; Robolectric skips fetching when the jar already exists locally)
+        run: b="$HOME/.m2/repository/org/robolectric/android-all-instrumented"; mkdir -p "$b"; miss=0; for v in 13-robolectric-9030017-i7 14-robolectric-10818077-i7 16-robolectric-13921718-i7; do d="$b/$v"; mkdir -p "$d"; f="android-all-instrumented-$v.jar"; if [ ! -s "$d/$f" ]; then curl -fsSL --retry 25 --retry-all-errors --retry-delay 6 --connect-timeout 20 --max-time 900 -o "$d/$f.part" "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$f" && mv "$d/$f.part" "$d/$f" && echo "fetched $f"; fi; if [ -s "$d/$f" ]; then du -h "$d/$f"; else echo "MISSING $f"; miss=1; fi; done; exit $miss
+      # ---- end transient-CDN protection -----------------------------------------
+
+      - name: Make Gradle Wrapper executable
+        run: chmod +x gradlew
+
+      # Kotlin compiler errors (`e: file:///…/Foo.kt:12:34 message`) become PR annotations
+      # instead of a bare "Process completed with exit code 1".
+      - name: Register Kotlin compiler problem matcher
+        run: echo "::add-matcher::$GITHUB_WORKSPACE/.github/kotlin-problem-matcher.json"
+
+      # Preinstall CMake + NDK into the runner SDK so parallel ABI configure tasks never
+      # race AGP's auto-download, and so the first Gradle call cannot fail on a missing
+      # package. Runs before lint/tests/assemble on purpose.
+      - name: Install Android SDK toolchain (CMake + NDK)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $SDK_ROOT"
+            exit 1
+          fi
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+
+          if [ -d "$SDK_ROOT/cmake/$CMAKE_VERSION" ] && [ -d "$SDK_ROOT/ndk/$NDK_VERSION" ]; then
+            echo "CMake $CMAKE_VERSION and NDK $NDK_VERSION are already installed"
+          else
+            installed=0
+            for attempt in 1 2 3; do
+              if "$SDKMANAGER" --install "cmake;$CMAKE_VERSION" "ndk;$NDK_VERSION"; then
+                installed=1
+                break
+              fi
+              echo "sdkmanager install failed (attempt $attempt); retrying in $((attempt * 20))s"
+              sleep $((attempt * 20))
+            done
+            if [ "$installed" != "1" ]; then
+              echo "Could not install CMake $CMAKE_VERSION / NDK $NDK_VERSION"
+              exit 1
+            fi
+          fi
+
+          test -d "$SDK_ROOT/cmake/$CMAKE_VERSION"
+          test -d "$SDK_ROOT/ndk/$NDK_VERSION"
+          echo "CMake: $(ls -d "$SDK_ROOT"/cmake/*)"
+          echo "NDK:   $(ls -d "$SDK_ROOT"/ndk/*)"
+
+      # REAL GLSL COMPILATION - mandatory.
+      #
+      # The static contract below (unused uniforms, ES3 constructs) is necessary but NOT
+      # sufficient: it cannot see a call to a function that is defined further down the shader,
+      # because GLSL ES 1.00 has no forward references. That exact defect shipped once -
+      # `skinLookGrade()` was declared after main(), so SKIN_FS never compiled, the retouch stage
+      # latched off, and every skin preset silently did nothing while 1070 static checks passed.
+      #
+      # So: install a real compiler and let the verifier fail the job if it is missing. The
+      # script exits 1 when GLSLANG_REQUIRED=1 and no validator can be found, instead of printing
+      # "static checks only" and passing.
+      - name: Install glslangValidator
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq glslang-tools
+          glslangValidator --version | head -3
+          echo "GLSLANG_VALIDATOR=$(command -v glslangValidator)" >> "$GITHUB_ENV"
+
+      # Static GLSL contract + a real compile of every retouch/preview/export shader.
+      - name: Verify effect shaders (static contract + real compilation)
+        env:
+          GLSLANG_REQUIRED: "1"
+        run: python3 toolchain/verify/verify_effect_shaders.py
+
+      # The skin-retouch PRESET + PANEL logic, executed on a plain JVM straight from the
+      # shipping sources: the panel model the Presets row draws (slider positions, readouts,
+      # card swatches), the ONE slider control law, and every preset -> SkinPlan -> SKIN_FS
+      # uniform. Runs before Gradle so a control-law regression is reported in seconds and with
+      # the exact assertion message instead of as a red unit-test step.
+      - name: Skin preset + panel logic (kotlinc, no Gradle)
+        run: toolchain/verify/run_skin_panel_logic_tests.sh
+
+      # Each Gradle step retries once: a shared runner can fail on a transient
+      # network/daemon hiccup, and that must not turn into a red build.
+      - name: Run Android Lint (Code Quality)
+        run: |
+          for attempt in 1 2 3 4; do
+            if ./gradlew lintDebug --stacktrace; then exit 0; fi
+            echo "lintDebug failed (attempt $attempt); retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
+          exit 1
+
+      - name: Run Unit Tests
+        run: |
+          for attempt in 1 2 3 4; do
+            if ./gradlew test --stacktrace; then exit 0; fi
+            echo "unit tests failed (attempt $attempt); retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
+          exit 1
+
+      # Failing JUnit cases -> PR annotations (test file + line + assertion message) and a
+      # job-summary table, so a red test step can be diagnosed without opening the raw log.
+      - name: Report failed unit tests
+        if: failure()
+        run: python3 "$GITHUB_WORKSPACE/.github/scripts/report_test_failures.py" app/build/test-results
+
+      - name: Build Debug APK
+        run: |
+          for attempt in 1 2 3 4; do
+            if ./gradlew assembleDebug --stacktrace; then exit 0; fi
+            echo "assembleDebug failed (attempt $attempt); retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
+          exit 1
+
+      - name: Build Release Bundle (AAB)
+        run: |
+          for attempt in 1 2 3 4; do
+            if ./gradlew bundleRelease --stacktrace; then exit 0; fi
+            echo "bundleRelease failed (attempt $attempt); retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
+          exit 1
+
+      # R8-minified, resource-shrunk release APK. This is the build users should side-load
+      # for testing: same release code path as the Play bundle (fast cold start, small dex)
+      # while the debug APK stays the developer/testing convenience build.
+      - name: Build Release APK (fast preview)
+        run: |
+          for attempt in 1 2 3 4; do
+            if ./gradlew assembleRelease --stacktrace; then exit 0; fi
+            echo "assembleRelease failed (attempt $attempt); retrying in $((attempt * 30))s"
+            sleep $((attempt * 30))
+          done
+          exit 1
+
+      # Keeps the reason of a future failure in the log instead of only in the Gradle console.
+      - name: Gradle diagnostics on failure
+        if: failure()
+        run: |
+          echo "===== gradle --version ====="
+          ./gradlew --version || true
+          echo "===== last Gradle daemon log ====="
+          DAEMON_LOG="$(ls -t "$HOME"/.gradle/daemon/*/daemon-*.out.log 2>/dev/null | head -1 || true)"
+          if [ -n "$DAEMON_LOG" ]; then tail -n 200 "$DAEMON_LOG"; else echo "no daemon log found"; fi
+          echo "===== SDK toolchain ====="
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          ls -d "$SDK_ROOT"/cmake/* "$SDK_ROOT"/ndk/* 2>/dev/null || true
+
+      # GitHub Releases are NOT charged against the private-repo Actions storage
+      # quota (that quota left three green builds undeliverable on 2026-10-24).
+      # One rolling release keeps the download link stable (repo was moved from the
+      # deleted Akmal565/Ah-Studio-Official- to akmaladeem565/Ah-Studio-Official-3,
+      # so every link must come from $GITHUB_REPOSITORY, never a hard-coded owner):
+      #   https://github.com/akmaladeem565/Ah-Studio-Official-3/releases/latest
+      # `--clobber` replaces the previous assets, so storage stays bounded to
+      # exactly 3 files (release APK + debug APK + release AAB).
+      - name: Publish APK/AAB to GitHub Releases (quota-free delivery)
+        if: success() && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ci-builds"
+          # Idempotent release creation: a network timeout after the server
+          # actually created the release must not turn into a failed retry.
+          created=0
+          for attempt in 1 2 3; do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Release $TAG exists"
+              created=1
+              break
+            fi
+            if gh release create "$TAG" \
+                 --repo "$GITHUB_REPOSITORY" \
+                 --target "$GITHUB_SHA" \
+                 --title "Ah Studio — Latest Builds" \
+                 --notes "Automated CI builds from \`main\`. Assets are replaced on every green run. Download **AhStudio-release.apk** to side-load the current build (same R8-minified code path as the Play bundle)."; then
+              created=1
+              break
+            fi
+            echo "release create failed (attempt $attempt); retrying"
+            sleep $((attempt * 15))
+          done
+          if [ "$created" != "1" ]; then
+            echo "Could not create release $TAG"
+            exit 1
+          fi
+          # Keep the notes current on an existing release too (asset names, source SHA),
+          # so the release page always matches what is actually attached.
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --title "Ah Studio — Latest Builds" \
+            --notes "Automated CI builds from main (source: $GITHUB_SHA). Assets are replaced on every green run. Download **AhStudio-release.apk** to side-load the current build (same R8-minified code path as the Play bundle)." >/dev/null 2>&1 || true
+          # The `local#asset-name` upload syntax silently degrades to the local basename
+          # on older gh CLI versions (observed on the runner: every build landed as
+          # app-release.apk while the notes told users to look for AhStudio-release.apk).
+          # Copy to the canonical names first, then upload plainly - identical behaviour
+          # on every runner image. Legacy-named assets are removed so the release shows
+          # exactly one canonical set and nobody side-loads a stale file by mistake.
+          cp "app/build/outputs/apk/release/app-release.apk" /tmp/AhStudio-release.apk
+          cp "app/build/outputs/apk/debug/app-debug.apk" /tmp/AhStudio-debug.apk
+          cp "app/build/outputs/bundle/release/app-release.aab" /tmp/AhStudio-release.aab
+          for attempt in 1 2 3; do
+            if gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+                 /tmp/AhStudio-release.apk /tmp/AhStudio-debug.apk /tmp/AhStudio-release.aab; then
+              for old in app-release.apk app-debug.apk app-release.aab; do
+                gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
+              done
+              echo "Assets published to release $TAG"
+              exit 0
+            fi
+            echo "release upload failed (attempt $attempt); retrying"
+            sleep $((attempt * 15))
+          done
+          echo "Could not upload release assets"
+          exit 1
+
+      # All 5 artifact uploads below are now REDUNDANT delivery channels: the rolling
+      # GitHub Release above carries the actual deliverables and is quota-free. A private
+      # repo's Actions-storage quota (and its 6-12h stale counter) must never turn a
+      # fully-green build red again -> continue-on-error on every upload step.
+      - name: Upload Debug APK
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-debug
+          path: ${{ env.PROJECT_PATH }}/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Upload Release AAB
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-bundle
+          path: ${{ env.PROJECT_PATH }}/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: ignore
+          retention-days: 1
+
+      - name: Upload Release APK (fast preview)
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-release-apk
+          path: ${{ env.PROJECT_PATH }}/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: ignore
+          retention-days: 3
+
+      - name: Upload Unit Test Reports
+        continue-on-error: true
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports
+          path: ${{ env.PROJECT_PATH }}/app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
+          retention-days: 5
+
+      - name: Upload Lint Reports
+        continue-on-error: true
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-reports
+          path: ${{ env.PROJECT_PATH }}/app/build/reports/lint-results-debug.html
+          if-no-files-found: ignore
+          retention-days: 5
+
+      # R8 mapping for the release build: lets obfuscated stack traces (pq2, gs1, ...)
+      # from the in-app Crash Report dialog be translated back to real class names.
+      - name: Upload Release R8 Mapping
+        continue-on-error: true
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-mapping
+          path: ${{ env.PROJECT_PATH }}/app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: ignore
+          retention-days: 14

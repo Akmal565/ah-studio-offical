@@ -1,0 +1,224 @@
+name: Motion Tracking Engines Diag (emulator, debug + release)
+
+# Decisive device verdict for the user-reported
+# "koi face detect ni kr Raha or na ho body / koi object detect ni kr Raha"
+# Motion Tracking failures, on BOTH builds users can run:
+#
+#   * debug (unminified) — the engine + ML Kit wiring baseline (connectedDebugAndroidTest).
+#   * release (R8-minified, the side-loaded APK) — assembleRelease + the UNMINIFIED debug
+#     androidTest APK are installed manually and driven with `am instrument`. This runs the
+#     tracking tests against the exact minified build users side-load while avoiding AGP 9's
+#     minifyReleaseAndroidTestWithR8, which fails on JDK-only javax.lang.model metadata
+#     referenced by errorprone annotations in the test toolchain (diag runs 40991741635 /
+#     40994201579). The R8 keeps for the test-referenced engine/model classes live in
+#     app/proguard-rules.pro so the unminified test APK can link the minified app.
+#
+# Runs the exact production calls the panel makes (MotionTrackingFaceDeviceTest +
+# MotionTrackingEnginesDeviceTest). Release passing while debug passes proves the
+# R8 keeps hold; release failing while debug passes means shrinking is still
+# breaking a detector family — read the failure message, it names the layer.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'diag/**'
+
+env:
+  PROJECT_PATH: '.'
+  CMAKE_VERSION: '3.22.1'
+  NDK_VERSION: '28.2.13676358'
+  APP_ID: 'com.aistudio.videostudio.hkmqzp'
+  TEST_CLASSES: 'com.example.engine.ai.MotionTrackingFaceDeviceTest,com.example.engine.ai.MotionTrackingEnginesDeviceTest'
+
+jobs:
+  tracking-engines-diag:
+    name: Tracking engines (debug + R8 release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 95
+
+    defaults:
+      run:
+        working-directory: ${{ env.PROJECT_PATH }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle Wrapper executable
+        run: chmod +x gradlew
+
+      # Same retrying toolchain install as postpatch-verify: the androidTest APK needs
+      # the native library and a transient sdkmanager failure must not read as a
+      # tracking-engine failure.
+      - name: Install Android SDK toolchain (CMake + NDK)
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -1)"
+          test -n "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          if [ -d "$SDK_ROOT/cmake/$CMAKE_VERSION" ] && [ -d "$SDK_ROOT/ndk/$NDK_VERSION" ]; then
+            echo "CMake + NDK already installed"
+          else
+            ok=0
+            for attempt in 1 2 3; do
+              if "$SDKMANAGER" --install "cmake;$CMAKE_VERSION" "ndk;$NDK_VERSION"; then ok=1; break; fi
+              echo "sdkmanager install failed (attempt $attempt); retrying"
+              sleep $((attempt * 20))
+            done
+            [ "$ok" = "1" ] || exit 1
+          fi
+          echo "SDK ready"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+          ls -la /dev/kvm || true
+
+      # Proven recipe (postpatch-verify / segmentation-diag): free the runner disk and
+      # pre-create the AVD with a small data partition, or the emulator refuses to boot.
+      - name: Free runner disk + pre-create the AVD
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk/ndk-bundle /usr/share/dotnet /opt/ghc \
+            /usr/local/share/boost /usr/local/lib/android/sdk/emulator.orig 2>/dev/null || true
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h /
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -1)"
+          AVM="$(find "$SDK_ROOT/cmdline-tools" -type f -name avdmanager | sort | tail -1)"
+          "$SDKMANAGER" --install "system-images;android-30;google_apis;x86_64" >/dev/null
+          echo "ANDROID_AVD_HOME=$HOME/.android/avd" >> "$GITHUB_ENV"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$AVM" create avd -n diag -k "system-images;android-30;google_apis;x86_64" -d pixel_2 --force
+          sed -i 's/disk.dataPartition.size=.*/disk.dataPartition.size=1536M/' "$ANDROID_AVD_HOME/diag.avd/config.ini" || true
+          sed -i 's/disk.cachePartition.size=.*/disk.cachePartition.size=256M/' "$ANDROID_AVD_HOME/diag.avd/config.ini" || true
+          df -h /
+
+      # ONE command per line (the emulator-runner action splits the script per line and
+      # any non-zero line fails the step): each stage records its own exit code and the
+      # gate step reads them. DEBUG first as the unminified baseline; then the R8 release
+      # app + unminified androidTest APK are installed manually and driven with am
+      # instrument (see the header comment for why connectedReleaseAndroidTest is not used).
+      - name: Run tracking engine tests on the emulator (debug + R8 release)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          force-avd-creation: false
+          emulator-boot-timeout: 1800
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
+          disable-animations: true
+          script: |
+            adb shell "getprop ro.build.version.sdk" || true
+            adb logcat -G 64M || true
+            adb logcat -c || true
+            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=$TEST_CLASSES --stacktrace > gradle-debug.log 2>&1; echo $? > debug-exit.txt
+            tail -c 6000 gradle-debug.log || true
+            adb logcat -d -v brief > logcat-debug.txt 2>/dev/null || true
+            adb logcat -c || true
+            ./gradlew :app:assembleRelease :app:assembleDebugAndroidTest --stacktrace > gradle-release-build.log 2>&1; echo $? > release-build-exit.txt
+            tail -c 4000 gradle-release-build.log || true
+            adb install -r app/build/outputs/apk/release/app-release.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w -e class $TEST_CLASSES $APP_ID.test/androidx.test.runner.AndroidJUnitRunner > instrument-release.txt 2>&1; echo $? > release-instrument-exit.txt
+            tail -30 instrument-release.txt || true
+            adb logcat -d -v brief > logcat-release.txt 2>/dev/null || true
+            true
+
+      - name: Summarise per-suite results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          rel_build = open("release-build-exit.txt").read().strip() if os.path.exists("release-build-exit.txt") else "?"
+          rel_txt = open("instrument-release.txt", errors="replace").read() if os.path.exists("instrument-release.txt") else ""
+          rel_ok = ("OK (" in rel_txt) and ("FAILURES" not in rel_txt) and ("INSTRUMENTATION_RESULT" not in rel_txt)
+          rel = "0" if (rel_build == "0" and rel_ok) else "1"
+          dbg_exit = open("debug-exit.txt").read().strip() if os.path.exists("debug-exit.txt") else "?"
+          print(f"RELEASE (R8-minified app APK): build exit={rel_build}, instrument verdict={'PASS' if rel_ok else 'FAIL'}")
+          tail = [l for l in rel_txt.splitlines() if ('tests)' in l or 'FAIL' in l or 'Error' in l)][:6]
+          for l in tail:
+              print("  release:", l.strip()[:200])
+          print(f"DEBUG (unminified)    gradle exit: {dbg_exit}")
+          print()
+          bad = []
+          for path in sorted(glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True)):
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception as exc:
+                  print(f"- could not parse {path}: {exc}")
+                  continue
+              suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
+              for suite in suites:
+                  line = (f"- `{suite.get('name')}`: {suite.get('tests')} tests, "
+                          f"{suite.get('failures')} failures, {suite.get('errors')} errors, "
+                          f"{suite.get('skipped')} skipped, {suite.get('time')}s")
+                  print(line)
+                  if int(suite.get("failures", 0)) + int(suite.get("errors", 0)) > 0:
+                      bad.append(suite.get("name"))
+                  for case in suite.iter("testcase"):
+                      for failure in list(case.iter("failure")) + list(case.iter("error")):
+                          msg = (failure.get("message") or "")[:400]
+                          print(f"    FAIL {case.get('classname')}.{case.get('name')}: {msg}")
+          print()
+          if rel != "0":
+              print("VERDICT: RELEASE (R8-minified) FAILED — if debug passed, shrinking is still")
+              print("breaking the tracking detectors; read the failure lines above.")
+              open("release-verdict.txt", "w").write("1")
+          elif dbg_exit != "0":
+              print("VERDICT: DEBUG variant FAILED on a clean device — engine/wiring bug, not R8.")
+              open("release-verdict.txt", "w").write("1")
+          else:
+              print("VERDICT: tracking engines verified on BOTH debug and R8-minified release builds.")
+              open("release-verdict.txt", "w").write("0")
+          if bad:
+              print("Failing suites:", ", ".join(bad))
+          PY
+
+      - name: Gate on both variants
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os
+          verdict = open("release-verdict.txt").read().strip() if os.path.exists("release-verdict.txt") else "1"
+          dbg = open("debug-exit.txt").read().strip() if os.path.exists("debug-exit.txt") else "1"
+          if verdict != "0" or dbg != "0":
+              print(f"GATE FAILED: release verdict={verdict}, debug exit={dbg}")
+              raise SystemExit(1)
+          print("GATE PASSED: face/body/object engines verified on debug AND the R8-minified release app.")
+          PY
+
+      - name: Upload logs and test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: motion-tracking-diag
+          path: |
+            gradle-release-build.log
+            gradle-debug.log
+            release-build-exit.txt
+            release-instrument-exit.txt
+            instrument-release.txt
+            debug-exit.txt
+            logcat-release.txt
+            logcat-debug.txt
+            app/build/outputs/androidTest-results/
+          if-no-files-found: warn
+          retention-days: 7

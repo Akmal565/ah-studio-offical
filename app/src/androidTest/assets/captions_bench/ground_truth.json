@@ -1,0 +1,14 @@
+[
+  {"id":"ur_normal","lang":"ur","text":"یہ ایک دن کی بات ہے کہ ایک بادشاہ نے اپنے وزیر کو بلا بھیجا"},
+  {"id":"en_normal","lang":"en","text":"the quick brown fox jumps over the lazy dog near the river bank"},
+  {"id":"hi_normal","lang":"hi","text":"यह एक छोटा सा वाक्य है जिसमें दस शब्द बोले गए हैं"},
+  {"id":"ar_normal","lang":"ar","text":"في بداية الأمر كان هناك رجل صغير يعيش في قرية بعيدة عن المدينة"},
+  {"id":"en_fast","lang":"en","text":"a fast sentence still needs every single word to be recognized correctly today"},
+  {"id":"en_slow","lang":"en","text":"this slow sentence gives the model plenty of time between the words"},
+  {"id":"en_accent","lang":"en","text":"she confirmed the weather report before leaving for the northern hills"},
+  {"id":"en_long","lang":"en","text":"the old lighthouse keeper lit the lamp every evening at sunset fishermen trusted his light to guide them safely through the storm when the radio finally broke he sang to keep himself company"},
+  {"id":"hi_fast","lang":"hi","text":"तेज़ बोली गई बात भी साफ़ समझ आनी चाहिए अगर ध्यान से सुना जाए"},
+  {"id":"ur_slow","lang":"ur","text":"آہستہ آہستہ بولنے سے ہر لفظ واضح ہو کر سنائی دیتا ہے"},
+  {"id":"ur_quiet","lang":"ur","text":"اس میٹنگ میں سب سے اہم فیصلہ کیا لیا گیا تھا"},
+  {"id":"en_noise","lang":"en","text":"the workers repaired the broken road while heavy traffic passed nearby"}
+]

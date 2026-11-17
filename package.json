@@ -1,0 +1,13 @@
+{
+  "name": "ah-video-studio",
+  "version": "1.0.0",
+  "description": "AH Video Studio - Professional Video Editor & Face Effects Suite",
+  "main": "index.html",
+  "scripts": {
+    "build": "node -e 'console.log(\"Build succeeded.\")'",
+    "dev": "python3 -m http.server 3000 --bind 0.0.0.0"
+  },
+  "keywords": ["video-editor", "android", "compose", "face-effects"],
+  "author": "AI Studio",
+  "license": "Apache-2.0"
+}

@@ -1,0 +1,449 @@
+package com.example.engine.composition.gpu
+
+import android.opengl.GLES20
+import android.util.Log
+import com.ahstudio.face.gl.FullscreenQuad
+import com.ahstudio.face.gl.GlUtil
+import kotlin.math.max
+
+/**
+ * Executes the mask-based Body Effects (Silhouette / Neon Outline / Glow / Pixelate / Blur /
+ * Spotlight) in ONE full-screen shader pass over the clip texture, driven by the REAL on-device
+ * person mask.
+ *
+ * The mask is NOT computed here: the stage asks the compositor's own [SubjectCutoutStage]
+ * (ensureMask) for the clip's person mask, which is analysed off the GL thread from the clip's
+ * texture readback and therefore lives in the texture's own UV space - rotation / crop /
+ * keyframes / body warp all line up with zero extra maths, and export gets deterministic
+ * per-bucket masks through the same cadence the AI cutout uses.
+ *
+ * Strict pass-through (returns [srcTex]) when there is no effect, the segmentation model is
+ * unavailable, no mask exists yet (preview; a fresh one lands via the registry's onMaskReady
+ * hook which re-renders the paused frame), or anything fails. Draft previews are consumed only
+ * when [blocking] is false, so an export can never render an uncommitted draft.
+ */
+class BodyMaskFxStage {
+
+  private val quad = FullscreenQuad()
+  private var program = 0
+  private var disabled = false
+
+  private var aPos = 0
+  private var uTex = 0
+  private var uMask = 0
+  private var uMode = 0
+  private var uColor = 0
+  private var uIntensity = 0
+  private var uTexel = 0
+  private var uBlocks = 0
+  private var uTime = 0
+  private var uAspect = 0
+
+  private val out = GlFramebuffer()
+
+  /** One mask-FX draw request (committed effect or preview draft). */
+  data class Params(
+    val mode: com.example.engine.effects.master.BodyMaskMode,
+    val colorArgb: Long,
+    val intensity: Float,
+  )
+
+  fun apply(
+    clipId: String?,
+    params: Params?,
+    srcTex: Int,
+    width: Int,
+    height: Int,
+    maskStage: SubjectCutoutStage,
+    frameKeyUs: Long,
+    blocking: Boolean,
+    /**
+     * Mask-identity key override. [frameKeyUs] drives BOTH the uTime animation clock and the
+     * mask cache bucket; a consumer whose PICTURE is static across frames (the effect-thumbnail
+     * gallery renders one tile for the whole loop) pins [maskKeyUs] so the person mask is
+     * analysed ONCE for the whole sequence instead of once per 200 ms bucket, while uTime keeps
+     * advancing. Null keeps the historical behaviour (mask keyed by [frameKeyUs]).
+     */
+    maskKeyUs: Long? = null,
+  ): Int {
+    if (disabled || params == null || clipId == null || srcTex <= 0 || width <= 0 || height <= 0) return srcTex
+
+    val prevFbo = IntArray(1); GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0)
+    val prevViewport = IntArray(4); GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, prevViewport, 0)
+    val prevProgram = IntArray(1); GLES20.glGetIntegerv(GLES20.GL_CURRENT_PROGRAM, prevProgram, 0)
+    val prevActive = IntArray(1); GLES20.glGetIntegerv(GLES20.GL_ACTIVE_TEXTURE, prevActive, 0)
+    GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+    val prevTex1 = IntArray(1); GLES20.glGetIntegerv(GLES20.GL_TEXTURE_BINDING_2D, prevTex1, 0)
+    GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+    val prevTex0 = IntArray(1); GLES20.glGetIntegerv(GLES20.GL_TEXTURE_BINDING_2D, prevTex0, 0)
+    val prevVao = GlEsCompat.currentVao()
+    val prevArrayBuf = IntArray(1); GLES20.glGetIntegerv(GLES20.GL_ARRAY_BUFFER_BINDING, prevArrayBuf, 0)
+    val blendWasOn = GLES20.glIsEnabled(GLES20.GL_BLEND)
+    val depthWasOn = GLES20.glIsEnabled(GLES20.GL_DEPTH_TEST)
+    val scissorWasOn = GLES20.glIsEnabled(GLES20.GL_SCISSOR_TEST)
+
+    return try {
+      ensureGl()
+      GlEsCompat.bindVao(0)
+      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+      GLES20.glDisable(GLES20.GL_BLEND)
+      GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+      GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+
+      // The person mask for THIS clip texture. Preview: throttled async analysis, reuses the
+      // latest mask (a few frames old at worst) and re-renders when a fresh one lands. Export:
+      // exact per-bucket mask, deterministic.
+      val hasMask = maskStage.ensureMask(
+        clipId = clipId,
+        srcTex = srcTex,
+        analysisAspect = width.toFloat() / max(1, height),
+        analysisRotation = 0,
+        frameKeyUs = maskKeyUs ?: frameKeyUs,
+        blocking = blocking,
+      )
+      if (!hasMask) return srcTex
+      val maskTex = maskStage.latestMaskTexture(clipId)
+      if (maskTex <= 0) return srcTex
+
+      out.setup(width, height)
+      GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, out.getFboId())
+      GLES20.glViewport(0, 0, width, height)
+      GLES20.glClearColor(0f, 0f, 0f, 0f)
+      GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+
+      GLES20.glUseProgram(program)
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, srcTex)
+      GLES20.glUniform1i(uTex, 0)
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTex)
+      GLES20.glUniform1i(uMask, 1)
+
+      GLES20.glUniform1i(uMode, params.mode.ordinal)
+      val c = params.colorArgb
+      GLES20.glUniform3f(
+        uColor,
+        ((c shr 16) and 0xFF) / 255f,
+        ((c shr 8) and 0xFF) / 255f,
+        (c and 0xFF) / 255f
+      )
+      val intensity = params.intensity.coerceIn(0f, 1f)
+      GLES20.glUniform1f(uIntensity, intensity)
+      GLES20.glUniform2f(uTexel, 1f / width, 1f / height)
+      // Block count for pixelation: higher intensity = bigger blocks (fewer cells across).
+      val blocks = (96f - intensity * 56f).coerceIn(28f, 96f)
+      val blockAspect = width.toFloat() / max(1, height)
+      GLES20.glUniform2f(uBlocks, if (blockAspect >= 1f) blocks else blocks * blockAspect,
+        if (blockAspect >= 1f) blocks / blockAspect else blocks)
+      // Animation clock for the animated mask modes: the frame's timeline position in seconds.
+      // The same timeline position always produces the same phase in preview AND export.
+      GLES20.glUniform1f(uTime, frameKeyUs.coerceAtLeast(0L) / 1_000_000f)
+      GLES20.glUniform1f(uAspect, blockAspect)
+
+      quad.draw(aPos)
+
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+      out.getTextureId()
+    } catch (t: Throwable) {
+      Log.e(TAG, "Body mask FX failed; passing frames through", t)
+      disabled = true
+      srcTex
+    } finally {
+      GlEsCompat.bindVao(prevVao)
+      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, prevArrayBuf[0])
+      GLES20.glUseProgram(prevProgram[0])
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, prevTex1[0])
+      GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, prevTex0[0])
+      GLES20.glActiveTexture(prevActive[0])
+      GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, prevFbo[0])
+      GLES20.glViewport(prevViewport[0], prevViewport[1], prevViewport[2], prevViewport[3])
+      if (blendWasOn) GLES20.glEnable(GLES20.GL_BLEND)
+      if (depthWasOn) GLES20.glEnable(GLES20.GL_DEPTH_TEST)
+      if (scissorWasOn) GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
+    }
+  }
+
+  private fun ensureGl() {
+    if (program != 0) return
+    program = GlUtil.createProgram(VS, FS)
+    aPos = GLES20.glGetAttribLocation(program, "aPos")
+    uTex = GLES20.glGetUniformLocation(program, "uTex")
+    uMask = GLES20.glGetUniformLocation(program, "uMask")
+    uMode = GLES20.glGetUniformLocation(program, "uMode")
+    uColor = GLES20.glGetUniformLocation(program, "uColor")
+    uIntensity = GLES20.glGetUniformLocation(program, "uIntensity")
+    uTexel = GLES20.glGetUniformLocation(program, "uTexel")
+    uBlocks = GLES20.glGetUniformLocation(program, "uBlocks")
+    uTime = GLES20.glGetUniformLocation(program, "uTime")
+    uAspect = GLES20.glGetUniformLocation(program, "uAspect")
+  }
+
+  fun onContextLost() {
+    program = 0
+    disabled = false
+    out.release()
+  }
+
+  fun release() {
+    out.release()
+    if (program != 0) { GLES20.glDeleteProgram(program); program = 0 }
+  }
+
+  private companion object {
+    const val TAG = "BodyMaskFxStage"
+
+    const val VS = """
+      attribute vec2 aPos;
+      varying vec2 vUv;
+      void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }
+    """
+
+    /**
+     * One shader, eleven modes (order = BodyMaskMode.ordinal):
+     *  0 SILHOUETTE       flat colour fill of the person region
+     *  1 NEON_OUTLINE     edge ring from the mask (dilate - erode) + soft outer halo
+     *  2 GLOW             soft luminous glow over/around the silhouette + mild inner brighten
+     *  3 PIXELATE         blocky sampling inside the person region only
+     *  4 BLUR             ring-blur inside the person region only (background keeps detail)
+     *  5 SPOTLIGHT        person stays bright, surroundings dim
+     *  6 GHOST_DOUBLE     luminous offset double of the person (uTime drives the drift)
+     *  7 HAND_DRAWN       animated ink sketch of the person's mask edge (wobble on uTime)
+     *  8 ELECTRIC_BORDER  flickering electric arcs along the mask edge
+     *  9 ELECTRIC_BURN    burning ember edge eating into the person region
+     * 10 FLASH_GLASSING   glass flash + shatter streaks over the person region
+     */
+    const val FS = """
+      precision highp float;
+      varying vec2 vUv;
+      uniform sampler2D uTex;
+      uniform sampler2D uMask;
+      uniform int uMode;
+      uniform vec3 uColor;
+      uniform float uIntensity;
+      uniform vec2 uTexel;
+      uniform vec2 uBlocks;
+      uniform float uTime;
+      uniform float uAspect;
+
+      const int EDGE_TAPS = 12;
+      const int WIDE_TAPS = 10;
+
+      vec2 ringOffset(int i, int count, float radius) {
+        float ang = 6.2831853 / float(count) * float(i);
+        return vec2(cos(ang), sin(ang)) * radius;
+      }
+
+      // ---- deterministic noise helpers for the animated modes (no external state) ----------
+      float hash21(vec2 p) {
+        p = fract(p * vec2(233.34, 851.73));
+        p += dot(p, p + 23.45);
+        return fract(p.x * p.y);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p); vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
+                   mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
+      }
+
+      // Value noise sampled in ASPECT-CORRECTED space so arcs/burns are not stretched.
+      float anoise(vec2 uv) { return vnoise(vec2(uv.x * uAspect, uv.y) * 7.0); }
+
+      float maskAt(vec2 uv) { return smoothstep(0.35, 0.62, texture2D(uMask, clamp(uv, 0.0, 1.0)).r); }
+
+      // The mask edge: difference between a dilated and an eroded sample over [radius] texels.
+      float maskEdge(vec2 uv, float radius) {
+        float dmin = maskAt(uv); float dmax = dmin;
+        for (int i = 0; i < EDGE_TAPS; i++) {
+          float mm = maskAt(uv + ringOffset(i, EDGE_TAPS, radius) * uTexel);
+          dmin = min(dmin, mm); dmax = max(dmax, mm);
+        }
+        return clamp(dmax - dmin, 0.0, 1.0);
+      }
+
+      void main() {
+        vec4 src = texture2D(uTex, vUv);
+        float raw = texture2D(uMask, vUv).r;
+        // Clean the confidence mask: solid interior, softly feathered edge.
+        float m = smoothstep(0.35, 0.62, raw);
+
+        if (uMode == 0) {
+          gl_FragColor = vec4(mix(src.rgb, uColor, m * uIntensity), src.a);
+          return;
+        }
+
+        if (uMode == 1) {
+          // Outline: difference between the dilated and eroded mask over a tight ring.
+          float dmin = m; float dmax = m; float g = 0.0;
+          for (int i = 0; i < EDGE_TAPS; i++) {
+            float mm = smoothstep(0.35, 0.62, texture2D(uMask, clamp(vUv + ringOffset(i, EDGE_TAPS, 2.6) * uTexel, 0.0, 1.0)).r);
+            dmin = min(dmin, mm); dmax = max(dmax, mm);
+          }
+          for (int i = 0; i < WIDE_TAPS; i++) {
+            g += smoothstep(0.35, 0.62, texture2D(uMask, clamp(vUv + ringOffset(i, WIDE_TAPS, 9.0) * uTexel, 0.0, 1.0)).r);
+          }
+          g /= float(WIDE_TAPS);
+          float edge = clamp(dmax - dmin, 0.0, 1.0);
+          float halo = clamp(g - m, 0.0, 1.0);
+          vec3 neon = uColor * (edge * 1.35 + halo * 0.55);
+          gl_FragColor = vec4(src.rgb + neon * uIntensity, src.a);
+          return;
+        }
+
+        if (uMode == 2) {
+          // Glow: wide blurred mask, additive over the frame, plus a gentle inner lift.
+          float g = 0.0;
+          for (int i = 0; i < WIDE_TAPS; i++) {
+            g += smoothstep(0.35, 0.62, texture2D(uMask, clamp(vUv + ringOffset(i, WIDE_TAPS, 8.0) * uTexel, 0.0, 1.0)).r);
+          }
+          g /= float(WIDE_TAPS);
+          float halo = clamp(g - m * 0.35, 0.0, 1.0);
+          vec3 lift = src.rgb * (0.30 * m);
+          gl_FragColor = vec4(src.rgb + uColor * (halo * 0.85 + m * 0.30) * uIntensity + lift * uIntensity, src.a);
+          return;
+        }
+
+        if (uMode == 3) {
+          vec2 cell = uBlocks * uTexel;
+          vec2 cellUv = (floor(vUv / cell) + 0.5) * cell;
+          vec3 px = texture2D(uTex, cellUv).rgb;
+          gl_FragColor = vec4(mix(src.rgb, px, m * uIntensity), src.a);
+          return;
+        }
+
+        if (uMode == 4) {
+          // Ring blur weighted by the tap's own mask so person colours stay inside the person.
+          vec3 acc = src.rgb; float wsum = 1.0;
+          for (int i = 0; i < EDGE_TAPS; i++) {
+            vec2 off = ringOffset(i, EDGE_TAPS, 1.0);
+            vec2 uv = clamp(vUv + off * 5.0 * uTexel, 0.0, 1.0);
+            float w = smoothstep(0.35, 0.62, texture2D(uMask, uv).r);
+            acc += texture2D(uTex, uv).rgb * w;
+            wsum += w;
+            vec2 uv2 = clamp(vUv + off * 10.0 * uTexel, 0.0, 1.0);
+            float w2 = smoothstep(0.35, 0.62, texture2D(uMask, uv2).r) * 0.6;
+            acc += texture2D(uTex, uv2).rgb * w2;
+            wsum += w2;
+          }
+          vec3 blurred = acc / wsum;
+          gl_FragColor = vec4(mix(src.rgb, blurred, m * uIntensity), src.a);
+          return;
+        }
+
+        if (uMode == 6) {
+          // Glowing Double: a luminous ghost copy of the person, sampled from an offset mask
+          // position so it hugs the real silhouette, drifting on the frame clock. The real
+          // person stays untouched; the double is additive light beside them.
+          float drift = sin(uTime * 2.1) * 3.5 * uTexel.x;
+          float rise = cos(uTime * 1.4) * 3.0 * uTexel.y;
+          float gm = maskAt(vUv + vec2(drift, rise));
+          // Widen the ghost so it reads as a separate luminous body, then keep only the band
+          // that does not overlap the real person (outside = halo, inside = soft double).
+          float wide = 0.0;
+          for (int i = 0; i < WIDE_TAPS; i++) {
+            wide += maskAt(vUv + vec2(drift, rise) + ringOffset(i, WIDE_TAPS, 7.0) * uTexel);
+          }
+          wide /= float(WIDE_TAPS);
+          float ghost = clamp(wide * 1.15 - m * 0.55, 0.0, 1.0);
+          // Chromatic split: sample the frame where the ghost body sits.
+          vec3 gc = texture2D(uTex, clamp(vUv + vec2(drift, rise) * 2.4, 0.0, 1.0)).rgb;
+          vec3 tint = uColor * (0.65 + 0.35 * sin(uTime * 3.3 + gm * 9.0));
+          vec3 glow = mix(gc, tint, 0.55) * ghost;
+          gl_FragColor = vec4(src.rgb + glow * uIntensity * 1.35, src.a);
+          return;
+        }
+
+        if (uMode == 7) {
+          // Hand Drawn: an ink outline of the mask edge with a wobbly sketch offset animated
+          // on the clock — two slightly different wobble phases double-struck like pencil passes.
+          float wob = anoise(vUv * 3.0 + vec2(uTime * 0.9, -uTime * 0.7)) - 0.5;
+          float wob2 = anoise(vUv * 5.0 - vec2(uTime * 1.3, uTime * 0.5)) - 0.5;
+          vec2 juv = vUv + vec2(wob, wob2) * 4.5 * uTexel;
+          float e1 = maskEdge(juv, 2.2);
+          float e2 = maskEdge(vUv + vec2(wob2, wob) * 3.0 * uTexel, 3.4);
+          float ink = clamp(max(e1, e2 * 0.7), 0.0, 1.0);
+          // Dash the stroke so it reads hand-drawn rather than neon.
+          float dash = step(0.35, fract((vUv.x + vUv.y) * 90.0 + uTime * 0.6));
+          vec3 paper = vec3(1.0) - src.rgb;
+          vec3 inkCol = uColor * ink * (0.55 + 0.45 * dash);
+          gl_FragColor = vec4(src.rgb + inkCol * uIntensity + paper * ink * 0.08 * uIntensity, src.a);
+          return;
+        }
+
+        if (uMode == 8) {
+          // Electric Border: crackling arcs hugging the mask edge — noise-displaced edge band
+          // whose brightness flickers on a fast clock. Background is untouched.
+          float e = maskEdge(vUv, 2.4);
+          float arcN = anoise(vUv * 4.0 + vec2(0.0, uTime * 3.1));
+          float flicker = 0.55 + 0.45 * sin(uTime * 23.0 + arcN * 40.0);
+          float band = smoothstep(0.12, 0.75, e * (0.6 + 0.8 * arcN));
+          float halo = 0.0;
+          for (int i = 0; i < WIDE_TAPS; i++) {
+            halo += maskAt(vUv + ringOffset(i, WIDE_TAPS, 6.0) * uTexel);
+          }
+          halo = clamp(halo / float(WIDE_TAPS) - m, 0.0, 1.0) * 0.35;
+          vec3 hot = uColor * (band * (0.9 + 0.6 * flicker) + halo * flicker);
+          vec3 white = vec3(1.0) * band * flicker * 0.45;
+          gl_FragColor = vec4(src.rgb + (hot + white) * uIntensity, src.a);
+          return;
+        }
+
+        if (uMode == 9) {
+          // Electric Burn: an ember front that eats inward from the mask edge. The burn line
+          // walks with time (noise-modulated), embers glow, and the char darkens the person.
+          float inward = clamp(vnoise(vec2(vUv.x * uAspect, vUv.y) * 9.0) * 0.7 + 0.3, 0.0, 1.0);
+          float burnFront = fract(uTime * 0.35) * 0.85 + 0.05;
+          // Signed distance proxy: 0 at the edge, 1 deep inside the person.
+          float inside = m;
+          float ringR = 26.0;
+          float dmin = inside;
+          for (int i = 0; i < EDGE_TAPS; i++) {
+            dmin = min(dmin, maskAt(vUv + ringOffset(i, EDGE_TAPS, ringR) * uTexel));
+          }
+          float edgeDist = inside - dmin; // ~0 at the boundary, larger inside
+          float depth = clamp(edgeDist * 3.2, 0.0, 1.0);
+          float front = 1.0 - smoothstep(0.0, 0.22 + 0.25 * inward, abs(depth - burnFront));
+          float embers = pow(vnoise(vec2(vUv.x * uAspect, vUv.y) * 24.0 + uTime * 2.0), 2.0);
+          vec3 ember = mix(vec3(1.0, 0.55, 0.1), vec3(1.0, 0.15, 0.02), embers);
+          vec3 burn = ember * (front * 1.25 + front * embers * 1.8) + uColor * front * 0.35;
+          vec3 charred = src.rgb * (1.0 - 0.5 * front);
+          gl_FragColor = vec4(charred + burn * uIntensity, src.a);
+          return;
+        }
+
+        if (uMode == 10) {
+          // Flash Glassing: a glass sheen over the person region with shatter streak lines and
+          // a travelling specular flash. Deterministic in time; background untouched.
+          vec2 dir = normalize(vec2(0.8 + 0.2 * sin(uTime * 0.6), 1.0));
+          float sweep = fract(uTime * 0.45);
+          float line = dot(vUv, dir);
+          float flash = smoothstep(0.06, 0.0, abs(line - sweep)) + 0.5 * smoothstep(0.02, 0.0, abs(line - fract(sweep + 0.5)));
+          // Shatter streaks: thin bright cracks at hashed angles inside the person.
+          float cracks = 0.0;
+          for (int i = 0; i < 5; i++) {
+            float fi = float(i);
+            vec2 cdir = normalize(vec2(hash21(vec2(fi, 1.0)) - 0.5, hash21(vec2(fi, 7.0)) - 0.5));
+            float d = abs(dot(vUv - vec2(hash21(vec2(fi, 3.0)), hash21(vec2(fi, 5.0))), vec2(-cdir.y, cdir.x)));
+            cracks += smoothstep(0.0035, 0.0, d) * step(hash21(vec2(fi, 11.0)), 0.85);
+          }
+          cracks = clamp(cracks, 0.0, 1.0);
+          vec3 glassy = src.rgb * (0.92 + 0.20 * m);
+          vec3 sheen = vec3(0.85, 0.93, 1.0) * (flash * 0.55 + cracks * 0.85);
+          gl_FragColor = vec4(mix(src.rgb, glassy, m) + sheen * m * uIntensity, src.a);
+          return;
+        }
+
+        // Spotlight: dim everything that is not the person.
+        float soft = max(m, smoothstep(0.35, 0.9, raw) * 0.25);
+        float dim = mix(1.0 - 0.75 * uIntensity, 1.0, soft);
+        gl_FragColor = vec4(src.rgb * dim, src.a);
+      }
+    """
+  }
+}

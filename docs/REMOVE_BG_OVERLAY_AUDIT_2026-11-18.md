@@ -4,8 +4,9 @@
 **Audit date:** 2026-11-18.
 **Base commit:** `main` @ `5a13b5b` (after the `ggml-tiny-q5_1.bin` push).
 **Fix #1 (defect P1):** implemented on `main` @ `1049cff`-follow-up (see §5.1 and §9). All offline verifiers (`verify_bg_remove_engine.py`, `verify_shader_parity.py`, `verify_render_contract.py`, `verify_black_frame_recovery.py`, `verify_gl_sampler_contract.py`, `verify_texture_units.py`, `verify_chroma_key.py`, `verify_effect_shaders.py`, `verify_export_orientation.py`, `verify_retouch_export_parity.py`, `verify_look_model.py`, `verify_compose_xml_resources.py`, `verify_aapt_attr_outlining.py`, `verify_body_warp_segmentation.py`) pass with zero failures after the change. The pre-existing `verify_workflow_shell.py` 2-failure result is unrelated to this fix (CI workflow shell files, present before the change).
+**Fix #2 (defect P2):** implemented on `main` after `bb29399` (see §5.2 and §9). All offline verifiers pass with zero failures; `verify_bg_remove_engine.py` grew from 586 to 590 checks (4 new Fix #2 contract checks). The pre-existing `verify_workflow_shell.py` 2-failure result is unchanged and unrelated.
 **Companion docs:** `docs/BACKGROUND_REMOVAL_ENGINE_ROOT_CAUSE_AND_FIX.md` (engine rewrite), `docs/CLIP_LEVEL_PERSISTENT_BACKGROUND_REMOVAL.md` (still-image persistence), `docs/PHASE1_EXPORT_AUDIT.md` (export-flatten acknowledgement).
-**Method:** static read of every load-bearing source site; cross-checked against the existing audit docs, the verifier and the on-disk test names. The original audit (sections 1–8) was conducted without modifying any code. Section 5.1 was added when Fix #1 was implemented; the implementation itself was validated only by the offline Python verifiers (no JDK / Android SDK / GPU in this environment).
+**Method:** static read of every load-bearing source site; cross-checked against the existing audit docs, the verifier and the on-disk test names. The original audit (sections 1–8) was conducted without modifying any code. Sections 5.1 and 5.2 were added when Fix #1 and Fix #2 were implemented; the implementations themselves were validated only by the offline Python verifiers (no JDK / Android SDK / GPU in this environment).
 
 ---
 
@@ -531,7 +532,7 @@ Clip-level path (still images): `MAX_ATTEMPTS = 3` with backoff `{1500, 4000, 10
 
 In order of impact, with the smallest correct change in each case:
 
-> **Implementation status:** Fix 1 is implemented on `main` (commit after `1049cff`); see §5.1 for the implementation log. Fixes 2–11 remain unimplemented as of 2026-11-18.
+> **Implementation status:** Fix 1 and Fix 2 are implemented on `main` (commits after `1049cff` and `bb29399` respectively); see §5.1 and §5.2 for the implementation logs. Fixes 3–11 remain unimplemented as of 2026-11-18.
 
 ### Fix 1 (P1) — Stop the `program2D` shader from forcing `color.a = 1.0` for cutout-fed overlay layers
 
@@ -602,10 +603,97 @@ The native C++ engine's `FS2D` (`NextGenGpuCompositionEngine.cpp:24-39`) does NO
 
 `GpuCompositionRenderer.kt:1170-1176` clears `fboA` to opaque black unless the *chroma-key* feature is set to `"Transparent"`. The Remove-BG `MODE_TRANSPARENT` setting should also take the transparent-clear branch. Concretely:
 
-- Either expose a "the compositor destination needs alpha" flag that is set when any visible layer is a `MODE_TRANSPARENT` cutout (main or overlay);
+- Either expose a "the compositor destination needs alpha" flag that is set when any visible layer is a `MODE_TRANSPARENT` cutout (main or overlay); **← Implemented (see §5.2).**
 - Or always clear to `(0,0,0,0)` when the export's EGL config has `EGL_ALPHA_SIZE = 8` and the encoder is one that preserves alpha (see Fix 3).
 
 For MP4/H.264 exports, this fix alone does nothing (the encoder strips alpha anyway), but it is required for Fix 3 to produce real transparency.
+
+### Fix 2 — Implementation log (5.2)
+
+**Approach:** Targeted (audit's first option). A new `private fun frameHasTransparentCutout(frame: ComposedFrame): Boolean` on `GpuCompositionRenderer` returns `true` when the main clip OR any overlay has a `SubjectCutoutRegistry` entry whose `mode == BgRemoveParams.MODE_TRANSPARENT`. The result is computed once per frame, captured in a `val hasTransparentCutout` before `composeOnce()` is defined, and the `composeOnce()` local function (which the native attempt + the Kotlin fallback retry both run through) ORs it onto the existing chroma-key transparent clear branch:
+
+```kotlin
+val hasTransparentCutout = frameHasTransparentCutout(frame)
+fun composeOnce(): Pair<Int, String?> {
+  fboA.setup(viewportWidth, viewportHeight)
+  fboA.bind()
+  GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
+  if ((chromaKey.enabled && chromaKey.backgroundType == "Transparent") || hasTransparentCutout) {
+    GLES20.glClearColor(0.0f, 0.0f, 0.0f, 0.0f)
+  } else {
+    GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f)
+  }
+  GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+  ...
+}
+```
+
+The helper itself:
+
+```kotlin
+private fun frameHasTransparentCutout(frame: ComposedFrame): Boolean {
+  if (SubjectCutoutRegistry.paramsFor(frame.activeClip?.id)?.mode == BgRemoveParams.MODE_TRANSPARENT) {
+    return true
+  }
+  return frame.activeOverlays.any { overlay ->
+    SubjectCutoutRegistry.paramsFor(overlay.clip.id)?.mode == BgRemoveParams.MODE_TRANSPARENT
+  }
+}
+```
+
+`SubjectCutoutRegistry.paramsFor(clipId)` returns `null` when Remove BG is disabled for the clip (the clip is not in the registry's params map, populated by `hydrateBgRemoval` from the timeline), so the null-check doubles as the `isBackgroundRemoved` check.
+
+**Why this is the smallest correct change:** the existing chroma-key transparent clear (`GpuCompositionRenderer.kt:1184-1188`) was the only branch that produced a transparent destination. Remove BG MODE_TRANSPARENT was an entirely separate feature but needed the same destination property; OR'ing the new condition onto the existing branch keeps the chroma-key behaviour identical and adds the new branch only when Remove BG MODE_TRANSPARENT is in play. The flag is computed once and captured because `composeOnce()` can run twice (native attempt + Kotlin retry on native failure); re-querying the registry inside the local function would be cheap, but capturing the value once matches the existing `var usedNativeCompositor = false` pattern and makes the per-frame contract obvious.
+
+**Files touched:**
+
+| File | Change |
+|---|---|
+| `app/src/main/java/com/example/engine/composition/gpu/GpuCompositionRenderer.kt` | New `private fun frameHasTransparentCutout(frame)` after `resolveOverlayClipCutout`; `val hasTransparentCutout = ...` computed once before `composeOnce()`; the clear decision at `composeOnce()` entry ORs the new condition onto the existing chroma-key transparent branch. |
+| `toolchain/verify/verify_bg_remove_engine.py` | 4 new contract checks in `check_static` §1j: the helper exists, the helper reads `MODE_TRANSPARENT` from `SubjectCutoutRegistry`, the clear's transparent branch ORs the chroma-key case with `hasTransparentCutout`, and the `val` capture is present. |
+
+**Behaviour changes (and what does NOT change):**
+
+| Case | Before Fix #2 | After Fix #2 |
+|---|---|---|
+| No Remove BG, no chroma key | Clear to `(0,0,0,1)`. Visible: opaque black where the picture does not cover the viewport (letterbox, gaps). Encoder: opaque black. | Unchanged (the new branch only fires when MODE_TRANSPARENT cutout is present). |
+| No Remove BG, chroma key Transparent | Clear to `(0,0,0,0)`. Visible: transparency in keyed-out regions. Encoder: black. | Unchanged. |
+| Main clip has `MODE_COLOR` / `MODE_BLUR` / `MODE_IMAGE` / `MODE_VIDEO` Remove BG | Clear to `(0,0,0,1)`. The cut shader writes `alpha = 1.0` for these modes (`SubjectCutoutStage.kt:1621`), so the matte's `a=0` region composites as `out = (0,0,0)*0 + (0,0,0,1)*1 = (0,0,0,1)` — opaque black or the chosen bg colour, depending on mode. Encoder: as rendered. | Unchanged (the new branch only fires for `MODE_TRANSPARENT`). |
+| Main clip has `MODE_TRANSPARENT` Remove BG | Clear to `(0,0,0,1)`. The cut shader writes `(src*a, a)` premultiplied (`uPremul = 1`); compositor blends with `NORMAL` (straight-alpha). For matte `a=0`: `out = (0,0,0)*0 + (0,0,0,1)*1 = (0,0,0,1)` — opaque black, even though the user asked for transparency. **Symptom #2.** | Clear to `(0,0,0,0)`. For matte `a=0`: `out = (0,0,0)*0 + (0,0,0,0)*1 = (0,0,0,0)` — transparent. Preview: the editor view shows through. Encoder (MP4/H.264): the encoder strips alpha, so the visible result is still black — but the alpha is now correct for any future alpha-preserving encoder (Fix #3). **P10 (matte-edge double-premultiply) is unchanged.** |
+| Overlay has `MODE_TRANSPARENT` Remove BG | Clear to `(0,0,0,1)`. The cut shader writes `(src, a)` straight (Fix #1 lets the matte through). With Fix #1 alone, the overlay's `a=0` region blends over the main track (`out = (0,0,0)*0 + main*1 = main`) — the main shows through correctly. So Fix #1 already produces the right visible result for the overlay-over-main case; Fix #2 here is only relevant when the overlay's `a=0` region falls outside the main's quad (PIP overflow, rotated overlay). | Clear to `(0,0,0,0)`. Same overlay-over-main behaviour inside the main's quad; outside, the destination is transparent instead of opaque black. Encoder (MP4): black outside, same as before. |
+
+**What this fix does NOT do (out of scope, tracked as separate fixes):**
+
+- Does NOT change the final blit's clear (line `GpuCompositionRenderer.kt:1257`, `glClearColor(0,0,0,1)`). The blit runs with `glDisable(GL_BLEND)` and replaces framebuffer 0 with the source texture, so the destination clear there is dead code for the visible region (covered by the full-screen blit quad); the source texture's alpha is what ends up in framebuffer 0. Touching that line would change nothing observable.
+- Does NOT touch P10 (the main-track `MODE_TRANSPARENT` premultiply mismatch). Fix #2 only changes the destination's alpha; the matte edges remain double-premultiplied (`out = (src*a)*a + dst*(1-a) = src*a² + dst*(1-a)`). Fixing P10 requires also flipping the base layer's blend mode to `PREMULTIPLIED` so the compositor does not multiply by `a` twice.
+- Does NOT change the encoder (P3). For MP4/H.264 exports the visible result is still black where alpha=0; the alpha is correct in the FBO but discarded by the YUV 4:2:0 encoder.
+- Does NOT decode the overlay's own `MODE_VIDEO` background (P4).
+- Does NOT add the recommended `OverlayRemoveBgMainTrackVisible` device test (still outstanding).
+
+**Verification (offline, this environment):**
+
+| Verifier | Baseline | After Fix #2 |
+|---|---|---|
+| `verify_bg_remove_engine.py` | 586 checks, 0 failures (after Fix #1) | 590 checks, 0 failures (4 new Fix #2 contract checks) |
+| `verify_shader_parity.py` | 56 checks, 0 failures | 56 checks, 0 failures |
+| `verify_render_contract.py` | 52 checks, 0 failures | 52 checks, 0 failures |
+| `verify_black_frame_recovery.py` | 60 checks, 0 failures | 60 checks, 0 failures |
+| `verify_gl_sampler_contract.py` | 37 checks, 0 failures | 37 checks, 0 failures |
+| `verify_texture_units.py` | 60 checks, 0 failures | 60 checks, 0 failures |
+| `verify_chroma_key.py` | 52 920 combos | 52 920 combos |
+| `verify_effect_shaders.py` | 1154 checks, 0 failures | 1154 checks, 0 failures |
+| `verify_export_orientation.py` | 132 checks, 0 failures | 132 checks, 0 failures |
+| `verify_retouch_export_parity.py` | 37 checks, 0 failures | 37 checks, 0 failures |
+| `verify_look_model.py` | 50 checks, 0 failures | 50 checks, 0 failures |
+| `verify_body_warp_segmentation.py` | OK | OK |
+| `verify_compose_xml_resources.py` | 0 failures | 0 failures |
+| `verify_aapt_attr_outlining.py` | 0 failures | 0 failures |
+| `verify_workflow_shell.py` | 476 checks, **2 failures** (pre-existing) | 476 checks, **2 failures** (pre-existing, unrelated) |
+
+**What is NOT proven by these verifiers:** the verifier is a static contract on the source; it does not compile the Kotlin or run a renderer. The on-device proof (the test matrix in §6, especially `OverlayRemoveBgMainTrackVisible` and the `layersBelowShowThrough` case in `ClipCutoutPersistenceDeviceTest`) is still outstanding and must be run in Android Studio / CI before this fix is considered validated. In particular:
+
+1. The fix assumes that `SubjectCutoutRegistry.paramsFor(clipId)` returns non-null only when Remove BG is enabled for that clip. If the registry's params map is ever populated for a clip whose `isBackgroundRemoved` is `false`, the clear would be transparent when it should not be. The registry's `update()` method (`SubjectCutout.kt:249-256`) is fed from `StudioViewModel.hydrateBgRemoval`, which filters on `clip.isBackgroundRemoved` (`StudioViewModel.kt:4762-4763`), so the invariant holds today — but a future change to the registry's population path could break this without the verifier catching it. A device test that toggles Remove BG off and asserts the compositor destination clear is opaque would catch a regression of this assumption.
+2. The fix does NOT verify the on-screen preview actually shows transparency. The Python port of the shader proves the math; the device test must confirm the TextureView composites the alpha against the editor background correctly.
 
 ### Fix 3 (P3) — Offer an alpha-preserving export path
 

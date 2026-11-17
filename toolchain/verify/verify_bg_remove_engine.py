@@ -454,6 +454,25 @@ def check_static() -> None:
     check("glTexSubImage2D" not in shader, "unexpected pixel upload inside the cutout shader")
     check("ColorMatrix" not in panel, "the panel must not post-process a bitmap of its own")
 
+    # ---- 1j. Fix #2 (defect P2): compositor destination must clear to transparent when any
+    #        visible layer is a Remove-BG cutout in MODE_TRANSPARENT -----------------------
+    # Without this guard the matte's a=0 region composites as opaque black instead of
+    # transparent (the compositor destination was cleared to (0,0,0,1)). The historical
+    # chroma-key transparent clear is preserved; the new condition is OR'd onto it.
+    check("fun frameHasTransparentCutout(" in renderer,
+          "the Fix #2 helper (frameHasTransparentCutout) is missing from the renderer")
+    check("BgRemoveParams.MODE_TRANSPARENT" in renderer and
+          "SubjectCutoutRegistry.paramsFor" in renderer,
+          "frameHasTransparentCutout must read the cutout mode from SubjectCutoutRegistry")
+    # The clear decision must include the new OR clause; the chroma-key branch alone is the bug.
+    check(re.search(r'chromaKey\.backgroundType == "Transparent"\) \|\| hasTransparentCutout',
+                    renderer) is not None,
+          "the compositor clear's transparent branch must OR the chroma-key transparent case with "
+          "the new hasTransparentCutout condition")
+    check(re.search(r'val hasTransparentCutout = frameHasTransparentCutout\(', renderer) is not None,
+          "the renderer must compute hasTransparentCutout once per frame and capture it for the "
+          "composeOnce retry path")
+
 
 # ==============================================================================================
 # 2. Numeric reference: a Python port of CUT_FS

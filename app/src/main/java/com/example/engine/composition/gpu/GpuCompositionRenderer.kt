@@ -1175,13 +1175,18 @@ class GpuCompositionRenderer(private val context: Context) {
     // picture behind - a black frame that reaches the encoder is the failure this avoids.
     var usedNativeCompositor = false
     var nativeAttempted = false
+    // Fix #2 (REMOVE_BG_OVERLAY_AUDIT_2026-11-18.md, defect P2): when any visible layer is a
+    // Remove-BG cutout in MODE_TRANSPARENT, the compositor destination must start transparent so
+    // the matte's a=0 region composites as transparent instead of opaque black. The same condition
+    // is re-evaluated on every attempt (the native retry path uses the same clear policy).
+    val hasTransparentCutout = frameHasTransparentCutout(frame)
     fun composeOnce(): Pair<Int, String?> {
       fboA.setup(viewportWidth, viewportHeight)
       fboA.bind()
       GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
       // Re-applied on every attempt: the native target clears itself transparent, and a retry must
       // start from the clear colour this frame actually wants.
-      if (chromaKey.enabled && chromaKey.backgroundType == "Transparent") {
+      if ((chromaKey.enabled && chromaKey.backgroundType == "Transparent") || hasTransparentCutout) {
         GLES20.glClearColor(0.0f, 0.0f, 0.0f, 0.0f)
       } else {
         GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f)
@@ -2071,6 +2076,40 @@ class GpuCompositionRenderer(private val context: Context) {
       ClipCutoutRunner.ensure(context, clip, params, aw, ah)
     } ?: return null
     return record
+  }
+
+  /**
+   * Fix #2 (REMOVE_BG_OVERLAY_AUDIT_2026-11-18.md, defect P2): true when any visible layer on this
+   * frame is a Remove-BG cutout in [BgRemoveParams.MODE_TRANSPARENT] - i.e. the user asked for the
+   * background to be transparent rather than colour / blur / image / video.
+   *
+   * The compositor destination (`fboA`) is cleared to opaque black by default, so a transparent-mode
+   * cutout's matte `a=0` region composites as `out = src.rgb * 0 + (0,0,0,1) * 1 = (0,0,0,1)` -
+   * opaque black instead of transparent. When this returns true the caller clears `fboA` to
+   * `(0,0,0,0)` so the matte's `a=0` region composites as transparent instead.
+   *
+   * This is the right outcome for an overlay (the main track below shows through the matte's
+   * `a=0` region) and is required for any future alpha-preserving encoder to produce real
+   * transparency. For MP4/H.264 exports the encoder strips alpha anyway, so the visible result
+   * is unchanged (black); the fix is the prerequisite for Fix #3 (alpha-preserving export path).
+   *
+   * `SubjectCutoutRegistry.paramsFor(clipId)` returns null when Remove BG is disabled for the
+   * clip (the clip is not in the registry's params map), so the null-check doubles as the
+   * `isBackgroundRemoved` check.
+   *
+   * Note: this fix does NOT correct the base-layer premultiply mismatch (defect P10). A main-track
+   * clip with MODE_TRANSPARENT still writes premultiplied `(src*a, a)` and is blended with the
+   * straight-alpha `NORMAL` blend, so the matte edges remain double-premultiplied. P10 is a
+   * separate fix (Fix #10) that requires also flipping the base layer's blend mode to
+   * `PREMULTIPLIED`.
+   */
+  private fun frameHasTransparentCutout(frame: ComposedFrame): Boolean {
+    if (SubjectCutoutRegistry.paramsFor(frame.activeClip?.id)?.mode == BgRemoveParams.MODE_TRANSPARENT) {
+      return true
+    }
+    return frame.activeOverlays.any { overlay ->
+      SubjectCutoutRegistry.paramsFor(overlay.clip.id)?.mode == BgRemoveParams.MODE_TRANSPARENT
+    }
   }
 
   /**

@@ -3,8 +3,9 @@
 **Scope:** the *Remove Background* tool of AH VIDEO STUDIO when applied to an **overlay** clip, and the consequent "main video preview black", "exported video has black background" and "overlay background is not removed" symptoms.
 **Audit date:** 2026-11-18.
 **Base commit:** `main` @ `5a13b5b` (after the `ggml-tiny-q5_1.bin` push).
+**Fix #1 (defect P1):** implemented on `main` @ `1049cff`-follow-up (see §5.1 and §9). All offline verifiers (`verify_bg_remove_engine.py`, `verify_shader_parity.py`, `verify_render_contract.py`, `verify_black_frame_recovery.py`, `verify_gl_sampler_contract.py`, `verify_texture_units.py`, `verify_chroma_key.py`, `verify_effect_shaders.py`, `verify_export_orientation.py`, `verify_retouch_export_parity.py`, `verify_look_model.py`, `verify_compose_xml_resources.py`, `verify_aapt_attr_outlining.py`, `verify_body_warp_segmentation.py`) pass with zero failures after the change. The pre-existing `verify_workflow_shell.py` 2-failure result is unrelated to this fix (CI workflow shell files, present before the change).
 **Companion docs:** `docs/BACKGROUND_REMOVAL_ENGINE_ROOT_CAUSE_AND_FIX.md` (engine rewrite), `docs/CLIP_LEVEL_PERSISTENT_BACKGROUND_REMOVAL.md` (still-image persistence), `docs/PHASE1_EXPORT_AUDIT.md` (export-flatten acknowledgement).
-**Method:** static read of every load-bearing source site; cross-checked against the existing audit docs, the verifier and the on-disk test names. **No code was modified and no tests were executed in this environment** (no JDK / Android SDK / GPU).
+**Method:** static read of every load-bearing source site; cross-checked against the existing audit docs, the verifier and the on-disk test names. The original audit (sections 1–8) was conducted without modifying any code. Section 5.1 was added when Fix #1 was implemented; the implementation itself was validated only by the offline Python verifiers (no JDK / Android SDK / GPU in this environment).
 
 ---
 
@@ -530,14 +531,72 @@ Clip-level path (still images): `MAX_ATTEMPTS = 3` with backoff `{1500, 4000, 10
 
 In order of impact, with the smallest correct change in each case:
 
+> **Implementation status:** Fix 1 is implemented on `main` (commit after `1049cff`); see §5.1 for the implementation log. Fixes 2–11 remain unimplemented as of 2026-11-18.
+
 ### Fix 1 (P1) — Stop the `program2D` shader from forcing `color.a = 1.0` for cutout-fed overlay layers
 
 The override at `GpuShaders.kt:244-247` exists to defend against `SurfaceTexture`-sourced video frames that arrive with `a=0`. For a layer whose source is a `SubjectCutoutStage` `slot.out` texture (which has correct alpha), the override destroys the matte. Two options:
 
-- **Targeted**: add a per-layer `preserveAlpha` flag (set by `GpuCompositionRenderer` when the layer's source is a cutout texture in `MODE_TRANSPARENT`), and gate the override on `uPremultiply < 0.5 && uChromaEnabled == 0 && !preserveAlpha`.
+- **Targeted**: add a per-layer `preserveAlpha` flag (set by `GpuCompositionRenderer` when the layer's source is a cutout texture in `MODE_TRANSPARENT`), and gate the override on `uPremultiply < 0.5 && uChromaEnabled == 0 && !preserveAlpha`. **← Implemented (see §5.1).**
 - **Inversion**: for an overlay with active `MODE_TRANSPARENT` Remove BG, render its layer with `blendMode = NativeBlendMode.PREMULTIPLIED` and `uPremultiply = 1`, and have the cut shader write premultiplied `vec4(src*a, a)` for overlays in `MODE_TRANSPARENT` (i.e. invert the `isBaseLayer` branch in the shader). The layer shader's `color.a = 1.0` override is gated on `uPremultiply < 0.5`, so this also dodges the override.
 
 Either fix requires touching `GpuShaders.kt`, `GpuCompositionRenderer.kt` and possibly `SubjectCutoutStage.kt`. The fix must be validated by `BodyEffectsPipelineInstrumentedTest`'s two device tests (color composite + transparent/premultiplied background).
+
+### Fix 1 — Implementation log (5.1)
+
+**Approach:** Targeted. A new per-layer `preserveAlpha: Boolean = false` field on `NativeLayer` (default `false` preserves the historical behaviour), a new `uniform float uPreserveAlpha;` in the Kotlin fallback's `program2D` fragment shader, and a per-layer `glUniform1f` call in `renderNativeLayersKotlin` that mirrors the existing `uPremultiply` plumbing. The override is now gated:
+
+```glsl
+if (uPremultiply < 0.5 && uChromaEnabled == 0 && uPreserveAlpha < 0.5) {
+  color.a = 1.0;
+}
+```
+
+The native C++ engine's `FS2D` (`NextGenGpuCompositionEngine.cpp:24-39`) does NOT have the override, so the native path is already correct for overlays and the new flag is ignored there.
+
+**Activation rule (`GpuCompositionRenderer.kt` overlay layer construction):** `preserveAlpha = true` only when **all three** of the following hold:
+
+1. The overlay has Remove BG enabled (`ovParams != null`).
+2. The user picked `MODE_TRANSPARENT` (`ovParams.mode == BgRemoveParams.MODE_TRANSPARENT`). Non-transparent modes (color / blur / image / video) write `alpha = 1.0` in the cut shader anyway, so the override is a no-op for them.
+3. The cutout stage actually produced a fresh texture this frame (`ovCutoutTexId != ovSettled`). Pass-through (mask not yet available, or stage UNAVAILABLE, or any other early-return path in `SubjectCutoutStage.apply`) leaves the source `SurfaceTexture` frame bound, whose alpha may legitimately be 0 — the override is correct there.
+
+**Files touched:**
+
+| File | Change |
+|---|---|
+| `app/src/main/java/com/example/engine/composition/gpu/NativeRenderBridge.kt` | New `preserveAlpha: Boolean = false` field on `NativeLayer`. Defaults to `false` so all existing call sites behave unchanged. |
+| `app/src/main/java/com/example/engine/composition/gpu/GpuShaders.kt` | New `uniform float uPreserveAlpha;` declaration; the override at line ~249 is gated on `uPreserveAlpha < 0.5`. |
+| `app/src/main/java/com/example/engine/composition/gpu/GpuCompositionRenderer.kt` | `renderNativeLayersKotlin` looks up `uPreserveAlpha` and sets it per layer; the overlay layer construction hoists `ovParams` and computes `overlayPreserveAlpha`, passing it as the new `NativeLayer` field. |
+| `toolchain/verify/verify_shader_parity.py` | The `export forces opaque alpha for non-chroma video` check is renamed to `export forces opaque alpha for non-chroma non-cutout video` and updated to match the new gated pattern; a new `export declares uPreserveAlpha uniform` check is added. |
+
+**What this fix does NOT do (out of scope, tracked as separate fixes):**
+
+- Does NOT touch the main-track base layer (`isBaseLayer = true`) — the main-track `MODE_TRANSPARENT` case suffers from a separate double-premultiply issue (P10) that requires also flipping the base layer's blend mode to `PREMULTIPLIED`. Touching only the override would make P10 worse, so it is left for Fix #10.
+- Does NOT change the compositor destination clear (P2) — `fboA` is still cleared to opaque black. For an overlay cutout on a transparent-mode background, this means the now-preserved matte alpha blends the overlay's RGB over opaque black; the main track (rendered first into `fboA`) is what shows through the matte's `a=0` regions, not transparency. That is the **correct** outcome for an overlay over a main track, and the only remaining loss is for the *encoder* (P3, separate fix).
+- Does NOT decode the overlay's own `MODE_VIDEO` background (P4) — that requires extending `CompositionRenderGraph.present` to accept a `Map<clipId, ChromaBackgroundFrame>`, which is a larger change.
+- Does NOT add a device test for `OverlayRemoveBgMainTrackVisible` (recommended in §6) — this environment cannot compile/run Android tests, so the test would be written but unverified.
+
+**Verification (offline, this environment):**
+
+| Verifier | Baseline | After Fix #1 |
+|---|---|---|
+| `verify_bg_remove_engine.py` | 586 checks, 0 failures | 586 checks, 0 failures |
+| `verify_shader_parity.py` | 55 checks, 0 failures | 56 checks, 0 failures (the new `uPreserveAlpha` check is added; the old check is updated to the new pattern) |
+| `verify_render_contract.py` | 52 checks, 0 failures | 52 checks, 0 failures |
+| `verify_black_frame_recovery.py` | 60 checks, 0 failures | 60 checks, 0 failures |
+| `verify_gl_sampler_contract.py` | 37 checks, 0 failures | 37 checks, 0 failures |
+| `verify_texture_units.py` | 60 checks, 0 failures | 60 checks, 0 failures |
+| `verify_chroma_key.py` | 52 920 combos | 52 920 combos |
+| `verify_effect_shaders.py` | 1154 checks, 0 failures | 1154 checks, 0 failures |
+| `verify_export_orientation.py` | 132 checks, 0 failures | 132 checks, 0 failures |
+| `verify_retouch_export_parity.py` | 37 checks, 0 failures | 37 checks, 0 failures |
+| `verify_look_model.py` | 50 checks, 0 failures | 50 checks, 0 failures |
+| `verify_body_warp_segmentation.py` | OK | OK |
+| `verify_compose_xml_resources.py` | 0 failures | 0 failures |
+| `verify_aapt_attr_outlining.py` | 0 failures | 0 failures |
+| `verify_workflow_shell.py` | 476 checks, **2 failures** | 476 checks, **2 failures** (pre-existing, unrelated — CI workflow shell files; identical before and after) |
+
+**What is NOT proven by these verifiers:** the verifier is a static contract on the source; it does not compile the Kotlin or run a renderer. The on-device proof (the test matrix in §6, especially the new `OverlayRemoveBgMainTrackVisible` test) is still outstanding and must be run in Android Studio / CI before this fix is considered validated.
 
 ### Fix 2 (P2) — Clear the compositor FBO to transparent when any layer below the topmost is a transparent-mode cutout
 

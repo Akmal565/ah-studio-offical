@@ -163,8 +163,14 @@ check("grain uses the same seeded hash input in both",
 check("both clamp rgb to 0..1",
       has(PREVIEW, r"clamp\(color\.rgb, 0\.0, 1\.0\)") and has(EXPORT, r"clamp\(color\.rgb, 0\.0, 1\.0\)"))
 check("preview forces opaque alpha (TextureView A=0 black-frame guard)", has(PREVIEW, r"color\.a = 1\.0;"))
-check("export forces opaque alpha for non-chroma video",
-      has(EXPORT, r"if \(uPremultiply < 0\.5 && uChromaEnabled == 0\) \{ color\.a = 1\.0; \}"))
+# Fix #1 (REMOVE_BG_OVERLAY_AUDIT_2026-11-18.md, defect P1): the export shader's "video frames
+# arrive with A=0" override is now gated on uPreserveAlpha so an overlay cutout's matte alpha can
+# survive. The default (uPreserveAlpha = 0) keeps the historical opaque-alpha behaviour, so the
+# override is still present and the check is updated to match the new pattern.
+check("export forces opaque alpha for non-chroma non-cutout video",
+      has(EXPORT, r"if \(uPremultiply < 0\.5 && uChromaEnabled == 0 && uPreserveAlpha < 0\.5\) \{ color\.a = 1\.0; \}"))
+check("export declares uPreserveAlpha uniform",
+      has(EXPORT, r"uniform float uPreserveAlpha;"))
 
 print()
 print("-- stage ordering --")

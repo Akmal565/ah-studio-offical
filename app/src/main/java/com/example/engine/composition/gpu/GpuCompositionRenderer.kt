@@ -948,17 +948,19 @@ class GpuCompositionRenderer(private val context: Context) {
         val ovRawW = if (overlay.clip.width > 0) overlay.clip.width else viewportWidth
         val ovRawH = if (overlay.clip.height > 0) overlay.clip.height else viewportHeight
         val overlayChroma = ChromaKeyResolver.settingsFor(overlay.clip, chromaKey)
+        // Hoisted out of the else-branch so the layer construction below can decide whether the
+        // cutout actually produced a transparent matte (Fix #1: preserveAlpha needs the mode).
+        val ovParams = SubjectCutoutRegistry.paramsFor(overlay.clip.id)
         val ovCutoutTexId = if (ChromaKeyResolver.replacesBackground(overlayChroma)) {
           // Same rule as the main layer: a key that paints its own background is not masked away again.
           ovSettled
         } else {
           val ovCutoutBg = resolveCutoutBackground(
-            SubjectCutoutRegistry.paramsFor(overlay.clip.id),
+            ovParams,
             cutoutBackgroundFrame,
             viewportWidth,
             viewportHeight
           )
-          val ovParams = SubjectCutoutRegistry.paramsFor(overlay.clip.id)
           // A still-image PIP gets the same clip-level treatment as the main layer: one stored matte
           // for the whole overlay, independent of the playhead. Its picture rect is resolved from the
           // overlay's own transform below, so a scaled / mirrored PIP keeps its silhouette aligned.
@@ -982,6 +984,16 @@ class GpuCompositionRenderer(private val context: Context) {
           )
         }
         val ov2dTexId = if (ovCutoutTexId > 0) ovCutoutTexId else ovSettled
+        // Fix #1: the cutout wrote vec4(src, a) (straight alpha) for an overlay in MODE_TRANSPARENT,
+        // and the override at GpuShaders.kt:~249 would otherwise force color.a = 1.0 and composite
+        // the overlay as fully opaque over the main track. Only request preserveAlpha when the
+        // cutout actually produced a fresh texture this frame (ovCutoutTexId != ovSettled) AND the
+        // user asked for transparency; non-transparent modes write alpha = 1.0 in the shader, so the
+        // override is a no-op for them, and pass-through (mask not yet available) leaves the source
+        // SurfaceTexture frame whose alpha may legitimately be 0.
+        val overlayPreserveAlpha = ovParams != null &&
+          ovParams.mode == BgRemoveParams.MODE_TRANSPARENT &&
+          ovCutoutTexId != ovSettled
 
         if (ov2dTexId > 0) {
           val calculatedZ = frame.visualZ(overlay.clip.id)
@@ -994,7 +1006,8 @@ class GpuCompositionRenderer(private val context: Context) {
             opacity = overlay.opacity.coerceIn(0f, 1f),
             blendMode = mapBlendMode(overlay.blendMode),
             useCustomMatrix = true,
-            transformMatrix = ovMatrix
+            transformMatrix = ovMatrix,
+            preserveAlpha = overlayPreserveAlpha
           )
           nativeLayers.add(overlayLayer)
         }
@@ -1576,6 +1589,9 @@ class GpuCompositionRenderer(private val context: Context) {
 
     val sortedLayers = layers.filter { it.isVisible && it.textureId > 0 }.sortedBy { it.zOrder }
     val uPremultiplyHandle = uniforms.location("uPremultiply")
+    // Fix #1 (REMOVE_BG_OVERLAY_AUDIT_2026-11-18.md, defect P1): per-layer flag that lets an
+    // overlay cutout's matte alpha through the program2D "video frames arrive with A=0" override.
+    val uPreserveAlphaHandle = uniforms.location("uPreserveAlpha")
 
     for (layer in sortedLayers) {
       // Always blend. Disabling blend on the first video layer wrote its RGB even when the
@@ -1600,6 +1616,11 @@ class GpuCompositionRenderer(private val context: Context) {
         val premul = layer.blendMode == NativeBlendMode.PREMULTIPLIED ||
           layer.type == NativeLayerType.TEXT || layer.type == NativeLayerType.IMAGE_STICKER
         GLES20.glUniform1f(uPremultiplyHandle, if (premul) 1f else 0f)
+      }
+      // Fix #1: only let the cutout's alpha through when the layer explicitly requests it; the
+      // default (0) keeps the historical "video frames arrive with A=0" override intact.
+      if (uPreserveAlphaHandle >= 0) {
+        GLES20.glUniform1f(uPreserveAlphaHandle, if (layer.preserveAlpha) 1f else 0f)
       }
 
       val mMatrix = FloatArray(16)

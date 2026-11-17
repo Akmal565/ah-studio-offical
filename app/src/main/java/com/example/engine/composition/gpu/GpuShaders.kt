@@ -66,6 +66,12 @@ object GpuShaders {
       // 1 = texture RGB is already premultiplied (text, stickers). Scale RGB with opacity.
       // 0 = straight alpha (video). SRC_ALPHA blend applies opacity; scaling RGB here darkens twice.
       uniform float uPremultiply;
+      // Fix #1 (REMOVE_BG_OVERLAY_AUDIT_2026-11-18.md, defect P1): 1 = the source texture already
+      // carries a correct alpha channel produced by the SubjectCutoutStage (an overlay with active
+      // Remove BG MODE_TRANSPARENT). The "video frames arrive with A=0" override below would
+      // otherwise clamp color.a to 1.0 and composite the overlay as fully opaque, replacing the
+      // main track inside the overlay's quad. 0 = the default; the override runs as before.
+      uniform float uPreserveAlpha;
       
       // Keyframe Blur & Effect
       uniform float uBlur;
@@ -242,7 +248,9 @@ object GpuShaders {
 
         // Video / OES frames often arrive with A=0. Keep chroma-key free to
         // rewrite alpha; otherwise force opaque so filters cannot export black.
-        if (uPremultiply < 0.5 && uChromaEnabled == 0) {
+        // Fix #1: skip the override when uPreserveAlpha is set, because the source texture is
+        // a SubjectCutoutStage cutout FBO whose alpha channel is a real matte we must keep.
+        if (uPremultiply < 0.5 && uChromaEnabled == 0 && uPreserveAlpha < 0.5) {
           color.a = 1.0;
         }
 

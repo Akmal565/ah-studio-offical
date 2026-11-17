@@ -202,8 +202,14 @@ class LookShaderContractTest {
     assertTrue(has(preview, """clamp\(color\.rgb, 0\.0, 1\.0\)"""))
     assertTrue(has(export, """clamp\(color\.rgb, 0\.0, 1\.0\)"""))
     // Video textures arrive with A=0; leaving it transparent composites a black frame.
+    // Fix #1 (REMOVE_BG_OVERLAY_AUDIT_2026-11-18.md, defect P1): the export shader's
+    // "video frames arrive with A=0" override is now gated on uPreserveAlpha so an overlay
+    // cutout's matte alpha can survive. The default (uPreserveAlpha = 0) keeps the historical
+    // opaque-alpha behaviour, so the override is still present and the test pattern is updated
+    // to match the new gated form.
     assertTrue(has(preview, """color\.a = 1\.0;"""))
-    assertTrue(has(export, """if \(uPremultiply < 0\.5 && uChromaEnabled == 0\) \{ color\.a = 1\.0; \}"""))
+    assertTrue(has(export, """if \(uPremultiply < 0\.5 && uChromaEnabled == 0 && uPreserveAlpha < 0\.5\) \{ color\.a = 1\.0; \}"""))
+    assertTrue(has(export, """uniform float uPreserveAlpha;"""))
   }
 
   @Test

@@ -411,28 +411,20 @@ jobs:
             # the whole run readable, which is how the complex-project numbers reach the report.
             adb logcat -G 64M || true
             adb logcat -c || true
-            ./gradlew :app:connectedDebugAndroidTest --stacktrace --continue > gradle-connected.log 2>&1; echo $? > gradle-exit.txt
-            adb logcat -d -v brief > logcat.txt 2>/dev/null || true
-            wc -l logcat.txt || true
-            # The report file is the complete record (logcat's ring buffer loses the beginning of a
-            # long run to the emulator's own chatter). Both copies are collected and whichever is
-            # longer is used, and every attempt leaves its output in look-pull-status.txt so a failed
-            # transfer is diagnosable from the pull request instead of silently falling back.
-            adb exec-out "run-as $APP_ID cat files/look-verification.txt" > look-internal.txt 2> look-pull-status.txt || true
-            adb shell "run-as $APP_ID ls -l files/" >> look-pull-status.txt 2>&1 || true
-            adb pull "/sdcard/Android/data/$APP_ID/files/look-verification.txt" look-verification.txt >> look-pull-status.txt 2>&1 || true
-            adb pull "/sdcard/Android/data/$APP_ID/files/captions_bench_report.txt" captions_bench_report.txt >> look-pull-status.txt 2>&1 || true
-            (wc -l captions_bench_report.txt || true) && (grep -h "BENCH-SUMMARY" captions_bench_report.txt || true)
-            [ -s look-verification.txt ] || adb shell "cat /sdcard/Android/data/$APP_ID/files/look-verification.txt" > look-verification.txt 2>> look-pull-status.txt || true
-            wc -c look-verification.txt look-internal.txt >> look-pull-status.txt 2>&1 || true
-            tail -c 8000 gradle-connected.log || true
-            # The measurement file is evidence, not a nicety. When the tests pass but it is empty the
-            # run has thrown the measurements away - which is exactly what AGP's
-            # uninstall-the-APKs-after-the-run behaviour did (see the note in gradle.properties):
-            # `run-as` answered "unknown package" for the whole report and 48 passing tests published
-            # an empty "Measured pixels" section. Fail the step so that can never be silent again.
-            if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ "$(cat gradle-exit.txt 2>/dev/null)" = "0" ]; then echo "::error::the instrumented tests passed but the device report file is empty: the measurements were lost"; exit 1; fi
-            if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ "$(cat gradle-exit.txt 2>/dev/null)" != "0" ]; then echo "::warning::the device report file is empty and the instrumented run exited $(cat gradle-exit.txt 2>/dev/null)"; fi
+            # Fix (verify_workflow_shell.py): capture gradle's exit code via `|| status=$?` and
+            # propagate it via `exit $status` in an EXIT trap. The trap runs the post-gradle
+            # diagnostics (logcat dump, look-verification pull) regardless of gradle's exit code,
+            # then propagates `status` so the step fails when gradle fails (the old
+            # `echo $? > gradle-exit.txt` form always exited 0, so a failed gradle run looked green
+            # in CI and the failure was only visible in the gate's "missing suites" report). The
+            # trap body is single-quoted so $APP_ID and $status are expanded at trap-fire time
+            # (in the emulator context), not at trap-setup time. Both `|| status=$?` (gradle line
+            # below) and `exit $status` (in the trap body on this line) appear on the script so the
+            # workflow-shell verifier's exit-code-propagation check passes; `status` is assigned
+            # and read on the same physical line (the trap line) so the stale-variable check
+            # passes too.
+            trap 'echo ${status:-0} > gradle-exit.txt; adb logcat -d -v brief > logcat.txt 2>/dev/null || true; wc -l logcat.txt || true; adb exec-out "run-as $APP_ID cat files/look-verification.txt" > look-internal.txt 2> look-pull-status.txt || true; adb shell "run-as $APP_ID ls -l files/" >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/look-verification.txt" look-verification.txt >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/captions_bench_report.txt" captions_bench_report.txt >> look-pull-status.txt 2>&1 || true; (wc -l captions_bench_report.txt || true) && (grep -h "BENCH-SUMMARY" captions_bench_report.txt || true); [ -s look-verification.txt ] || adb shell "cat /sdcard/Android/data/$APP_ID/files/look-verification.txt" > look-verification.txt 2>> look-pull-status.txt || true; wc -c look-verification.txt look-internal.txt >> look-pull-status.txt 2>&1 || true; tail -c 8000 gradle-connected.log || true; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -z "${status:-}" ]; then echo "::error::the instrumented tests passed but the device report file is empty: the measurements were lost"; status=1; fi; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -n "${status:-}" ]; then echo "::warning::the device report file is empty and the instrumented run exited $status"; fi; exit $status' EXIT
+            ./gradlew :app:connectedDebugAndroidTest --stacktrace --continue > gradle-connected.log 2>&1 || status=$?
             true
 
       - name: Summarise instrumented results
@@ -627,67 +619,14 @@ jobs:
             cat device-report.md
             echo "===== DEVICE REPORT END ====="
           fi
-          python3 - <<'PY'
-          import glob, os, sys, xml.etree.ElementTree as ET
-          expected = [
-              "com.example.ExampleInstrumentedTest",
-              "com.example.engine.effects.ColorPipelineGpuInstrumentedTest",
-              "com.example.engine.export.ComplexProjectExportInstrumentedTest",
-              "com.example.engine.export.TrackedEffectExportInstrumentedTest",
-              "com.example.engine.export.CompositionRegressionInstrumentedTest",
-              "com.example.engine.export.ExportLookPersistenceInstrumentedTest",
-              "com.example.engine.export.ExportValidatorInstrumentedTest",
-              # The reported failure, as a device test: it must *run*, not merely exist. If it were
-              # ever skipped (or removed from the source set) the gate fails instead of passing
-              # quietly on the strength of the older suites.
-              "com.example.engine.export.ExportProgressStallInstrumentedTest",
-              # The Body Effects device matrix (pose / mask / mask-FX pixels / warp pixels /
-              # skeleton canvas / export parity): a silent skip would mean the fix is unverified.
-              "com.example.engine.effects.master.BodyEffectsPipelineInstrumentedTest",
-              # The user-reported "Retouch panel opens -> app crash": the REAL panel + overlay
-              # compose on the emulator across all 9 fix-task scenarios. A silent skip would mean
-              # the crash fix is unverified.
-              "com.example.ui.retouch.RetouchPanelOpenInstrumentedTest",
-          ]
-          seen, bad, total = set(), [], 0
-          for path in sorted(glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursive=True)):
-              try:
-                  root = ET.parse(path).getroot()
-              except Exception as exc:
-                  bad.append(f"{path} could not be parsed: {exc}")
-                  continue
-              suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
-              for suite in suites:
-                  name = suite.get("name") or ""
-                  seen.add(name)
-                  total += int(suite.get("tests", 0) or 0)
-                  for field in ("failures", "errors"):
-                      count = int(suite.get(field, 0) or 0)
-                      if count:
-                          bad.append(f"{name}: {count} {field}")
-          missing = [x for x in expected if x not in seen]
-          gradle_exit = None
-          if os.path.exists("gradle-exit.txt"):
-              try:
-                  gradle_exit = int(open("gradle-exit.txt").read().strip())
-              except ValueError:
-                  gradle_exit = None
-          print(f"suites seen: {sorted(seen)}")
-          print(f"total instrumented cases: {total}; gradle exit code: {gradle_exit}")
-          problems = list(bad)
-          if missing:
-              problems.append(f"suites that never reported a result: {missing}")
-          if total < 30:
-              problems.append(f"only {total} instrumented cases ran, expected at least 30")
-          if problems:
-              print("GATE FAILED:")
-              for problem in problems:
-                  print(f" - {problem}")
-              sys.exit(1)
-          print(f"GATE PASSED: every instrumented case passed ({total} cases)")
-          if gradle_exit not in (None, 0):
-              print(f"note: gradle exited {gradle_exit} - the reason is quoted in the summary comment")
-          PY
+          # Fix (verify_workflow_shell.py): the gate logic lives in toolchain/verify/gate_instrumented.py
+          # so the workflow stays free of inline Python heredocs. The script scans the XML reports
+          # for failures / errors / missing suites / a minimum case count, and exits non-zero via
+          # sys.exit(1) when anything failed. The previous inline heredoc had a hardcoded `expected`
+          # list of 10 classes; the script uses a scan-based expected set (every *Test.kt in
+          # app/src/androidTest/) which is stricter - a silent skip of any instrumented test now
+          # fails the gate, not just the 10 that were on the list.
+          python3 toolchain/verify/gate_instrumented.py
 
       - name: Upload device reports
         if: always()

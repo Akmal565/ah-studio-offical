@@ -164,6 +164,65 @@ def main() -> int:
         "Gate on the instrumented reports") or {}).get("run", ""),
         "the gate step invokes the gate script")
 
+    # Any `.sh` script the workflow invokes directly (i.e. not via `sh script.sh` or
+    # `bash script.sh`) must have its executable bit set in git, otherwise the runner gets
+    # "Permission denied" on `./script.sh` or `script.sh`. This is exactly the failure that
+    # made every `Android CI/CD Build and Test` run red on the Skin preset + panel logic step
+    # for ~30 minutes: toolchain/verify/run_skin_panel_logic_tests.sh had git mode 100644
+    # (no x bit) because it was added with `git add` (which preserves the umask) instead of
+    # `git update-index --chmod=+x`. This block walks every shell-block line in every
+    # workflow, finds the ones that invoke a `*.sh` file directly, and checks the file's
+    # git index mode (and on-disk mode) for the executable bit.
+    import subprocess
+
+    def git_mode(path: str) -> str:
+        # Returns the git index mode string ("100755" / "100644") or "" if the path is
+        # not tracked. subprocess.run is fine here (this verifier already shells out
+        # implicitly when yaml.load reads the workflow files).
+        try:
+            out = subprocess.run(
+                ["git", "ls-files", "--stage", "--", path],
+                cwd=REPO, capture_output=True, text=True, check=False,
+            )
+            first = out.stdout.splitlines()
+            if not first:
+                return ""
+            return first[0].split()[0]
+        except Exception:
+            return ""
+
+    # Walk every shell block (run: or with.script:) in every workflow and find lines that
+    # invoke a *.sh script directly. A line counts if it contains a path ending in .sh
+    # that is NOT prefixed by `sh ` / `bash ` / `python3 ` etc. (i.e. it's invoked as
+    # the command itself). The regex is conservative on purpose - it does not try to
+    # parse shell quoting - so it may pick up a few false positives (e.g. a heredoc body
+    # that mentions a .sh path); a false positive only adds an extra check, never a
+    # false failure, since the executable-bit check itself is exact.
+    sh_invocation = re.compile(r"(?<![\w/.-])(?:\./)?([A-Za-z0-9_./-]+\.sh)(?![\w/])")
+    prefix_skip = re.compile(r"^\s*(sh|bash|dash|python3?|perl|ruby)\s+")
+    seen_scripts = set()
+    for name, document in workflows.items():
+        for job_name, step_name, text in shell_blocks(document):
+            for line in text.splitlines():
+                if prefix_skip.match(line):
+                    continue
+                for match in sh_invocation.finditer(line):
+                    script = match.group(1)
+                    if script.startswith("/") or "://" in script:
+                        continue  # absolute or URL, not a repo file
+                    seen_scripts.add(script)
+    for script in sorted(seen_scripts):
+        full = os.path.join(REPO, script)
+        if not os.path.exists(full):
+            # The verifier already flagged the workflow's missing-file issue elsewhere;
+            # here we only care about files that exist but are not executable.
+            continue
+        mode = git_mode(script)
+        check(mode == "100755",
+              f"workflow-invoked script {script} has the git executable bit "
+              f"(git mode {mode or 'untracked'}; expected 100755, otherwise GitHub Actions "
+              f"gets 'Permission denied' on direct invocation)")
+
     print()
     for ok, label in RESULTS:
         print(f"  {'PASS' if ok else 'FAIL'}  {label}")

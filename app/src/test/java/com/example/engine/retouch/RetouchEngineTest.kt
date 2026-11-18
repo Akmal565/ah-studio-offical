@@ -456,4 +456,41 @@ class RetouchEngineTest {
     )
     assertEquals(0.3f, plan2.maskFeather, 1e-6f)
   }
+
+  @Test
+  fun manualLightScalarsKeepTheFaceAlive() {
+    // Fix (retouch audit B1, HIGH): the Relighting workspace's manual "Light Softness" /
+    // "Light Range" sliders write ONLY the lighting scalars (softness / elevation / azimuth /
+    // temperature / shadow / highlight). RetouchLightingState.isIdentity() used to compare just
+    // intensities + positional lights, so a face carrying ONLY manual scalars reported identity,
+    // withFaceState dropped it, encode() returned null and the slider snapped back on any clip
+    // without a lighting tool or positional light. Every scalar must now keep the face alive.
+    val base = RetouchState()
+    val faceKey = RetouchState.FACE_PRIMARY
+    val emptyFace = base.faceState(faceKey)
+
+    val softness = emptyFace.copy(lighting = emptyFace.lighting.copy(softness = 0.9f))
+    val elevation = emptyFace.copy(lighting = emptyFace.lighting.copy(elevation = 65f))
+    val azimuth = emptyFace.copy(lighting = emptyFace.lighting.copy(azimuth = 210f))
+    val temperature = emptyFace.copy(lighting = emptyFace.lighting.copy(temperature = -0.4f))
+    val shadow = emptyFace.copy(lighting = emptyFace.lighting.copy(shadow = 0.8f))
+    val highlight = emptyFace.copy(lighting = emptyFace.lighting.copy(highlight = 0.8f))
+
+    for (face in listOf(softness, elevation, azimuth, temperature, shadow, highlight)) {
+      val state = base.withFaceState(faceKey, face)
+      assertFalse(
+        "a face carrying only the manual light scalar " +
+          "softness=${face.lighting.softness} elevation=${face.lighting.elevation} " +
+          "azimuth=${face.lighting.azimuth} temperature=${face.lighting.temperature} " +
+          "shadow=${face.lighting.shadow} highlight=${face.lighting.highlight} " +
+          "must keep the whole state non-identity (else the edit is dropped and the slider snaps back)",
+        state.isIdentity(),
+      )
+      // And the edit must survive a project round trip (encode must not return null).
+      assertNotNull(RetouchStateCodec.encode(state))
+    }
+
+    // A face at the exact defaults must still count as identity (no zombie faces).
+    assertTrue(base.isIdentity())
+  }
 }

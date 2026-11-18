@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Compare
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.Redo
 import androidx.compose.material.icons.filled.Refresh
@@ -131,7 +132,16 @@ fun RetouchPanel(
       viewModel.setRetouchSplitPreview(currentClipId, false)
     }
   }
-  LaunchedEffect(clip?.id) { painting = false; confirmResetAll = false }
+  LaunchedEffect(clip?.id) {
+    painting = false; confirmResetAll = false
+    // Fix (retouch audit B2, MEDIUM): reset the selected face on clip switch. The ViewModel's
+    // _retouchSelectedFace is a singleton StateFlow — on a new clip the stale key (e.g. "face_3"
+    // selected on the previous clip) matched no detected face, and retouchPresetAlias only
+    // rescues exactly-one-face frames, so in a 2+-face scene every edit landed in an orphan
+    // faces["face_3"] entry that rendered NOTHING ("applied but nothing changes"). Primary is
+    // the largest face on any clip, so it is always a valid default.
+    viewModel.selectRetouchFace(com.example.engine.retouch.state.RetouchState.FACE_PRIMARY)
+  }
   LaunchedEffect(confirmResetAll) {
     if (confirmResetAll) {
       kotlinx.coroutines.delay(3000)
@@ -489,6 +499,37 @@ fun RetouchPanel(
           color = if (comparing) Accent else TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
         )
       }
+      // Fix (retouch audit UI A1, HIGH): the Before/After split-face compare was a fully built
+      // dead feature — the engine (RetouchEngineHost.setSplitPreview + the overlay's split line,
+      // draggable handle and labels in RetouchPreviewOverlay) and the ViewModel plumbing
+      // (setRetouchSplitPreview / setRetouchSplitPosition) existed, but NO UI element ever
+      // called setRetouchSplitPreview(..., true), so the whole overlay was unreachable. This
+      // toggle turns it on/off; the existing DisposableEffect + LaunchedEffect already turn it
+      // off on panel close and clip change.
+      val splitActive = clip.id in splitClips
+      Row(
+        Modifier
+          .height(44.dp)
+          .clip(RoundedCornerShape(22.dp))
+          .background(if (splitActive) CardSelectedBg else PillBg)
+          .border(1.dp, if (splitActive) Accent else PillBorder, RoundedCornerShape(22.dp))
+          .clickable {
+            viewModel.setRetouchSplitPreview(clip.id, !splitActive)
+            if (splitActive) viewModel.setRetouchCompare(clip.id, false)
+          }
+          .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        Icon(
+          Icons.Default.Compare, contentDescription = "Split compare",
+          tint = if (splitActive) Accent else TextPrimary, modifier = Modifier.size(18.dp),
+        )
+        Text(
+          if (splitActive) "Split on" else "Split",
+          color = if (splitActive) Accent else TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        )
+      }
       IconButton(
         enabled = tool?.needsBrush == true,
         onClick = { painting = !painting },
@@ -499,10 +540,17 @@ fun RetouchPanel(
           modifier = Modifier.size(20.dp),
         )
       }
+      // Fix (retouch audit UI, MEDIUM): the redesigned Relighting workspace routes EVERY look
+      // preset through applyRelightLookToLight — i.e. into a positional RelightSource — so the
+      // face-level lighting.intensities never contain the look key. isToolEdited (face state)
+      // and isLightLookActive (also face state) both returned false, leaving this bottom-bar
+      // reset PERMANENTLY DISABLED exactly when its deleteRelightLight branch was written to
+      // fire. The bound-light existence now enables it.
       val canResetTool = tool != null && (
         isToolEdited(state, faceKey, tool) ||
           (tool.category == RetouchCategory.RELIGHTING &&
-            com.example.engine.retouch.core.RetouchPresets.isLightLookActive(state, faceKey, tool.id))
+            (com.example.engine.retouch.core.RetouchPresets.isLightLookActive(state, faceKey, tool.id) ||
+              viewModel.relightLightsOf(clip.id, faceKey).any { it.lookId == tool.id }))
         )
       IconButton(
         enabled = canResetTool,
@@ -665,7 +713,24 @@ internal fun ContextualControls(
                 if (isSelected) 2.dp else 1.dp,
                 if (isSelected) Accent else PanelBorder, CircleShape,
               )
-              .clickable { viewModel.setRetouchColor(clipId, faceKey, colorStoreOf(tool), tool.id, argb) }
+              .clickable {
+                viewModel.setRetouchColor(clipId, faceKey, colorStoreOf(tool), tool.id, argb)
+                // Fix (retouch audit C1, MEDIUM): parity with the style-chip branch above — a
+                // colour tap on a neutral colour tool previously wrote ONLY the ARGB, and every
+                // colour engine (Makeup/Hair/EyeLip) gates its render on intensity > 0. The
+                // result was persisted-but-invisible state: no pixels, no applied badge, and the
+                // user had to know to also drag the intensity slider. Arm at STYLE_ARM_INTENSITY
+                // exactly like the style chips do.
+                val face = state.faceState(faceKey)
+                val neutral = when (tool.category) {
+                  RetouchCategory.HAIR -> face.hair.intensityOf(tool.id) == 0f
+                  else -> face.makeup.intensityOf(tool.id) == 0f &&
+                    face.eyes[tool.id] == null && face.lips[tool.id] == null
+                }
+                if (neutral) {
+                  viewModel.setRetouchTool(clipId, faceKey, tool.category, tool.id, RetouchBrushDefaults.STYLE_ARM_INTENSITY)
+                }
+              }
           )
         }
       }
@@ -701,37 +766,89 @@ internal fun ContextualControls(
             },
         )
       }
-      val cleanupBrush = tool.category == RetouchCategory.CLEANUP
-      BrushCanvas(
-        strokes = if (cleanupBrush) state.cleanup.strokes
-                  else state.faceState(faceKey).strokes[tool.id].orEmpty(),
-        onStrokeFinished = { points ->
-          if (cleanupBrush) {
-            viewModel.setRetouchCleanupStrokes(
-              clipId,
-              state.cleanup.strokes + RetouchStroke(points = points, radius = RetouchBrushDefaults.STROKE_RADIUS, mode = tool.id),
-            )
-          } else {
-            viewModel.addRetouchStroke(
-              clipId, faceKey, tool.id,
-              RetouchStroke(points = points, radius = RetouchBrushDefaults.STROKE_RADIUS),
-            )
-          }
-        },
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(110.dp)
-          .padding(vertical = 4.dp),
-      )
       // CRASH FIX: this write used to run DURING COMPOSITION, calling commitRetouch ->
       // refreshCurrentFrame (player/GL work) mid-composition and looping the panel into a
-      // recomposition crash. Side effects belong in an effect: arm the tool once when painting
-      // starts and the tool is still at its neutral value.
-      LaunchedEffect(painting, tool.id, clipId, faceKey) {
-        if (painting && toolEngineValue(state, faceKey, tool) == 0f) {
-          if (cleanupBrush) viewModel.setRetouchCleanupIntensity(clipId, tool.id, RetouchBrushDefaults.BRUSH_ARM_INTENSITY)
-          else viewModel.setRetouchTool(clipId, faceKey, tool.category, tool.id, RetouchBrushDefaults.BRUSH_ARM_INTENSITY)
+      // recomposition crash. Side effects belong in an effect.
+      // Fix (retouch audit D, MEDIUM): the arm moved from "canvas open" to "first stroke". The
+      // old effect committed BRUSH_ARM_INTENSITY the moment painting started (and tapping a
+      // brush card auto-arms), so closing the panel without painting left intensity 0.8 with
+      // ZERO strokes — the tool showed the applied badge for a visibly no-op edit and pushed a
+      // spurious undo entry. The arm now rides the stroke commit (both paths below), so state
+      // is only written when the user actually paints.
+      if (painting) {
+        // Painting context header: no state commit on open, just the controls.
+        Row(
+          Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Text(
+            "Paint on the box below — strokes apply to every frame",
+            color = TextSecondary, fontSize = 10.sp,
+            modifier = Modifier.weight(1f),
+          )
+          Text(
+            "Done",
+            color = Accent, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier
+              .clip(RoundedCornerShape(8.dp))
+              .clickable { onPaintingChange(false) }
+              .padding(horizontal = 10.dp, vertical = 4.dp),
+          )
+          Text(
+            "Clear",
+            color = TextSecondary, fontSize = 10.sp,
+            modifier = Modifier
+              .padding(start = 10.dp)
+              .clickable {
+                if (tool.category == RetouchCategory.CLEANUP) {
+                  viewModel.setRetouchCleanupStrokes(clipId, emptyList())
+                } else {
+                  viewModel.clearRetouchStrokes(clipId, faceKey, tool.id)
+                }
+              },
+          )
         }
+        val cleanupBrush = tool.category == RetouchCategory.CLEANUP
+        BrushCanvas(
+          strokes = if (cleanupBrush) state.cleanup.strokes
+                    else state.faceState(faceKey).strokes[tool.id].orEmpty(),
+          onStrokeFinished = { points ->
+            val firstStroke = if (cleanupBrush) state.cleanup.strokes.isEmpty()
+              else state.faceState(faceKey).strokes[tool.id].orEmpty().isEmpty()
+            if (cleanupBrush) {
+              // Fix (retouch audit UI, CRITICAL): append VM-side via addRetouchCleanupStroke.
+              // The old `setRetouchCleanupStrokes(state.cleanup.strokes + stroke)` pattern read a
+              // stale snapshot — BrushCanvas captures onStrokeFinished in pointerInput(Unit), so
+              // the lambda held the FIRST composition's stroke list forever and every new stroke
+              // erased all previous ones (engine state, JSON, undo, canvas).
+              viewModel.addRetouchCleanupStroke(
+                clipId,
+                RetouchStroke(points = points, radius = RetouchBrushDefaults.STROKE_RADIUS, mode = tool.id),
+              )
+              if (firstStroke) {
+                viewModel.setRetouchCleanupIntensity(clipId, tool.id, RetouchBrushDefaults.BRUSH_ARM_INTENSITY)
+              }
+            } else {
+              viewModel.addRetouchStroke(
+                clipId, faceKey, tool.id,
+                RetouchStroke(points = points, radius = RetouchBrushDefaults.STROKE_RADIUS),
+              )
+              if (firstStroke) {
+                viewModel.setRetouchTool(clipId, faceKey, tool.category, tool.id, RetouchBrushDefaults.BRUSH_ARM_INTENSITY)
+              }
+            }
+          },
+          modifier = Modifier
+            .fillMaxWidth()
+            .height(110.dp)
+            .padding(vertical = 4.dp),
+        )
+        // Paint-canvas usage hint (kept small; the overlay-on-preview mount is a follow-up).
+        Text(
+          "CapCut-style on-preview painting is planned; strokes here map to the full frame.",
+          color = ControlDisabled, fontSize = 9.sp,
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+        )
       }
     }
 

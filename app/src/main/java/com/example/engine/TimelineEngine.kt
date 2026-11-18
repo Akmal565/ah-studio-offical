@@ -2767,11 +2767,19 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
    */
   fun setRetouchOnAllClips(json: String?): Boolean = withStateLock {
     val tl = _timeline.value
-    if (tl.videoClips.isEmpty()) return@withStateLock false
-    if (tl.videoClips.all { it.retouchJson == json }) return@withStateLock true
+    if (tl.videoClips.isEmpty() && tl.overlayClips.isEmpty()) return@withStateLock false
+    // Fix (retouch audit B3, MEDIUM): "Apply to all" previously mapped ONLY main-track clips,
+    // while the retouch panel can edit an OVERLAY clip (getSelectedRetouchClip reads
+    // videoClips + overlayClips). Applying from an overlay session then wrote the overlay's
+    // state onto every main clip and onto NO overlay — including the source itself — while the
+    // UI showed "Applied all ✓". Both lanes are now updated, matching updateClipFields.
+    val allMainMatched = tl.videoClips.all { it.retouchJson == json }
+    val allOverlayMatched = tl.overlayClips.all { it.retouchJson == json }
+    if (allMainMatched && allOverlayMatched) return@withStateLock true
     recordHistory()
     _timeline.value = tl.copy(
       videoClips = tl.videoClips.map { if (it.retouchJson == json) it else it.copy(retouchJson = json) },
+      overlayClips = tl.overlayClips.map { if (it.retouchJson == json) it else it.copy(retouchJson = json) },
     )
     true
   }

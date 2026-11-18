@@ -193,8 +193,20 @@ data class RetouchLightingState(
 ) {
   // Audit E8: the dead `radius` (no uRadius uniform) and never-written `preset` fields were
   // removed. Old JSON carrying those keys still decodes (ignoreUnknownKeys = true).
+  //
+  // Fix (retouch audit B1, HIGH): isIdentity() previously compared only `intensities` and the
+  // positional `lights` — the six manual face-level scalars the Relighting workspace's
+  // "Light Softness" / "Light Range" sliders write (softness/elevation, plus azimuth /
+  // temperature / shadow / highlight) were invisible to it. `withFaceState` then REMOVED the
+  // face as "identity", the whole state collapsed to identity, encode() returned null, and the
+  // slider snapped back on any clip that had no lighting intensity or positional light — the
+  // exact "slider moves then snaps back" defect. Every scalar is now compared against its
+  // default, so a face carrying ONLY manual light scalars survives as a real edited face.
   fun isIdentity(): Boolean =
-    intensities.values.all { it == 0f } && lights.all { it.isIdentity() && !it.enabled }
+    intensities.values.all { it == 0f } &&
+      azimuth == 315f && elevation == 40f && softness == 0.5f &&
+      temperature == 0f && shadow == 0.3f && highlight == 0.3f &&
+      lights.all { it.isIdentity() && !it.enabled }
   fun intensityOf(toolId: String): Float = intensities[toolId] ?: 0f
   fun enabledLights(): List<RelightSource> = lights.filter { it.enabled }
 }

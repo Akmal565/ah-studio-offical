@@ -3955,7 +3955,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val fs = state.faceState(faceKey)
     val updated = fs.copy(
       strokes = fs.strokes + (toolId to (fs.strokes[toolId].orEmpty() + stroke)),
-      hair = if (toolId == "hair") fs.hair.copy(maskEpoch = fs.hair.maskEpoch + 1) else fs.hair,
+      // Fix (retouch audit B4): the catalog's hair brush tool id is "hair_color"; the legacy
+      // "hair" key never matched, so the mask epoch never advanced for hair strokes. Keep the
+      // legacy bump for old projects and bump for the real catalog id too.
+      hair = if (toolId == "hair" || toolId == "hair_color") fs.hair.copy(maskEpoch = fs.hair.maskEpoch + 1) else fs.hair,
     )
     commitRetouch(clipId, state.withFaceState(faceKey, updated))
   }
@@ -3969,6 +3972,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   fun setRetouchCleanupStrokes(clipId: String, strokes: List<com.example.engine.retouch.state.RetouchStroke>) {
     val state = retouchStateOf(clipId)
     commitRetouch(clipId, state.copy(cleanup = state.cleanup.copy(strokes = strokes, epoch = state.cleanup.epoch + 1)))
+  }
+
+  /**
+   * Appends ONE cleanup stroke against the CURRENT state (VM-side), replacing the UI's
+   * `setRetouchCleanupStrokes(state.cleanup.strokes + stroke)` pattern.
+   *
+   * Fix (retouch audit UI, CRITICAL): the brush canvas captures `onStrokeFinished` in a
+   * `pointerInput(Unit)` lambda on first composition, so the lambda held the FIRST snapshot of
+   * `state.cleanup.strokes` forever — stroke 2 committed `[stroke2]`, erasing stroke 1 from
+   * engine state, JSON, undo history and canvas. Appending VM-side (like [addRetouchStroke])
+   * makes every stroke survive.
+   */
+  fun addRetouchCleanupStroke(clipId: String, stroke: com.example.engine.retouch.state.RetouchStroke) {
+    val state = retouchStateOf(clipId)
+    commitRetouch(clipId, state.copy(cleanup = state.cleanup.copy(strokes = state.cleanup.strokes + stroke, epoch = state.cleanup.epoch + 1)))
   }
 
   fun setRetouchCleanupIntensity(clipId: String, toolId: String, value: Float) {

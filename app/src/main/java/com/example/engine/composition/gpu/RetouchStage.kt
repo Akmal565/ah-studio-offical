@@ -959,9 +959,21 @@ class RetouchStage {
     val smartActive = state.cleanup.intensityOf("smart_select") > 0f &&
       strokes.any { it.mode == "smart_select" }
 
-    var filledTex = ObjectCleanupEngine.cachedFill(clipId, bucket, fingerprint)?.let { bmp ->
-      renderEngine.uploadRgba(bitmapBytes(bmp, cw, ch), cw, ch)
-    }
+    // Fix (retouch audit G1, HIGH): the uploaded fill texture is cached per
+    // (clipId, bucket, fingerprint, size). The old path called uploadRgba on EVERY frame —
+    // glGenTextures + a full texImage2D (up to 640x640x4 ≈ 1.6 MB) with nothing ever deleting
+    // the previous texture — ≈48 MB/s of leaked GPU allocations while a cleanup tool is active
+    // in preview, and the same per-frame churn in export. The fill BITMAP is already cached by
+    // ObjectCleanupEngine keyed by the same fingerprint; only the GL upload was per-frame.
+    val fillTexCacheKey = "$clipId|$bucket|$fingerprint|$cw|$ch"
+    var filledTex = if (fillTexCacheKey == cachedFillTexKey && cachedFillTex != 0) cachedFillTex
+      else ObjectCleanupEngine.cachedFill(clipId, bucket, fingerprint)?.let { bmp ->
+        releaseCachedFillTex()
+        renderEngine.uploadRgba(bitmapBytes(bmp, cw, ch), cw, ch).also {
+          cachedFillTex = it
+          cachedFillTexKey = fillTexCacheKey
+        }
+      }
 
     if (filledTex == null) {
       // The analysis frame feeds spot detection AND the flood-select seeds - read it back first
@@ -999,7 +1011,11 @@ class RetouchStage {
       } catch (t: Throwable) { null }
       if (filled != null) {
         ObjectCleanupEngine.putFill(clipId, bucket, fingerprint, filled)
-        filledTex = renderEngine.uploadRgba(bitmapBytes(filled, cw, ch), cw, ch)
+        releaseCachedFillTex()
+        filledTex = renderEngine.uploadRgba(bitmapBytes(filled, cw, ch), cw, ch).also {
+          cachedFillTex = it
+          cachedFillTexKey = fillTexCacheKey
+        }
       } else {
         return srcTex
       }
@@ -1143,6 +1159,10 @@ class RetouchStage {
     renderEngine.onContextLost()
     meshHistory.clear()
     hairSeedStrokesFp = 0L
+    // Fix (retouch audit G1): the cached fill texture name is dead in the new context — forget
+    // it without glDelete (the driver-side object is already gone).
+    cachedFillTex = 0
+    cachedFillTexKey = null
     // A new GL context is a fresh environment: re-arm the stage regardless of why it was
     // disabled, or a latched failure from the old context would keep retouch off forever.
     disabled = false
@@ -1154,6 +1174,20 @@ class RetouchStage {
     renderEngine.release()
     meshHistory.clear()
     hairSeedStrokesFp = 0L
+    releaseCachedFillTex()
+  }
+
+  /** Cached GL handle of the uploaded cleanup fill texture (see the G1 fix in the cleanup path). */
+  private var cachedFillTex: Int = 0
+  private var cachedFillTexKey: String? = null
+
+  /** Deletes the cached fill texture (GL thread only). Safe to call repeatedly. */
+  private fun releaseCachedFillTex() {
+    if (cachedFillTex != 0) {
+      GLES20.glDeleteTextures(1, intArrayOf(cachedFillTex), 0)
+      cachedFillTex = 0
+      cachedFillTexKey = null
+    }
   }
 
   /**

@@ -22,7 +22,11 @@ object EyeLipRetouchEngine {
     lipColor: Long?,
   ): Pair<BeautyPlan?, List<WarpOp>> {
     val eyesActive = eyeParams.values.any { it != 0f }
-    val lipsActive = lipParams.values.any { it != 0f } || (lipColor != null && (lipParams["color"] ?: 0f) != 0f)
+    // Fix (retouch audit A7, LOW): the dead "color" key never existed in state — the catalog's
+    // lip colour tool id is "lip_color" (stored in fs.lips and fs.colors under that id), so the
+    // colour-only-lips branch could never trigger. Match the real key so a user who only picks a
+    // lip colour (intensity stays 0) still gets a lip render.
+    val lipsActive = lipParams.values.any { it != 0f } || lipColor != null
     if (!eyesActive && !lipsActive) return null to emptyList()
 
     fun e(id: String): Float = eyeParams[id] ?: 0f

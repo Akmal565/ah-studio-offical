@@ -254,10 +254,21 @@ class RetouchRenderEngine {
   /** Brush masks: keyed by caller-provided cache key (clip|category|epoch). Single-channel masks. */
   private val brushCache = ConcurrentHashMap<String, Int>()
 
+  /**
+   * Resolves the painted-brush mask texture for [key].
+   *
+   * Fix (retouch audit, GPU A1, CRITICAL): the cache lookup MUST happen before the null-mask
+   * check. The stage's fast path calls `brushFor(key, null, 0)` whenever [brushMaskReady] says
+   * the mask is already uploaded — with the old guard order that call returned 0 on EVERY
+   * fast-path frame, so painted masks (Localized Correct / Custom Makeup / Hair Color) rendered
+   * for exactly one frame (the slow-path upload frame) and then vanished: `uUseBrush` collapsed
+   * to 0 in SKIN_FS, the hair pass early-out, and the makeup channel mask went black. Cleanup is
+   * immune only because it passes fresh bytes every frame, which pins the guard order as the bug.
+   */
   fun brushFor(key: String, mask: ByteArray?, edge: Int): Int {
+    brushCache[key]?.let { return it }
     if (mask == null) return 0
     require(mask.size >= edge * edge) { "brush mask must be single-channel edge*edge" }
-    brushCache[key]?.let { return it }
     if (brushCache.size > MAX_BRUSH_CACHE) {
       val it = brushCache.entries.iterator()
       if (it.hasNext()) { val e = it.next(); GLES20.glDeleteTextures(1, intArrayOf(e.value), 0); it.remove() }

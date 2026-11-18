@@ -723,7 +723,7 @@ internal fun ContextualControls(
                 // exactly like the style chips do.
                 val face = state.faceState(faceKey)
                 val neutral = when (tool.category) {
-                  RetouchCategory.HAIR -> face.hair.intensityOf(tool.id) == 0f
+                  RetouchCategory.HAIR -> (face.hair.intensities[tool.id] ?: 0f) == 0f
                   else -> face.makeup.intensityOf(tool.id) == 0f &&
                     face.eyes[tool.id] == null && face.lips[tool.id] == null
                 }

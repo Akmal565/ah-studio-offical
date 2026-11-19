@@ -95,6 +95,20 @@ class VideoPlaybackEngine(
     /** How often a failed compositor activation may retry (one transient decode failure must not
      *  disable auto-activation for the whole session). */
     private const val COMPOSITOR_RETRY_MS = 5_000L
+    /**
+     * Short cooldown for a TRANSIENT compositor activation failure (codec race where the
+     * still-live player decoder held the slot the compositor needed for its first decode, or
+     * the activation probe saw no presented frame in time on a freshly-attached surface).
+     *
+     * These failure modes are transient by construction: the player decoder frees its slot
+     * moments later (`setVideoTrackDisabled` already ran before the compositor opened its own
+     * decoder), and the surface typically just needed one more frame. The old 5s cooldown made
+     * every preset tap during that window silently no-op (audit B5: user "selects preset,
+     * nothing changes for 5 seconds"). 200ms is enough for the slot to free / the surface to
+     * present, but short enough that the user's NEXT preset tap (typically 300-1000ms after a
+     * failed one) re-attempts activation immediately instead of being suppressed.
+     */
+    private const val COMPOSITOR_TRANSIENT_RETRY_MS = 200L
     /** Minimum gap between two compositor playability disk-probes (see refreshCompositorMode). */
     private const val PLAYABLE_PROBE_THROTTLE_MS = 1_200L
 
@@ -151,6 +165,20 @@ class VideoPlaybackEngine(
    *  (COMPOSITOR_RETRY_MS) while the project still needs the compositor, or cleared when the setting changes. */
   private var compositorFailed = false
   private var compositorFailedAtElapsedMs = 0L
+  /**
+   * True when the last `compositorFailed = true` was a TRANSIENT failure (codec race with the
+   * still-live player decoder, or the activation presentation probe missed by one frame on a
+   * freshly-attached surface). Transient failures use [COMPOSITOR_TRANSIENT_RETRY_MS] (200ms)
+   * as the cooldown in `refreshCompositorMode`; real failures (playback stall — the compositor
+   * IS running but stopped presenting) keep the original [COMPOSITOR_RETRY_MS] (5s) cooldown
+   * because a stall is a real "this device cannot composite under load" signal.
+   *
+   * Skin-presets audit B5 follow-up: this distinguishes the two classes of failure the audit
+   * named. Transient races are recoverable within 200ms; keeping them on the 5s cooldown made
+   * every preset tap during that window silently no-op (the user's "preset does nothing"
+   * report when the FIRST tap raced the player decoder).
+   */
+  private var compositorFailedTransient = false
 
   /**
    * Presentation-verified activation watchdog + bounded self-retry state.
@@ -415,6 +443,7 @@ class VideoPlaybackEngine(
     scope.launch {
       PreviewCompositorSettings.enabled.collect {
         compositorFailed = false
+        compositorFailedTransient = false
         refreshCompositorMode()
       }
     }
@@ -465,11 +494,20 @@ class VideoPlaybackEngine(
     // One transient failure (a decoder slot still held by an overlay player, a slow first decode)
     // used to latch compositorFailed for the whole session, silently disabling every later
     // effect tap. Retry once per cooldown window while the project still needs the compositor.
-    if (compositorFailed && requiresComposition &&
-      SystemClock.elapsedRealtime() - compositorFailedAtElapsedMs > COMPOSITOR_RETRY_MS
-    ) {
-      Log.i(TAG, "Retrying the GPU compositor after a previous failure (cooldown elapsed)")
-      compositorFailed = false
+    //
+    // Skin-presets audit B5 follow-up: the cooldown is now failure-class-aware. A TRANSIENT
+    // failure (codec race with the player decoder, or the activation probe missing by one
+    // frame on a fresh surface) uses COMPOSITOR_TRANSIENT_RETRY_MS (200ms) — short enough that
+    // the user's next preset tap re-activates immediately. A REAL failure (playback stall)
+    // keeps the original COMPOSITOR_RETRY_MS (5s) cooldown because a stall is a genuine
+    // "this device cannot composite under load" signal.
+    if (compositorFailed && requiresComposition) {
+      val cooldown = if (compositorFailedTransient) COMPOSITOR_TRANSIENT_RETRY_MS else COMPOSITOR_RETRY_MS
+      if (SystemClock.elapsedRealtime() - compositorFailedAtElapsedMs > cooldown) {
+        Log.i(TAG, "Retrying the GPU compositor after a previous ${if (compositorFailedTransient) "transient" else "real"} failure (cooldown ${cooldown}ms elapsed)")
+        compositorFailed = false
+        compositorFailedTransient = false
+      }
     }
     // The playability probe below touches the disk for the clips the CURRENT frame decodes only
     // (no cache inside isRealPlayableMedia). Skip it entirely when the decision cannot depend on
@@ -546,7 +584,15 @@ class VideoPlaybackEngine(
         scope.launch {
           Log.w(TAG, "GPU preview cannot decode main clip $clipId; falling back to the player preview")
           com.example.diagnostics.CrashReport.breadcrumb("preview: main clip undecodable -> player fallback")
+          // TRANSIENT failure class (skin-presets audit B5 follow-up): this fires when the
+          // compositor's first decode races the player decoder that hadn't freed its MediaCodec
+          // slot yet. The player track is disabled by the time this fires (setVideoTrackDisabled
+          // ran at L599 BEFORE the compositor opened its own decoder), so the slot frees within
+          // milliseconds and the NEXT activation attempt will succeed. Mark it transient so the
+          // cooldown uses COMPOSITOR_TRANSIENT_RETRY_MS (200ms) instead of COMPOSITOR_RETRY_MS
+          // (5s) — the user's next preset tap re-activates immediately.
           compositorFailed = true
+          compositorFailedTransient = true
           compositorFailedAtElapsedMs = SystemClock.elapsedRealtime()
           refreshCompositorMode()
           scheduleCompositorSelfRetry("main clip $clipId undecodable")
@@ -701,7 +747,12 @@ class VideoPlaybackEngine(
           "GPU compositor rendered no frame for ${stalledForMs}ms during playback - falling back to the player preview"
         )
         com.example.diagnostics.CrashReport.breadcrumb("preview: compositor stalled during playback -> player fallback")
+        // REAL failure class (skin-presets audit B5 follow-up): the compositor IS running and
+        // stopped presenting — a genuine "this device cannot composite under load" signal. The
+        // original 5s cooldown (COMPOSITOR_RETRY_MS) stays so we don't burn the player path
+        // on a doomed retry every frame.
         compositorFailed = true
+        compositorFailedTransient = false
         compositorFailedAtElapsedMs = SystemClock.elapsedRealtime()
         refreshCompositorMode()
         scheduleCompositorSelfRetry("no presented frames while playing")
@@ -732,7 +783,13 @@ class VideoPlaybackEngine(
         "GPU preview presented no frame in ${CompositorActivationPolicy.PRESENTATION_PROBE_MS}ms - " +
           "falling back (selfRetry=$compositorSelfRetries/${CompositorActivationPolicy.MAX_SELF_RETRIES})"
       )
+      // TRANSIENT failure class (skin-presets audit B5 follow-up): the activation probe missed
+      // by one frame — usually the compositor's first decode is still in flight on a freshly-
+      // attached surface. The next activation attempt (after COMPOSITOR_TRANSIENT_RETRY_MS =
+      // 200ms) typically succeeds because the surface has settled. Mark transient so the
+      // cooldown is short instead of 5s.
       compositorFailed = true
+      compositorFailedTransient = true
       compositorFailedAtElapsedMs = SystemClock.elapsedRealtime()
       refreshCompositorMode()
       scheduleCompositorSelfRetry("no presented frame within the activation probe")
@@ -764,6 +821,7 @@ class VideoPlaybackEngine(
       compositorSelfRetries++
       Log.i(TAG, "GPU preview self-retry $compositorSelfRetries/${CompositorActivationPolicy.MAX_SELF_RETRIES} ($reason)")
       compositorFailed = false
+      compositorFailedTransient = false
       refreshCompositorMode()
     }
   }

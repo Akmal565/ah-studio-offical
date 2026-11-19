@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -117,6 +118,7 @@ fun RetouchPanel(
   val splitClips by viewModel.retouchSplitClips.collectAsState()
 
   val clip = remember(timeline, playhead) { viewModel.getSelectedRetouchClip() }
+  val toastContext = LocalContext.current
   var category by remember { mutableStateOf(RetouchCategory.SKIN) }
   // Each category keeps its own last-selected tool (design ref behaviour). Keyed to the clip:
   // switching clips resets the selection (audit E19 - the old panel kept the previous clip's
@@ -302,7 +304,23 @@ fun RetouchPanel(
           painting = painting,
           showApplyAll = timeline.videoClips.size > 1,
           confirmResetAll = confirmResetAll,
-          onPickLook = { id -> viewModel.applySkinPreset(clip.id, faceKey, id) },
+          onPickLook = { id ->
+            val applied = viewModel.applySkinPreset(clip.id, faceKey, id)
+            // Multi-face targeting affordance (skin-presets audit B5 follow-up): in a 2+ face
+            // scene the user's FACE_PRIMARY selection binds to the LARGEST detected face only
+            // (RetouchFrameProcessor.kt:64-70). Without this toast a user who expected the
+            // preset to apply to ALL faces, or to a smaller face, would see "preset does
+            // nothing for the face I care about" with no explanation. The toast is fired
+            // exactly once per successful apply when faceCount >= 2, naming the targeted face.
+            if (applied && faceCount >= 2) {
+              val label = com.example.engine.retouch.core.RetouchPanelFormat.faceLabel(faceKey)
+              android.widget.Toast.makeText(
+                toastContext,
+                "Applied to $label. Tap a face chip to target a different person.",
+                android.widget.Toast.LENGTH_SHORT,
+              ).show()
+            }
+          },
           onClearLook = { viewModel.clearSkinPreset(clip.id, faceKey) },
           onAdjustLook = { key, value -> viewModel.setSkinAdjustment(clip.id, faceKey, key, value) },
           onSelectTool = { id, armBrush ->

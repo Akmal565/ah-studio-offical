@@ -46,6 +46,18 @@ class RetouchStage {
    */
   private var disabled = false
   private var consecutivePreviewFailures = 0
+  /**
+   * Wall-clock (SystemClock.elapsedRealtime) when the stage was last latched OFF by the
+   * 5-strike guard. Used by the time-bounded auto-rearm in [apply]: after [DISABLED_AUTO_REARM_MS]
+   * has elapsed, the latch is cleared and the next frame gets to retry. Without this, a
+   * transient 5-frame streak (e.g. a surface resize, a one-frame decoder unavailability)
+   * would keep retouch off for the entire GL context's lifetime — exactly the "presets do
+   * nothing for the rest of the session" report. The re-arm only runs once per streak: if
+   * the next render fails again, the latch sets `disabledAtMs` to the new time and the
+   * window restarts. A successful render resets `consecutivePreviewFailures` to 0 AND
+   * clears `disabledAtMs` (so a future streak starts a fresh window).
+   */
+  private var disabledAtMs: Long = 0L
 
   /** Last time the preview took a real input/output pixel diff (throttles the readback). */
   private var lastDiffAtMs: Long = 0L
@@ -74,7 +86,24 @@ class RetouchStage {
     placementOverride: FaceWarpMapper.Placement? = null,
     maskStage: SubjectCutoutStage? = null,
   ): Int {
-    if (disabled) return srcTex
+    if (disabled) {
+      // Time-bounded auto-rearm (skin-presets audit B6, LOW follow-up): instead of staying
+      // latched OFF for the entire GL context's lifetime, the stage re-arms itself after
+      // DISABLED_AUTO_REARM_MS so a transient 5-failure streak (e.g. a surface resize) does
+      // not silently kill retouch for the rest of the session. The next frame re-attempts
+      // the full render; if it succeeds, `consecutivePreviewFailures` resets to 0 and the
+      // latch stays cleared; if it fails again the catch-block below re-latches and starts a
+      // new window. This bounds the silenced window instead of leaving it unbounded.
+      if (disabledAtMs != 0L && android.os.SystemClock.elapsedRealtime() - disabledAtMs >= DISABLED_AUTO_REARM_MS) {
+        disabled = false
+        consecutivePreviewFailures = 0
+        disabledAtMs = 0L
+        com.example.diagnostics.CrashReport.breadcrumb("retouch: stage auto-rearmed after DISABLED_AUTO_REARM_MS cooldown")
+        Log.i(TAG, "Retouch stage auto-rearmed after ${DISABLED_AUTO_REARM_MS}ms cooldown; retrying next frame")
+      } else {
+        return srcTex
+      }
+    }
     if (clip == null || srcTex <= 0 || width <= 0 || height <= 0) return srcTex
     val state = RetouchEngineHost.stateOf(clip.id) ?: run {
       // No retouch state at all is a legitimate pass-through, and the UI must say so instead of
@@ -103,6 +132,9 @@ class RetouchStage {
     return try {
       val out = renderInternal(clip, timelinePosMs, srcTex, width, height, blocking, transform, placementOverride, maskStage, state)
       consecutivePreviewFailures = 0
+      // A successful render resets the auto-rearm window so a future 5-strike starts a fresh
+      // 30s clock instead of inheriting the old one.
+      disabledAtMs = 0L
       com.example.engine.retouch.RetouchRenderFeedback.clearBlocked()
       out
     } catch (t: Throwable) {
@@ -116,14 +148,15 @@ class RetouchStage {
       )
       if (consecutivePreviewFailures >= MAX_CONSECUTIVE_PREVIEW_FAILURES && !disabled) {
         disabled = true
+        disabledAtMs = android.os.SystemClock.elapsedRealtime()
         com.example.diagnostics.CrashReport.breadcrumb(
           "retouch: stage disabled after $consecutivePreviewFailures consecutive preview failures (${t.javaClass.simpleName})"
         )
         com.example.engine.retouch.RetouchRenderFeedback.noteBlocked(
           "Retouch engine disabled after $consecutivePreviewFailures consecutive preview failures " +
-            "(${t.javaClass.simpleName}: ${t.message ?: "no message"})"
+            "(${t.javaClass.simpleName}: ${t.message ?: "no message"}); auto-retrying in ${DISABLED_AUTO_REARM_MS}ms"
         )
-        Log.e(TAG, "Retouch stage latched OFF after $consecutivePreviewFailures consecutive preview failures")
+        Log.e(TAG, "Retouch stage latched OFF for ${DISABLED_AUTO_REARM_MS}ms (auto-rearm) after $consecutivePreviewFailures consecutive preview failures")
       }
       srcTex
     }
@@ -157,11 +190,12 @@ class RetouchStage {
       // frame), so latch; onContextLost re-arms it.
       if (!disabled) {
         disabled = true
+        disabledAtMs = android.os.SystemClock.elapsedRealtime()
         com.example.diagnostics.CrashReport.breadcrumb(
           "retouch: stage disabled - no retouch shader compiled (${programs.brokenNames()})"
         )
         com.example.engine.retouch.RetouchRenderFeedback.noteBlocked(
-          "Retouch engine disabled: no shader program compiled (${programs.brokenNames()})"
+          "Retouch engine disabled: no shader program compiled (${programs.brokenNames()}); auto-retrying in ${DISABLED_AUTO_REARM_MS}ms"
         )
       }
       return srcTex
@@ -1167,6 +1201,7 @@ class RetouchStage {
     // disabled, or a latched failure from the old context would keep retouch off forever.
     disabled = false
     consecutivePreviewFailures = 0
+    disabledAtMs = 0L
   }
 
   fun release() {
@@ -1219,6 +1254,16 @@ class RetouchStage {
 
     /** Consecutive preview failures before the stage latches off (a recovery budget, not one strike). */
     private const val MAX_CONSECUTIVE_PREVIEW_FAILURES = 5
+
+    /**
+     * How long after latching OFF the stage auto-rearms itself for a retry on the next render
+     * (skin-presets audit B6 follow-up). 30 seconds bounds the silenced window for a transient
+     * 5-frame failure streak (e.g. a surface resize, a one-frame decoder unavailability): the
+     * user's next preset tap after that window sees the stage re-attempt the full render
+     * instead of getting a forever-passthrough. A successful render clears the window; a
+     * failure re-latches and starts a new 30s clock.
+     */
+    private const val DISABLED_AUTO_REARM_MS = 30_000L
 
     /** One log per key per second - the GL thread must never spam logcat at 30-60 fps. */
     private val lastLogAtMs = HashMap<String, Long>()

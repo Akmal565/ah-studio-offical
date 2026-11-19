@@ -47,6 +47,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -368,9 +369,17 @@ private fun AudioEffectPresetCard(
   onClick: () -> Unit,
   onToggleEnabled: () -> Unit
 ) {
-  // Thumbnails are generated off the composition thread on first use, then cached forever.
-  val bitmap by produceState<android.graphics.Bitmap?>(initialValue = null, preset.id) {
-    value = withContext(Dispatchers.Default) { AudioEffectThumbnails.thumbnail(preset) }
+  val context = LocalContext.current
+  // Illustration thumbnails: decoded off the composition thread on first use, then cached
+  // forever (AudioPresetArt). Every shipped preset has bundled art; the procedural waveform
+  // plot stays as the fallback for any id without art (never a blank card).
+  val artBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, preset.id) {
+    value = withContext(Dispatchers.Default) { AudioPresetArt.bitmap(preset, context) }
+  }
+  val waveformBitmap by produceState<android.graphics.Bitmap?>(initialValue = null, preset.id) {
+    if (!AudioPresetArt.hasArt(preset.id)) {
+      value = withContext(Dispatchers.Default) { AudioEffectThumbnails.thumbnail(preset) }
+    }
   }
   val borderColor by animateColorAsState(
     targetValue = if (isSelected) CyanAccent else StudioBorder,
@@ -389,14 +398,16 @@ private fun AudioEffectPresetCard(
       .testTag("audio_effect_card_${preset.id}"),
     horizontalAlignment = Alignment.CenterHorizontally
   ) {
+    // Square image area so character portraits occupy most of the thumbnail (the previous
+    // 2:1 box center-cropped faces); paddings, spacings and name typography are unchanged.
     Box(
       modifier = Modifier
         .fillMaxWidth()
-        .aspectRatio(2f)
+        .aspectRatio(1f)
         .clip(RoundedCornerShape(7.dp))
         .background(Color.Black)
     ) {
-      val frame = bitmap
+      val frame = artBitmap ?: waveformBitmap
       if (frame != null) {
         Image(
           bitmap = frame.asImageBitmap(),

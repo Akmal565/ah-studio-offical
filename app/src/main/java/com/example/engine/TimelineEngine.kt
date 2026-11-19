@@ -3355,6 +3355,17 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
   fun updateTextClip(updated: TextClip) {
     withStateLock {
+      // Record undo history for every text-style edit coming from the Add Text panel
+      // (color swatch, alignment chip, bold/italic/underline/caps toggle, shadow/glow/bg
+      // toggle, stroke-width chip, size/opacity/depth slider, Look chip, 3D switch).
+      // Coalesce rapid slider drags into one undo step via the per-clip key (matches the
+      // existing coalesced pattern at L645). Without this, Undo would skip the color
+      // change and rewind straight to the clip's creation — making the user think the
+      // color "didn't change".
+      recordHistoryCoalesced(
+        key = "text_style:${updated.id}",
+        type = TimelineActionType.GENERIC_EDIT,
+      )
       val list = _timeline.value.textClips.map { if (it.id == updated.id) updated else it }
       _timeline.value = _timeline.value.copy(textClips = list)
     }

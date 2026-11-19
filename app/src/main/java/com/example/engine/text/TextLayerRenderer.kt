@@ -1238,7 +1238,12 @@ object TextLayerRenderer {
           canvas.restore()
         }
         paint.clearShadowLayer()
-        paint.color = 0xFFFFFFFF.toInt()
+        // Use the user's textColor as the neon core fill — the same paint.color
+        // re-assignment that runs at L1403 for the canonical fill pass, made
+        // explicit here so the intent survives any future refactor that bypasses
+        // the final fill branch (e.g. a clip that has a gradient set, which would
+        // skip L1403 and otherwise leave the core white forever).
+        paint.color = clip.textColor.toInt()
       }
 
       "chrome" -> {

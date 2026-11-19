@@ -71,7 +71,18 @@ internal object TextEffectSurfaceStyles {
   // ----------------------------------------------------------------------------------------
 
   private fun cached(fx: TextEffectPainter.Fx, tag: String, build: () -> TextEffectMaterials.CachedLayer): TextEffectMaterials.CachedLayer {
-    val key = "L:${fx.key}|${fx.clip.text}|${fx.layout.width}x${fx.layout.height}|${fx.st.toInt()}|$tag"
+    // Cache key must include every property that affects the rendered glyph mask:
+    // text + layout size + timestamp + tag (existing), PLUS font family / custom font
+    // path / weight / italic / letter spacing / line spacing / alignment (added).
+    // Without the font fields, changing the font on a clip with one of the
+    // txe_burning_fire / txe_lava / txe_smoke / txe_ice / txe_grunge_white /
+    // txe_blood_drip / txe_horror_slash / txe_paper_cutout / txe_torn_cardboard /
+    // txe_textured_metal effects would reuse the OLD font's glyph mask, producing a
+    // mismatch between the visible glyphs and the effect silhouette overlay.
+    val c = fx.clip
+    val key = "L:${fx.key}|${c.text}|${fx.layout.width}x${fx.layout.height}|${fx.st.toInt()}|$tag" +
+      "|f=${c.fontFamily}:${c.customFontPath ?: ""}:w${c.fontWeight}:i${if (c.isItalic) 1 else 0}" +
+      ":ls${c.letterSpacing}:lh${c.lineSpacing}:al${c.alignment}"
     TextEffectMaterials.layerCache.get(key)?.let { return it }
     val layer = build()
     TextEffectMaterials.layerCache.put(key, layer)

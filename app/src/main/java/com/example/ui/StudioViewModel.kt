@@ -5810,11 +5810,38 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     if (filter != null) {
       _arFilterScale.value = filter.defaultScale
       _arFilterOffsetY.value = filter.defaultOffsetY
+      // FIX (AR reset audit B2): the opacity slider was the only one of the three that
+      // was NEVER reset anywhere — `selectArFilter` reset Scale and OffsetY to the filter's
+      // defaults, but Opacity stayed at whatever the previous filter left it. A user who
+      // lowered Filter A's opacity to 0.5 then picked Filter B got B at 0.5 instead of 1.0.
+      _arFilterOpacity.value = 1.0f
       if (filter.isMeshOverlay) {
         _showFaceMeshGrid.value = true
       }
       ensureFaceSource(force = true)
       startLiveMotionDetection()
+    } else {
+      // FIX (AR reset audit B1, CRITICAL): clearing the panel selection MUST also clear
+      // the filter baked onto the clip's [VideoClip.arOverlay] field, otherwise
+      // [ArOverlayRegistry.paramsFor] keeps returning the params and the GL compositor
+      // keeps drawing the filter on every frame while the panel shows "no filter
+      // selected". The user then has no way to remove the filter through the panel
+      // (the "Remove from Clip" button at ArEffectSelectorPanel.kt:444 is hidden once
+      // _activeArFilter is null, because it lives inside an
+      // `AnimatedVisibility(visible = activeArFilter != null)` block at L356).
+      //
+      // This branch is reached from BOTH the top "Reset" button (ArEffectSelectorPanel.kt:94)
+      // AND the tap-to-deselect card path (ArEffectSelectorPanel.kt:240), so fixing it
+      // here covers both call sites.
+      //
+      // removeArFilterFromClip() is a safe no-op when no clip is selected or the filter
+      // is not applied (early returns at L5874-5875), so adding it to the else branch is
+      // safe for the "Reset button on a clip with no applied filter" edge case.
+      removeArFilterFromClip()
+      // Reset all three slider StateFlows so the next filter selection starts clean.
+      _arFilterScale.value = 1.0f
+      _arFilterOffsetY.value = 0.0f
+      _arFilterOpacity.value = 1.0f
     }
   }
 
@@ -5856,6 +5883,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     timelineEngine.setClipArOverlay(clipId, codec.encode(stored))
     if (stored != null) ensureFaceSource(force = true)
     runCatching { engineController.invalidateClip(clipId) }
+    // FIX (AR reset audit B3): invalidateClip only evicts caches; the compositor's render
+    // gate needs an explicit requestRender for the paused preview to repaint — otherwise
+    // a paused preview with the compositor active (other effects still on) would keep the
+    // last rendered frame (with the AR overlay) until the user plays or seeks. The
+    // StateFlow chain via updateTimeline covers the EDITOR-screen case, but a defensive
+    // repaintPausedPreview matches the pattern at L3437 / L3726 / L3745 and covers the
+    // off-screen / short-circuit edge cases.
+    runCatching { playbackEngine.repaintPausedPreview() }
   }
 
   /** Slider moves on an already applied filter update the clip live (and in the export). */

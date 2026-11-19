@@ -4292,10 +4292,51 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       com.example.diagnostics.CrashReport.breadcrumb("retouch: first edit committed -> compositor switch")
     }
     ensureRetouchSources()
-    if (!state.isIdentity()) {
+    val nonIdentity = !state.isIdentity()
+    if (nonIdentity) {
       warmRetouchTimelineForClip(mediaClip(clipId))
     }
+    // Synchronous first refresh: activates the compositor and renders the current frame.
+    // On the very first preset tap this render usually has NO mesh cached yet (the async
+    // warming kicked off above hasn't landed), so the plan is empty and the frame passes
+    // through unchanged. That's expected — the second refresh below produces the visible
+    // preset once the mesh is warm.
     refreshCurrentFrame(preferClipId = clipId)
+    if (nonIdentity) {
+      // FIX (skin-presets audit B1, CRITICAL): the first compositor render after a preset
+      // tap runs BEFORE ClipMeshTracker's async analysis lands, so meshesAt(blocking=false)
+      // returns emptyList(), the plan is empty, and RetouchStage returns srcTex unchanged
+      // (the "preset does nothing" symptom). The async onMeshReady -> kickRetouchPreview ->
+      // repaintPausedPreview -> requestRender chain is the only recovery, and it has
+      // multiple silent-failure modes (compositor not active, compositorFailed latched,
+      // isPlaying=true, surface lost).
+      //
+      // This fix warms the mesh for the CURRENT playhead frame synchronously on a background
+      // thread (blocking=true caches the mesh in ClipMeshTracker.cache and fires
+      // onMeshReady), then dispatches back to Main for a second refreshCurrentFrame. The
+      // second render hits the cache, the plan is non-empty, the skin shader runs and the
+      // preset becomes visible. The user perceives a brief delay (mesh analysis latency,
+      // typically 50-300ms) then sees the preset applied, instead of "nothing happens".
+      viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
+        val clip = mediaClip(clipId)
+        if (clip == null || !clip.isVideo) {
+          kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            refreshCurrentFrame(preferClipId = clipId)
+          }
+          return@launch
+        }
+        val timelineMs = timelineEngine.currentPositionMs.value
+        val sourceTimeUs = clip.timelineToSourceMs(timelineMs).coerceAtLeast(0L) * 1000L
+        val tracker = com.example.engine.retouch.detection.RetouchSourceInstaller.currentTracker()
+        // blocking=true: runs the ML analysis synchronously on this background thread,
+        // caches the result, and fires onMeshReady (which itself triggers a third repaint
+        // via onRetouchMeshReady -> kickRetouchPreview -> repaintPausedPreview).
+        runCatching { tracker?.meshAt(clipId, sourceTimeUs, blocking = true) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+          refreshCurrentFrame(preferClipId = clipId)
+        }
+      }
+    }
   }
 
   /**

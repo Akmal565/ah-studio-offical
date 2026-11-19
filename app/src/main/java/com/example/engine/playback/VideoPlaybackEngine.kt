@@ -297,9 +297,29 @@ class VideoPlaybackEngine(
    * which is exactly the reported "body effect selected but the paused preview shows nothing".
    * No-op when the compositor is not the active preview (the player path repaints via
    * presentCurrentFrame) and during playback (every frame re-renders anyway).
+   *
+   * FIX (skin-presets audit B2, HIGH): previously this was a silent no-op when the
+   * compositor was not active, even when the timeline required composition (e.g. a
+   * retouch edit just landed but the compositor didn't activate because a surface wasn't
+   * yet attached, or `compositorFailed` was latched within its cooldown). The async
+   * `onMeshReady -> kickRetouchPreview -> repaintPausedPreview` chain depends on this
+   * call to actually trigger a re-render; if it silently no-ops, the user's preset tap
+   * produces no visible change.
    */
   fun repaintPausedPreview() {
-    if (_compositorActive.value) compositor?.requestRender()
+    if (_compositorActive.value) {
+      compositor?.requestRender()
+      return
+    }
+    // The compositor is not active. If the timeline now requires composition (a retouch
+    // edit, a chroma key, an overlay look, etc.), re-evaluate the mode: conditions may
+    // have changed since the last refresh (surface just attached, compositorFailed
+    // cooldown elapsed, a new effect was applied). Activating here lets the requestRender
+    // below actually render the retouched frame on the next vsync.
+    if (com.example.engine.preview.PreviewCompositionPolicy.requiresCompositor(currentTimeline)) {
+      refreshCompositorMode()
+      if (_compositorActive.value) compositor?.requestRender()
+    }
   }
 
   /** Cooldown before [lookFallbackActive] is allowed one more graph retry (see applyActiveLookToPlayers). */

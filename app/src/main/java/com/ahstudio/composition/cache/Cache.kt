@@ -2,16 +2,6 @@ package com.ahstudio.composition.cache
 
 import com.ahstudio.composition.graph.CompositionGraph
 
-object StateHasher {
-    fun fnv(seed: Long, vararg longs: Long): Long {
-        var h = seed
-        for (v in longs) { h = h xor v; h *= 0x100000001b3L }
-        return h
-    }
-    fun of(v: Float) = v.toRawBits().toLong()
-    fun of(b: Boolean) = if (b) 1L else 0L
-}
-
 /** LRU frame cache over GPU textures with byte accounting (pool-backed). */
 class FrameCache(private val maxBytes: Long) {
     data class Key(val compositionId: Long, val timeUs: Long, val w: Int, val h: Int, val stateHash: Long)

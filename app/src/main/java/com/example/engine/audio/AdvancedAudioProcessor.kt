@@ -345,7 +345,7 @@ object AdvancedAudioProcessor {
   private const val ENHANCE_KNEE_FRACTION = 0.8f
 
   /** Extra loudness lift cap for very quiet clips (linear multiplier, = +6 dB). */
-  private const val ENHANCE_QUIET_LIFT_MAX = 2.0f
+  internal const val ENHANCE_QUIET_LIFT_MAX = 2.0f
 
   /** Offline whole-buffer boost used by export and the preview bake. */
   fun applyEnhanceBoost(pcm: ShortArray, gainDb: Float): ShortArray {

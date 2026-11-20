@@ -2205,8 +2205,8 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       else -> return false
     } ?: return false
 
-    fun turnedOn(clip: com.example.domain.model.AudioEffectsSettings) =
-      clip.audioEffects.copy(
+    fun turnedOn(settings: com.example.domain.model.AudioEffectsSettings) =
+      settings.copy(
         noiseReductionDb = 12f,
         lowGainDb = -3f,
         highGainDb = 4f,
@@ -2214,8 +2214,8 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         enhanceGainDb = ENHANCE_TOOL_GAIN_DB
       )
 
-    fun turnedOff(clip: com.example.domain.model.AudioEffectsSettings) =
-      clip.audioEffects.copy(
+    fun turnedOff(settings: com.example.domain.model.AudioEffectsSettings) =
+      settings.copy(
         noiseReductionDb = 0f,
         lowGainDb = 0f,
         highGainDb = 0f,
@@ -2230,7 +2230,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       if (clip.id == targetId) {
         updated = true
         nowOn = !clip.audioEffects.hasVoiceEnhance()
-        clip.copy(audioEffects = if (nowOn) turnedOn(clip) else turnedOff(clip))
+        clip.copy(audioEffects = if (nowOn) turnedOn(clip.audioEffects) else turnedOff(clip.audioEffects))
       } else clip
     }
     if (updated) {
@@ -2241,7 +2241,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       if (clip.id == targetId) {
         updated = true
         nowOn = !clip.audioEffects.hasVoiceEnhance()
-        clip.copy(audioEffects = if (nowOn) turnedOn(clip) else turnedOff(clip))
+        clip.copy(audioEffects = if (nowOn) turnedOn(clip.audioEffects) else turnedOff(clip.audioEffects))
       } else clip
     }
     if (updated) {
@@ -2252,7 +2252,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       if (clip.id == targetId) {
         updated = true
         nowOn = !clip.audioEffects.hasVoiceEnhance()
-        clip.copy(audioEffects = if (nowOn) turnedOn(clip) else turnedOff(clip))
+        clip.copy(audioEffects = if (nowOn) turnedOn(clip.audioEffects) else turnedOff(clip.audioEffects))
       } else clip
     }
     if (updated) {

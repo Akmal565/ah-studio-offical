@@ -60,7 +60,7 @@ PROD=(
   "$MAIN/com/example/engine/retouch/skin/SkinLookPresets.kt"
   "$MAIN/com/example/engine/retouch/skin/SkinLookPanel.kt"
   "$MAIN/com/example/engine/retouch/skin/SkinRetouchEngine.kt"
-  "$MAIN/com/example/engine/retouch/skin/SkinRetouchReference.kt"
+  "$TEST/com/example/engine/retouch/skin/SkinRetouchReference.kt"
   "$MAIN/com/example/engine/retouch/render/SkinUniforms.kt"
   "$MAIN/com/example/engine/retouch/render/RetouchShaders.kt"
   "$MAIN/com/example/engine/retouch/video/RetouchPlans.kt"

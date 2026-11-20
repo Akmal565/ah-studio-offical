@@ -201,7 +201,9 @@ data class MotionTrackingSettings(
     val trackBackward: Boolean = false,
     val featureMode: MotionFeatureType = MotionFeatureType.ROTATION_SCALE,
     val bodyRegion: BodyTrackingFeature = BodyTrackingFeature.FULL_BODY,
-    val clipSourceStartUs: Long = 0L
+    val clipSourceStartUs: Long = 0L,
+    /** Planar stabilizer only: sample at the nominal source cadence instead of the adaptive tracking budget. */
+    val stabilizationFps: Float? = null
 )
 
 data class MotionTrackingUiState(

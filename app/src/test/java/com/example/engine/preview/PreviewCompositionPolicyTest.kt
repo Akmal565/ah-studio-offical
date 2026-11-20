@@ -26,6 +26,15 @@ class PreviewCompositionPolicyTest {
     VideoClip(id = id, uri = "file:///$id.mp4", name = id, chromaKey = chroma, isBackgroundRemoved = bgRemoved)
 
   @Test
+  fun stabilizationAloneUsesTheExportRendererUntilRemoved() {
+    val video = clip("a").copy(stabilize = "v3|0.600|1.0200|0,0,0,0,1,0,0,0,0,0.01,0")
+    val timeline = Timeline(videoClips = listOf(video))
+    assertTrue(PreviewCompositionPolicy.requiresCompositor(timeline))
+    assertTrue(PreviewCompositionPolicy.explain(timeline, false, false, false, true).contains("stabilization"))
+    assertFalse(PreviewCompositionPolicy.requiresCompositor(timeline.copy(videoClips = listOf(video.copy(stabilize = null)))))
+  }
+
+  @Test
   fun aProjectWithNoPerPixelEffectStaysOnThePlayerPath() {
     val timeline = Timeline(videoClips = listOf(clip("a")))
     assertFalse(PreviewCompositionPolicy.requiresCompositor(timeline))

@@ -207,7 +207,11 @@ object TrackingSampler {
         return requested.coerceIn(8, 60).coerceAtMost(cap)
     }
 
-    fun trackTimeStepUs(durationUs: Long, requestedFps: Int): Long {
+    fun trackTimeStepUs(durationUs: Long, requestedFps: Int, stabilizationFps: Float? = null): Long {
+        if (stabilizationFps != null) {
+            val fps = stabilizationFps.takeIf { it.isFinite() && it > 0f } ?: 30f
+            return Math.round(1_000_000.0 / fps.coerceIn(1f, 240f))
+        }
         val fps = adaptiveAccuracyFps(durationUs, requestedFps)
         return (1_000_000L / fps.toLong()).coerceAtLeast(1L)
     }

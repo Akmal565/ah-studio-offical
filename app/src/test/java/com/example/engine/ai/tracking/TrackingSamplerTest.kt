@@ -9,6 +9,13 @@ import org.junit.Test
 class TrackingSamplerTest {
 
     @Test
+    fun stabilizerUsesSourceCadenceEvenOnLongClips() {
+        assertEquals(16_667L, TrackingSampler.trackTimeStepUs(90_000_000L, 24, 60f))
+        assertEquals(41_708L, TrackingSampler.trackTimeStepUs(90_000_000L, 24, 23.976f))
+        assertEquals(33_333L, TrackingSampler.trackTimeStepUs(90_000_000L, 24, Float.NaN))
+    }
+
+    @Test
     fun initialScanIsSparseAndStartsAtPlayhead() {
         val times = TrackingSampler.initialScanTimes(
             startUs = 1_000_000L,

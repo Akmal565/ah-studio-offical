@@ -36,6 +36,7 @@ import com.example.engine.effects.media3.PreviewLookPolicy
 object PreviewCoveragePolicy {
 
   fun requiresComposition(timeline: Timeline): Boolean {
+    if (timeline.videoClips.any { !it.stabilize.isNullOrBlank() }) return true
     val clips = timeline.videoClips + timeline.overlayClips
     // Master Retouch (skin / sculpt / eyes-lips / makeup / hair / lighting) renders ONLY in the
     // compositor stage; without this term a retouched project would preview through the plain

@@ -135,6 +135,20 @@ class StabilizerWarpTest {
   }
 
   @Test
+  fun missingOrInvalidBandSamplesDoNotBendTheFrame() {
+    val path = vibrationPath(80).toMutableList()
+    path[31] = path[31].copy(bandMotion = emptyList())
+    path[32] = path[32].copy(bandMotion = List(12) { Float.NaN })
+    val corr = Stabilizer.solve(path, 0.5f, warp = true)
+    for (i in 31..32) {
+      assertEquals(0f, corr[i].rsX2, 0f)
+      assertEquals(0f, corr[i].rsY2, 0f)
+    }
+    assertTrue(corr.all { it.rsX.isFinite() && it.dx.isFinite() })
+    assertTrue(corr.drop(40).any { kotlin.math.abs(it.rsX2) > 5e-4f })
+  }
+
+  @Test
   fun withoutBandMotionThereIsNoCurvedTerm() {
     val path = List(30) { key(it, it * 0.004f, 0f) }
     Stabilizer.solve(path, 0.6f, warp = true).forEach {

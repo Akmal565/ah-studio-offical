@@ -9,7 +9,7 @@ import kotlin.math.abs
  * so tracking survives save / undo / panel close and is sampled identically in preview and export.
  *
  * Format:
- * `v1|clipId|CATEGORY|startUs|endUs|targetId|ts,cx,cy,sx,sy,rot,conf[~lx:ly,...][@x:y,...];...`
+ * `v1|clipId|CATEGORY|startUs|endUs|targetId|ts,cx,cy,sx,sy,rot,conf[,bandDx0,bandDy0,...][~lx:ly,...][@x:y,...];...`
  */
 object MotionTrackCodec {
 
@@ -36,6 +36,8 @@ object MotionTrackCodec {
                 .append(fmt(kf.scaleY)).append(',')
                 .append(fmt(kf.rotationDeg, 3)).append(',')
                 .append(fmt(kf.confidence, 3))
+            // Append to the numeric prefix: older readers consume the first seven fields only.
+            for (d in kf.bandMotion) sb.append(',').append(d)
             if (kf.landmarkPoints.isNotEmpty()) {
                 sb.append('~')
                 kf.landmarkPoints.forEachIndexed { li, p ->
@@ -127,7 +129,8 @@ object MotionTrackCodec {
             rotationDeg = nums[5].toFloat(),
             confidence = nums[6].toFloat(),
             landmarkPoints = landmarks,
-            cornerPin = pin
+            cornerPin = pin,
+            bandMotion = nums.drop(7).map { it.toFloat() }
         )
     }
 

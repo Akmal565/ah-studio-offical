@@ -52,6 +52,8 @@ import com.ahstudio.captions.android.CaptionsGraphHolder
 import com.ahstudio.captions.engine.AutoCaptionOptions
 import com.ahstudio.captions.engine.CaptionGenerationState
 import com.example.engine.ai.*
+import com.example.engine.ai.tracking.Stabilizer
+import com.example.engine.ai.tracking.StabilizeCodec
 import com.example.engine.ai.tracking.TrackingSampler
 import com.example.engine.ai.cutout.BgRemoveCodec
 import com.example.engine.ai.cutout.BgRemoveParams
@@ -132,6 +134,13 @@ enum class EditorToolbarTab {
    */
   AUDIO_EFFECTS
 }
+
+data class StabilizeAnalysisState(
+  val clipId: String? = null,
+  val running: Boolean = false,
+  val progress: Float = 0f,
+  val message: String = ""
+)
 
 class StudioViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -2891,7 +2900,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     pushFaceDeformToRenderer(clipId)
   }
 
-  /** Applies a one-tap preset (all six reshape values at once). */
+  private val _stabilizeAnalysis = MutableStateFlow(StabilizeAnalysisState())
+  val stabilizeAnalysis = _stabilizeAnalysis.asStateFlow()
   private var stabilizeJob: Job? = null
 
   /** Stabilization smoothness (0 = light, 1 = very smooth) chosen in the Stabilize dialog; default 0.6. */
@@ -2909,36 +2919,35 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   val stabilizeReadoutMs: StateFlow<Float> = _stabilizeReadoutMs
   fun setStabilizeReadoutMs(value: Float) { _stabilizeReadoutMs.value = value.coerceIn(1f, 60f) }
 
-  /**
-   * Toggles Warp Stabilization on the selected video clip.
-   * Off -> tracks the whole frame (pyramidal Lucas-Kanade + RANSAC similarity), solves the smoothed camera
-   * path with [com.example.engine.ai.tracking.Stabilizer] and stores the corrections on the clip, so the
-   * preview and the export both render the steadied footage. On -> removes it.
-   * [onStatus] receives short user-facing messages (progress, result, errors) on the main thread.
-   */
-  fun toggleStabilization(smoothness: Float = _stabilizeSmoothness.value, onStatus: (String) -> Unit) {
-    val clip = getSelectedVideoClip()
-    if (clip == null) {
-      onStatus("Select a video clip first")
-      return
+  fun cancelStabilization() { stabilizeJob?.cancel() }
+
+  fun removeStabilization(clipId: String) {
+    if (_stabilizeAnalysis.value.running) return
+    val removed = timelineEngine.setClipStabilization(clipId, null)
+    _stabilizeAnalysis.value = StabilizeAnalysisState(clipId, message =
+      if (removed) "Stabilization removed" else "Clip was removed or locked")
+  }
+
+  fun analyzeStabilization(clipId: String) {
+    if (_stabilizeAnalysis.value.running) return
+    fun finish(message: String) { _stabilizeAnalysis.value = StabilizeAnalysisState(clipId, message = message) }
+    val clip = timelineEngine.timeline.value.videoClips.find { it.id == clipId && it.isVideo }
+      ?: return finish("Select a video clip first")
+    if (clip.isLocked || com.example.engine.timeline.TimelineTrackLocks.isLocked(timelineEngine.timeline.value, TrackType.MAIN_VIDEO, clip.trackIndex)) {
+      return finish("Unlock the clip and track first")
     }
-    if (clip.stabilize != null) {
-      timelineEngine.setClipStabilization(clip.id, null)
-      onStatus("Stabilization removed")
-      return
-    }
-    if (stabilizeJob?.isActive == true) {
-      onStatus("Stabilization is already analysing...")
-      return
-    }
+    val projectId = _activeProjectId.value
+    val smoothness = _stabilizeSmoothness.value
     val warpFix = _stabilizeWarpFix.value
     val readoutUs = _stabilizeReadoutMs.value * 1000.0
+    val working = StabilizeAnalysisState(clipId, running = true, message = "Analysing camera motion…")
+    _stabilizeAnalysis.value = working
     stabilizeJob = viewModelScope.launch {
       try {
-        onStatus("Analysing camera motion...")
         val startUs = clip.sourceStartMs * 1000L
-        val durationUs = (clip.sourceEndMs - clip.sourceStartMs).coerceAtLeast(100L) * 1000L
-        val result = motionTrackerEngine.analyzeMotion(
+        val durationUs = (clip.sourceEndMs - clip.sourceStartMs).coerceAtLeast(1L) * 1000L
+        // The tracker owns mutable pixel scratch; don't share it with live object/face tracking.
+        val result = MotionTrackerEngine().analyzeMotion(
           context = getApplication(),
           videoUri = clip.uri,
           targetClipId = clip.id,
@@ -2949,27 +2958,38 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           // smoothingFactor 0: the raw (shaky) camera path is what the stabilizer has to measure.
           settings = MotionTrackingSettings(
             // Rolling-shutter (jelly) measurement needs the real frame spacing: sample every source frame.
-            accuracyFps = if (warpFix) clip.frameRate.toInt().coerceIn(12, 60) else 24,
+            accuracyFps = 24,
+            stabilizationFps = if (warpFix) clip.frameRate else null,
             smoothingFactor = 0f,
             featureMode = if (warpFix) MotionFeatureType.PLANAR else MotionFeatureType.ROTATION_SCALE
           ),
-          onProgress = { p, _, _ -> onStatus("Stabilizing ${(p * 100).toInt()}%") }
+          onProgress = { p, message, _ ->
+            _stabilizeAnalysis.value = working.copy(progress = p.coerceIn(0f, 1f), message = message)
+          }
         )
-        if (result.keyframes.size < 5) {
-          onStatus("Not enough detail in this clip to stabilize")
+        if (result.keyframes.count { it.confidence > 0.22f } < 5) {
+          finish("Not enough trackable detail to stabilize this clip")
           return@launch
         }
-        val corrections = com.example.engine.ai.tracking.Stabilizer.solve(result.keyframes, smoothness, warp = warpFix, readoutUs = readoutUs)
-        val data = com.example.engine.ai.tracking.StabilizeCodec.build(smoothness, corrections)
-        if (timelineEngine.setClipStabilization(clip.id, com.example.engine.ai.tracking.StabilizeCodec.encode(data))) {
-          onStatus("Stabilized (zoom ${"%.0f".format((data.zoom - 1f) * 100)}% to hide edges)")
-        } else {
-          onStatus("Clip was removed before stabilization finished")
+        _stabilizeAnalysis.value = working.copy(progress = 1f, message = "Fitting camera correction…")
+        val (encoded, zoom) = withContext(Dispatchers.Default) {
+          val corrections = Stabilizer.solve(result.keyframes, smoothness, warp = warpFix, readoutUs = readoutUs)
+          val data = StabilizeCodec.build(smoothness, corrections)
+          StabilizeCodec.encode(data) to data.zoom
         }
+        val current = timelineEngine.timeline.value.videoClips.find { it.id == clipId }
+        if (_activeProjectId.value != projectId || current == null || current.uri != clip.uri ||
+          current.sourceStartMs != clip.sourceStartMs || current.sourceEndMs != clip.sourceEndMs ||
+          current.stabilize != clip.stabilize) {
+          finish("Clip changed during analysis; correction not applied")
+        } else if (timelineEngine.setClipStabilization(clipId, encoded)) {
+          finish("Stabilized · ${"%.0f".format((zoom - 1f) * 100)}% zoom to hide edges")
+        } else finish("Clip was removed or locked")
       } catch (e: kotlinx.coroutines.CancellationException) {
+        finish("Analysis cancelled; clip unchanged")
         throw e
       } catch (e: Exception) {
-        onStatus("Stabilization failed: ${e.localizedMessage ?: "unknown error"}")
+        finish("Stabilization failed: ${e.localizedMessage ?: "unknown error"}")
       }
     }
   }

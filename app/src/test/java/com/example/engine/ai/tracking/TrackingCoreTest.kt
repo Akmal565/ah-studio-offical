@@ -87,6 +87,25 @@ class TrackingCoreTest {
     // ---------- Lucas-Kanade ----------
 
     @Test
+    fun planarTrackMeasuresTopToBottomBandMotionInNdc() {
+        val ref = texture()
+        val w = ref.width
+        val h = ref.height
+        val region = listOf(Point2(8f, 8f), Point2(w - 8f, 8f), Point2(w - 8f, h - 8f), Point2(8f, h - 8f))
+        val tracker = PlaneTracker(ref, region, PlaneModel.HOMOGRAPHY, maxFeatures = 140)
+        // Content moves right near the bottom, left near the top, and down everywhere.
+        val shifted = GrayImage(w, h, FloatArray(w * h) { idx ->
+            val y = idx / w
+            ref.sample(idx % w - (y.toFloat() / h - 0.5f) * 4f, y - 1f)
+        })
+        val frame = tracker.process(shifted)
+        val bands = TrackFrameConverter(region, w, h).toKeyframe(41_667L, frame, true).bandMotion
+        assertEquals(2 * TRACK_ROW_BANDS, bands.size)
+        assertTrue(bands[0] < -0.003f && bands[bands.size - 2] > 0.003f)
+        for (j in 0 until TRACK_ROW_BANDS) assertEquals(-2f / h, bands[2 * j + 1], 0.003f)
+    }
+
+    @Test
     fun lucasKanadeRecoversSubPixelTranslation() {
         val img = texture()
         val moved = warp(img, similarity(2.37, -1.61, 0.0, 1.0))

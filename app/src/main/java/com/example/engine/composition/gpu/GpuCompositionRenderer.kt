@@ -1807,8 +1807,10 @@ class GpuCompositionRenderer(private val context: Context) {
       if (com.example.engine.ai.tracking.StabilizeCodec.hasWarp(c)) {
         // Rolling-shutter skew/stretch + perspective correction (acts on screen coordinates, before shift/rotate).
         com.example.engine.ai.tracking.StabilizeCodec.warpMatrix(c, stabWarpMatrix)
-        Matrix.multiplyMM(stabTmpMatrix, 0, mvpMatrix, 0, stabWarpMatrix, 0)
-        System.arraycopy(stabTmpMatrix, 0, mvpMatrix, 0, 16)
+        if (!useRowWarp) {
+          Matrix.multiplyMM(stabTmpMatrix, 0, mvpMatrix, 0, stabWarpMatrix, 0)
+          System.arraycopy(stabTmpMatrix, 0, mvpMatrix, 0, 16)
+        }
       }
       Matrix.scaleM(mvpMatrix, 0, z, z, 1f)
     }
@@ -1980,6 +1982,9 @@ class GpuCompositionRenderer(private val context: Context) {
     }
     try {
       if (useRowWarp) {
+        uniforms.location("uWarpMatrix").let {
+          if (it >= 0) GLES20.glUniformMatrix4fv(it, 1, false, stabWarpMatrix, 0)
+        }
         uniforms.location("uOuterMatrix").let {
           if (it >= 0) GLES20.glUniformMatrix4fv(it, 1, false, stabOuterMatrix, 0)
         }
@@ -2001,8 +2006,10 @@ class GpuCompositionRenderer(private val context: Context) {
     )
     if (targetFbo === fboMain2D && clip != null) {
       val finalMvp = FloatArray(16)
-      if (useRowWarp) Matrix.multiplyMM(finalMvp, 0, stabOuterMatrix, 0, mvpMatrix, 0)
-      else System.arraycopy(mvpMatrix, 0, finalMvp, 0, 16)
+      if (useRowWarp) {
+        Matrix.multiplyMM(stabTmpMatrix, 0, stabOuterMatrix, 0, stabWarpMatrix, 0)
+        Matrix.multiplyMM(finalMvp, 0, stabTmpMatrix, 0, mvpMatrix, 0)
+      } else System.arraycopy(mvpMatrix, 0, finalMvp, 0, 16)
       mainGeometry = MainGeometry(
         FaceWarpMapper.Placement.fromRenderMatrix(
           viewportWidth, viewportHeight, if (isOes) clip.naturalRotation else 0, finalMvp

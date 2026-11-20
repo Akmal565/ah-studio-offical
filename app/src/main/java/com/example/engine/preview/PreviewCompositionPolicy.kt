@@ -63,6 +63,7 @@ object PreviewCompositionPolicy {
     val arranged = timeline.visualLayerOrder.isNotEmpty() || timeline.shapeClips.isNotEmpty()
     val required = arranged || chromaKeyed || covered
     val effectGate = if (arranged) "visual layer arrangement"
+    else if (timeline.videoClips.any { !it.stabilize.isNullOrBlank() }) "video stabilization"
     else if (retouched && !chromaKeyed && !lookGated)
       "Master Retouch (skin / sculpt / eyes-lips / makeup / hair / lighting)"
     else if (chromaKeyed && covered && !lookGated)

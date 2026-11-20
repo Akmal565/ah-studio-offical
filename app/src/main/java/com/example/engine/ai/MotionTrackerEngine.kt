@@ -165,7 +165,7 @@ class MotionTrackerEngine {
             region = initialBox,
             startUs = startUs,
             durationUs = durationUs,
-            mode = "${settings.featureMode.name}:${settings.bodyRegion.name}"
+            mode = settings.toString()
         )
 
         MotionTrackingCache.get(cacheKey)?.let { cached ->
@@ -177,7 +177,7 @@ class MotionTrackerEngine {
         // Wait out any in-flight detector warm-up BEFORE the first ML Kit call: detectors
         // throw on overlapping process() calls, so the lock scan would otherwise race the
         // warm-up pass and every frame would report a detector error.
-        MlKitDetectorPool.awaitWarmUp()
+        if (category != TrackingCategory.MOTION) MlKitDetectorPool.awaitWarmUp()
 
         val progress = TrackingSampler.ProgressGate()
         val keyframes = mutableListOf<MotionKeyframe>()
@@ -1302,12 +1302,12 @@ class MotionTrackerEngine {
         isPaused: () -> Boolean = { false }
     ): Boolean {
         val safeDurationUs = durationUs.coerceAtLeast(1L)
-        val timeStepUs = TrackingSampler.trackTimeStepUs(safeDurationUs, settings.accuracyFps)
+        val timeStepUs = TrackingSampler.trackTimeStepUs(safeDurationUs, settings.accuracyFps, settings.stabilizationFps)
         val endUs = startUs + safeDurationUs
         val totalFrames = (((endUs - startUs) / timeStepUs).coerceAtLeast(1L) + 1L).toInt()
 
         val (reqW, reqH) = frameSize(retriever, TrackingSampler.FEATURE_WIDTH)
-        val ref = frameGray(retriever, startUs, reqW, reqH, closestSync = true)
+        val ref = frameGray(retriever, startUs, reqW, reqH, closestSync = settings.stabilizationFps == null)
         if (ref == null) {
             report(0f, "Failed to read video frame at start time", TrackingEngineState.FAILED, true)
             return true
@@ -1369,11 +1369,12 @@ class MotionTrackerEngine {
                                 timestampUs = currentUs,
                                 centerX = predicted.centerX,
                                 centerY = predicted.centerY,
-                                confidence = 0.22f
+                                confidence = 0.22f,
+                                bandMotion = emptyList()
                             )
                         )
                     } else if (lastGood != null) {
-                        keyframes.add(lastGood.copy(timestampUs = currentUs, confidence = 0.12f))
+                        keyframes.add(lastGood.copy(timestampUs = currentUs, confidence = 0.12f, bandMotion = emptyList()))
                     }
                     if (TrackingSampler.isUnrecoverableYet(consecutiveLosses) &&
                         consecutiveLosses == TrackingSampler.RECOVERY_WINDOW_FRAMES

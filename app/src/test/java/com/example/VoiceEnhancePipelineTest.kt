@@ -48,6 +48,13 @@ class VoiceEnhancePipelineTest {
     return sqrt(sumSq / pcm.size).toFloat()
   }
 
+  private fun rmsLinearF(pcm: FloatArray): Float {
+    if (pcm.isEmpty()) return 0f
+    var sumSq = 0.0
+    for (v in pcm) sumSq += v.toDouble() * v
+    return sqrt(sumSq / pcm.size).toFloat()
+  }
+
   // -------------------------------------------------------------------------------------------
   // Offline boost (export + preview bake)
   // -------------------------------------------------------------------------------------------
@@ -138,7 +145,7 @@ class VoiceEnhancePipelineTest {
       written += perBlock
     }
     val offlineRms = rmsLinear(offline)
-    val streamedRms = rmsLinear(streamed)
+    val streamedRms = rmsLinearF(streamed)
     assertTrue(
       "Streaming loudness must track the offline stage (offline=$offlineRms streamed=$streamedRms)",
       streamedRms >= offlineRms * 0.75f && streamedRms <= offlineRms * 1.34f

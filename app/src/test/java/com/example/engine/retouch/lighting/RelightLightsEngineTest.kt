@@ -235,14 +235,91 @@ class RelightLightsEngineTest {
   }
 
   @Test
-  fun faceTrackedLightAloneDoesNotEmitManualLightingWithoutFaces() {
+  fun faceTrackedLightEmitsFallbackLightingWithoutFaces() {
+    // Relighting is a clip-level choice: with NO detected face the light must still render on
+    // every frame (resolved by the stage against the fallback face anchor) - only the
+    // face-masked directional grade goes silent. The old contract (plan empty, lights dropped)
+    // made relighting presets flicker on/off across the clip; it was removed intentionally.
     val faceBound = light(id = "f1", mode = RelightSource.MODE_FACE)
     val state = RetouchState(
       faces = mapOf("primary" to RetouchFaceState(lighting = RetouchLightingState(lights = listOf(faceBound)))),
     )
     val plan = RetouchFrameProcessor.buildPlan("c", 0L, state, registry(), emptyList(), null, 0L)
-    assertNull(plan.manualLighting)
-    assertTrue(plan.isEmpty)
+    assertNotNull("face-anchored light must ride the fallback path with 0 detected faces", plan.manualLighting)
+    assertEquals(1, plan.manualLighting!!.lights.size)
+    assertEquals("f1", plan.manualLighting!!.lights[0].id)
+    assertTrue(plan.manualLighting!!.lights[0].bindFace)
+    assertFalse(plan.isEmpty)
+  }
+
+  @Test
+  fun faceAnchoredLightIsNotDuplicatedIntoManualLightingWhenFaceIsDetected() {
+    // When a face plan successfully emits the light, the fallback path must NOT emit it again.
+    val faceBound = light(id = "f1", mode = RelightSource.MODE_FACE)
+    val state = RetouchState(
+      faces = mapOf("primary" to RetouchFaceState(lighting = RetouchLightingState(lights = listOf(faceBound)))),
+    )
+    val plan = RetouchFrameProcessor.buildPlan("c", 0L, state, registry(), listOf(approximateMesh()), null, 0L)
+    assertEquals(1, plan.faces.size)
+    assertEquals(1, plan.faces[0].lighting!!.lights.size)
+    assertNull("light already owned by a face plan must not also be in the fallback plan", plan.manualLighting)
+  }
+
+  @Test
+  fun mixedModeLightsBothRenderWithoutFaces() {
+    val faceBound = light(id = "f1", mode = RelightSource.MODE_FACE)
+    val manual = light(id = "m1", mode = RelightSource.MODE_MANUAL)
+    val state = RetouchState(
+      faces = mapOf("primary" to RetouchFaceState(lighting = RetouchLightingState(lights = listOf(faceBound, manual)))),
+    )
+    val plan = RetouchFrameProcessor.buildPlan("c", 0L, state, registry(), emptyList(), null, 0L)
+    assertNotNull(plan.manualLighting)
+    assertEquals(listOf("f1", "m1"), plan.manualLighting!!.lights.map { it.id })
+    assertFalse(plan.isEmpty)
+  }
+
+  @Test
+  fun relightingSurvivesBodyPoseOpsWithoutFaceMesh() {
+    val state = RetouchState(faces = mapOf("primary" to RetouchFaceState(
+      body = mapOf("arm_slim" to 0.8f),
+      lighting = RetouchLightingState(lights = listOf(light(id = "f1", mode = RelightSource.MODE_FACE))),
+    )))
+    val pose = com.example.engine.effects.BodyPose(
+      leftShoulder = com.ahstudio.face.core.Vec2(0.3f, 0.4f), rightShoulder = null,
+      leftHip = null, rightHip = null, leftKnee = null, rightKnee = null,
+      leftAnkle = null, rightAnkle = null,
+      leftElbow = com.ahstudio.face.core.Vec2(0.2f, 0.6f),
+    )
+    val plan = RetouchFrameProcessor.buildPlan("c", 1000L, state, registry(), emptyList(), pose, 1000L)
+    assertNotNull(plan.manualLighting)
+    assertEquals("f1", plan.manualLighting!!.lights.single().id)
+    assertTrue(plan.notes.any { it.contains("body reshape skipped") })
+  }
+
+  @Test
+  fun faceFallbackAnchorDefaultsAndHold() {
+    RelightLayoutCache.clear()
+    val fb = RelightLayoutCache.faceFallbackFor("clipA")
+    assertEquals(RelightLayoutCache.FALLBACK_FACE_CENTER_X, fb.faceCenterX, 1e-6f)
+    assertEquals(RelightLayoutCache.FALLBACK_FACE_CENTER_Y, fb.faceCenterY, 1e-6f)
+    assertEquals(RelightLayoutCache.FALLBACK_FACE_WIDTH_UV, fb.faceWidthUv, 1e-6f)
+    assertEquals(RelightLayoutCache.FALLBACK_FACE_HEIGHT_UV, fb.faceHeightUv, 1e-6f)
+    // A clip-matched layout (where the face was last seen) becomes the held fallback.
+    RelightLayoutCache.publish(
+      RelightLayoutCache.Layout(
+        lights = emptyList(),
+        faceCenterX = 0.3f, faceCenterY = 0.7f, faceWidthUv = 0.22f, faceHeightUv = 0.31f,
+        frameWidth = 1920, frameHeight = 1080, clipId = "clipA",
+      )
+    )
+    val held = RelightLayoutCache.faceFallbackFor("clipA")
+    assertEquals(0.3f, held.faceCenterX, 1e-6f)
+    assertEquals(0.7f, held.faceCenterY, 1e-6f)
+    assertEquals(0.22f, held.faceWidthUv, 1e-6f)
+    // A DIFFERENT clip does not inherit clipA's anchor.
+    val other = RelightLayoutCache.faceFallbackFor("clipB")
+    assertEquals(RelightLayoutCache.FALLBACK_FACE_CENTER_X, other.faceCenterX, 1e-6f)
+    RelightLayoutCache.clear()
   }
 
   @Test

@@ -3,6 +3,18 @@ package com.example.engine.retouch.lighting
 import com.example.engine.retouch.video.PositionalLight
 
 /**
+ * Fallback face geometry (vUv space) used to place FACE-anchored lights on frames where no
+ * face is detected (preview warm gaps, occluded/profile faces, faceless stretches). Without it,
+ * a relighting preset would vanish on exactly those frames. y-up, like everything else here.
+ */
+data class FaceAnchorFallback(
+  val faceCenterX: Float,
+  val faceCenterY: Float,
+  val faceWidthUv: Float,
+  val faceHeightUv: Float,
+)
+
+/**
  * Volatile bridge from the GL thread (RetouchStage) to the UI thread (the relight handle
  * overlay): the RESOLVED light layout of the last rendered frame.
  *
@@ -13,8 +25,39 @@ import com.example.engine.retouch.video.PositionalLight
  * allocation on the render path beyond the published list.
  *
  * Coordinates: normalized frame space, y up (vUv space) - identical to the shader inputs.
+ *
+ * When a frame carries NO detected face, [Layout] reports the fallback anchor
+ * ([faceFallbackFor]) instead of the real face geometry - the handles must appear exactly
+ * where the fallback-anchored lights render.
  */
 object RelightLayoutCache {
+
+  /** Default fallback anchor: frame-horizontal center, upper-middle (typical portrait face). */
+  const val FALLBACK_FACE_CENTER_X = 0.5f
+  const val FALLBACK_FACE_CENTER_Y = 0.60f
+  const val FALLBACK_FACE_WIDTH_UV = 0.35f
+  const val FALLBACK_FACE_HEIGHT_UV = 0.44f
+
+  /**
+   * The anchor face-anchored lights resolve against when the frame carries NO detected face.
+   * Prefers the last clip-matched layout (where the face was last seen - the same hold semantics
+   * the mesh cache uses for short detection gaps); falls back to the fixed default anchor so a
+   * relighting preset ALWAYS renders somewhere sane for the whole clip.
+   */
+  fun faceFallbackFor(clipId: String?): FaceAnchorFallback {
+    val last = layout
+    if (last != null && clipId != null &&
+      (last.clipId == clipId || last.clipId.isEmpty()) &&
+      last.faceWidthUv > 1e-4f && last.faceHeightUv > 1e-4f
+    ) {
+      return FaceAnchorFallback(last.faceCenterX, last.faceCenterY, last.faceWidthUv, last.faceHeightUv)
+    }
+    return FaceAnchorFallback(
+      FALLBACK_FACE_CENTER_X, FALLBACK_FACE_CENTER_Y,
+      FALLBACK_FACE_WIDTH_UV, FALLBACK_FACE_HEIGHT_UV,
+    )
+  }
+
 
   /** One resolved light as the UI overlay needs it (shape + look for the handle sizes). */
   data class Resolved(

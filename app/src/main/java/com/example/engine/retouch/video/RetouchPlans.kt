@@ -17,7 +17,9 @@ data class FrameRetouchPlan(
   val faces: List<FaceRetouchPlan>,
   val cleanup: CleanupPlan?,
   val notes: List<String> = emptyList(),
-  /** Manual positional lights when no face mesh matched (or face-less frames). */
+  /** Ambient positional lights with no owning face plan this frame (no detected face, or every
+   *  detected face bound to a different slot). Face-anchored lights ride along and are resolved
+   *  by the stage against the fallback face anchor, so relighting shows across the whole clip. */
   val manualLighting: LightingPlan? = null,
 ) {
   val isEmpty: Boolean get() = faces.all { it.isInactive } && cleanup == null && manualLighting == null

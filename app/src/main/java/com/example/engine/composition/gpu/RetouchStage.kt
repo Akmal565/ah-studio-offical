@@ -345,6 +345,15 @@ class RetouchStage {
       }
       plan.manualLighting?.let { manual ->
         if (programs.light) {
+          // Publish the SAME fallback anchor the pass resolved against, so the UI handles
+          // land exactly where the lights rendered (and the next detection-less frame holds
+          // the same anchor instead of jumping).
+          val fb = com.example.engine.retouch.lighting.RelightLayoutCache.faceFallbackFor(clip.id)
+          if (plan.faces.none { it.lighting != null }) {
+            lastLayoutCenter = fb.faceCenterX to fb.faceCenterY
+            lastLayoutFaceW = fb.faceWidthUv.coerceAtLeast(1e-5f)
+            lastLayoutFaceH = fb.faceHeightUv.coerceAtLeast(1e-5f)
+          }
           tex = applyLightingPass(
             light = manual,
             face = null,
@@ -357,6 +366,7 @@ class RetouchStage {
             master = plan.masterIntensity,
             feather = plan.maskFeather,
             publishedLights = publishedLights,
+            clipId = clip.id,
           )
         }
       }
@@ -771,6 +781,7 @@ class RetouchStage {
         master = master,
         feather = feather,
         publishedLights = publishedLights,
+        clipId = clip.id,
       )
     }
 
@@ -789,20 +800,29 @@ class RetouchStage {
     master: Float,
     feather: Float,
     publishedLights: MutableList<com.example.engine.retouch.lighting.RelightLayoutCache.Resolved>,
+    clipId: String? = null,
   ): Int {
     val hasMasks = face != null && masks != null
+    // ANCHOR FOR FACE-BOUND LIGHTS: the real face geometry when this frame has a mesh, the
+    // clip-matched last-known fallback (else the documented default anchor) when it does not.
+    // Relighting is a clip-level choice - it must light every frame of the clip, so a frame
+    // without detection resolves the light against the fallback instead of dropping it.
+    var faceWUv: Float
+    var faceHUv: Float
+    var fc0: Pair<Float, Float>
     val b = face?.mesh?.bounds
-    val faceWUv = if (b != null) {
-      (faceUvX(b[2], placement, width) - faceUvX(b[0], placement, width)).coerceAtLeast(1e-5f)
-    } else 0.3f
-    val faceHUv = if (b != null) {
+    if (face != null && b != null) {
+      faceWUv = (faceUvX(b[2], placement, width) - faceUvX(b[0], placement, width)).coerceAtLeast(1e-5f)
       val fTop = faceUv(b[0], b[1], placement, width, height).second
       val fBot = faceUv(b[0], b[3], placement, width, height).second
-      kotlin.math.abs(fBot - fTop).coerceAtLeast(1e-5f)
-    } else 0.4f
-    val fc0 = if (face != null) {
-      faceUv(face.mesh.centerX(), face.mesh.centerY(), placement, width, height)
-    } else (0.5f to 0.5f)
+      faceHUv = kotlin.math.abs(fBot - fTop).coerceAtLeast(1e-5f)
+      fc0 = faceUv(face.mesh.centerX(), face.mesh.centerY(), placement, width, height)
+    } else {
+      val fb = com.example.engine.retouch.lighting.RelightLayoutCache.faceFallbackFor(clipId)
+      faceWUv = fb.faceWidthUv.coerceAtLeast(1e-5f)
+      faceHUv = fb.faceHeightUv.coerceAtLeast(1e-5f)
+      fc0 = fb.faceCenterX to fb.faceCenterY
+    }
     val resolvedLights = light.lights.take(com.example.engine.retouch.lighting.RelightLights.MAX_LIGHTS)
     var n = 0
     java.util.Arrays.fill(lightPosArr, 0f)
@@ -811,7 +831,8 @@ class RetouchStage {
     java.util.Arrays.fill(lightColorArr, 0f)
     for (l in resolvedLights) {
       if (!l.isActive()) continue
-      if (l.bindFace && !hasMasks) continue
+      // Face-bound lights render with the frame's anchor (real face geometry, or the fallback
+      // anchor on detection-less frames) - never skipped outright.
       val (cx, cy) = com.example.engine.retouch.lighting.RelightLayoutCache.resolveCenter(
         l, fc0.first, fc0.second, faceWUv, faceHUv,
       )

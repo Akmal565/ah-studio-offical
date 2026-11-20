@@ -161,6 +161,7 @@ object RetouchFrameProcessor {
 
     // Body: pose-driven plan (independent of faces; one body per frame).
     var hasBodyChannels = false
+    var bodyOpsSkipped = false
     val bodyState = state.faces.values.firstOrNull { f -> f.body.values.any { it != 0f } }
     if (bodyState != null) {
       val bodyPlan = BodyRetouchEngine.build(
@@ -185,11 +186,8 @@ object RetouchFrameProcessor {
             skin = null, beauty = null, makeup = null, hair = null, lighting = null,
           )
         } else {
-          // No geometry at all: the body ops cannot be anchored - report honestly.
-          return FrameRetouchPlan(
-            clipId, timelinePosMs, master, feather, registry.evaluationOrder(state.order).map { it.id },
-            emptyList(), null, listOf("body reshape skipped: no pose detected")
-          )
+          // No mesh to carry body ops. Keep evaluating independent cleanup and relighting.
+          bodyOpsSkipped = true
         }
       }
     }
@@ -203,23 +201,23 @@ object RetouchFrameProcessor {
     } else null
 
     val activeOrder = registry.evaluationOrder(state.order)
-    // Manual positional lights (MODE_MANUAL) do not depend on a detected face mesh: if no
-    // face mesh matched a slot carrying manual lights (e.g. face-less frame or occluded face),
-    // still evaluate them into `manualLighting` so they render on both preview and export.
+    // Positional lights that no face plan emitted this frame — whether because NO face mesh
+    // was detected at all, or because this frame's detected faces were all bound to OTHER
+    // slots — still render. Relighting presets are a clip-level choice: they must show on
+    // every frame of the clip, not only on frames with a live detection. Face-anchored
+    // lights without a mesh are resolved by the stage against the fallback face anchor
+    // (RelightLayoutCache.faceFallbackFor) instead of being dropped.
     val emittedLightIds = facePlans.asSequence()
       .mapNotNull { it.lighting }
       .flatMap { it.lights.asSequence() }
       .map { it.id }
       .toSet()
-    val unmatchedManualSources = state.faces.entries
+    val unmatchedSources = state.faces.entries
       .sortedBy { if (it.key == RetouchState.FACE_PRIMARY) "" else it.key }
       .flatMap { it.value.lighting.lights }
-      .filter {
-        it.mode == com.example.engine.retouch.state.RelightSource.MODE_MANUAL &&
-          it.id !in emittedLightIds
-      }
+      .filter { it.id !in emittedLightIds }
     val manualLights = com.example.engine.retouch.lighting.RelightLights.buildAll(
-      unmatchedManualSources, clipLocalMs,
+      unmatchedSources, clipLocalMs,
     )
     val manualLighting = if (manualLights.isNotEmpty()) {
       LightingPlan(
@@ -239,8 +237,9 @@ object RetouchFrameProcessor {
       order = activeOrder.map { it.id },
       faces = facePlans,
       cleanup = cleanupPlan,
+      notes = if (bodyOpsSkipped) listOf("body reshape skipped: no face mesh to carry pose ops") else emptyList(),
       manualLighting = manualLighting,
-    ).let { if (!hasBodyChannels && bodyState != null && facePlans.isEmpty() && cleanupPlan == null && manualLighting == null) {
+    ).let { if (!bodyOpsSkipped && !hasBodyChannels && bodyState != null && facePlans.isEmpty() && cleanupPlan == null && manualLighting == null) {
       // Nothing ended up renderable (e.g. body channels empty and no pose ops) - honest no-op.
       FrameRetouchPlan(clipId, timelinePosMs, master, feather, emptyList(), emptyList(), null)
     } else it }

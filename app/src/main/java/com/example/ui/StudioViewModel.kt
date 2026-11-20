@@ -3895,6 +3895,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     com.example.engine.retouch.RetouchEngineHost.applyToEngine(clipId, com.example.engine.retouch.state.RetouchState())
     com.example.engine.retouch.BrushMaskStore.invalidate(clipId)
     com.example.engine.retouch.cleanup.ObjectCleanupEngine.invalidate(clipId)
+    // SKIN PRESETS FIX (reveal, symmetric with commitRetouch): a reset of an off-screen clip
+    // must be visible too - the user pressed Reset on the clip the panel edits, so the preview
+    // must show exactly that clip's original picture.
+    revealClipForLookPreview(mediaClip(clipId))
     refreshCurrentFrame(preferClipId = clipId)
   }
 
@@ -4312,6 +4316,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       com.example.diagnostics.CrashReport.breadcrumb("retouch: first edit committed -> compositor switch")
     }
     ensureRetouchSources()
+    // SKIN PRESETS FIX (reveal-before-refresh, 2026-11-21): the panel edits the timeline-SELECTED
+    // clip (getSelectedRetouchClip prefers selectedClipIds / selectedElement; the playhead clip
+    // is only the fallback), while the live preview renders the clip under the PLAYHEAD. When
+    // that selection is stale (the clip was tapped earlier, then the user scrubbed away) or
+    // points at an off-screen overlay, every preset tap / slider tick / stroke wrote state to an
+    // INVISIBLE clip: the panel showed the preset applied while the preview changed nothing -
+    // the reported "skin presets select but nothing happens / face colour never changes" bug
+    // (reported twice). The Filters panel already solves exactly this with
+    // revealClipForLookPreview (seek the playhead onto the edited clip when it is off screen);
+    // retouch edits now reveal the same way, so an edit always lands on the frame the user is
+    // looking at. Self-limiting: after the first seek the clip is on screen and every later
+    // commit no-ops (revealClipForLookPreview returns early when the clip is under the playhead).
+    revealClipForLookPreview(mediaClip(clipId))
     val nonIdentity = !state.isIdentity()
     if (nonIdentity) {
       warmRetouchTimelineForClip(mediaClip(clipId))
@@ -4375,6 +4392,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       ensureRetouchSources()
       timelineEngine.timeline.value.videoClips.forEach { warmRetouchTimelineForClip(it) }
     }
+    // SKIN PRESETS FIX (reveal, symmetric with commitRetouch): "Apply to all" copies the edited
+    // clip's look everywhere - the preview must show the clip the look came FROM.
+    revealClipForLookPreview(mediaClip(sourceClipId))
     refreshCurrentFrame(preferClipId = sourceClipId)
     return true
   }

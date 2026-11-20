@@ -143,6 +143,14 @@ fun RetouchPanel(
     // faces["face_3"] entry that rendered NOTHING ("applied but nothing changes"). Primary is
     // the largest face on any clip, so it is always a valid default.
     viewModel.selectRetouchFace(com.example.engine.retouch.state.RetouchState.FACE_PRIMARY)
+    // SKIN PRESETS FIX (reveal on open / clip switch): the panel edits the timeline-SELECTED
+    // clip while the live preview renders the clip under the PLAYHEAD. When the selection is
+    // stale (tapped earlier, then scrubbed away) the two diverge and every preset tap / slider
+    // edit is written to an invisible clip - the reported "skin presets selected but the
+    // preview never changes" bug. Seek onto the edited clip the moment the panel opens or the
+    // edited clip changes, so what the user retouches is what they see. No-op when the clip is
+    // already on screen (revealClipForLookPreview checks first).
+    viewModel.revealClipForLookPreview(clip)
   }
   LaunchedEffect(confirmResetAll) {
     if (confirmResetAll) {
@@ -185,12 +193,27 @@ fun RetouchPanel(
       }) {
         Icon(Icons.Default.ChevronLeft, contentDescription = "Back", tint = TextPrimary, modifier = Modifier.size(22.dp))
       }
-      Text(
-        "Retouch",
-        color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.weight(1f),
-        textAlign = TextAlign.Center,
-      )
+      Column(Modifier.weight(1f)) {
+        Text(
+          "Retouch",
+          color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+          modifier = Modifier.fillMaxWidth(),
+          textAlign = TextAlign.Center,
+        )
+        // SKIN PRESETS FIX (which-clip indicator): the panel edits the timeline-SELECTED clip,
+        // which can legitimately differ from the clip under the playhead. Name the edited clip
+        // here, so an off-screen target is always visible in the UI instead of silently
+        // swallowing edits ("selected but nothing changes" can no longer hide WHERE the edit
+        // landed).
+        Text(
+          clip?.name?.takeIf { it.isNotBlank() } ?: "No clip selected",
+          color = TextSecondary, fontSize = 9.5.sp, fontWeight = FontWeight.Medium,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.fillMaxWidth(),
+          textAlign = TextAlign.Center,
+        )
+      }
       Box(
         Modifier
           .padding(end = 6.dp)

@@ -31,6 +31,8 @@ View your app in AI Studio: https://ai.studio/apps/bccd2e77-a292-4cfc-8b39-b9c4c
 
 ## Stabilizer: rolling shutter and jelly
 
+Select a main-track video and open **Edit tools → Stabilize**. Set smoothness, enable **Fix perspective & rolling shutter** for six-band analysis, and tap **Stabilize**. The dialog shows progress; **Hide** leaves the job running and **Cancel analysis** keeps the clip unchanged. Reopen the tool to **Re-analyse** with different settings or **Remove stabilization**. A successful solve is one undoable edit and enables the GPU preview without changing the global preview setting.
+
 - The planar tracker also measures the picture motion separately in 6 horizontal row bands per frame. Because
   every band is read out at a different moment, this samples the camera path several times per frame, so fast
   vibration (jelly) becomes measurable. The solver lines the band paths up, high-passes them and fits, per frame,

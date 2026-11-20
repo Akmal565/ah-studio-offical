@@ -105,7 +105,9 @@ class PlaneTracker(
             if (est != null) {
                 step = est.first
                 kept = survivors.filterIndexed { i, _ -> est.second[i] }
-                bands = measureBands(oldPos, survivors, est.second, frame.width, frame.height)
+                if (model == PlaneModel.HOMOGRAPHY) {
+                    bands = measureBands(oldPos, survivors, est.second, frame.width, frame.height)
+                }
             }
         }
 

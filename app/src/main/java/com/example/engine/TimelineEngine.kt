@@ -2873,6 +2873,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
   /** Stores a clip's Stabilization data (see [VideoClip.stabilize] / StabilizeCodec); null removes it. One undo step per change. */
   fun setClipStabilization(clipId: String, encoded: String?): Boolean {
     val clip = _timeline.value.videoClips.find { it.id == clipId } ?: return false
+    if (!clip.isVideo || clip.isLocked || com.example.engine.timeline.TimelineTrackLocks.isLocked(_timeline.value, TrackType.MAIN_VIDEO, clip.trackIndex)) return false
     if (clip.stabilize == encoded) return true
     recordHistory()
     _timeline.value = _timeline.value.copy(

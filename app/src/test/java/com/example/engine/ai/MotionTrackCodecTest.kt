@@ -39,6 +39,17 @@ class MotionTrackCodecTest {
     }
 
     @Test
+    fun planarBandsSurviveAlongsideCornerPinAndOldFramesStillLoad() {
+        val original = sampleResult()
+        val bands = List(12) { (it - 5) * 0.00003f }
+        val result = original.copy(keyframes = listOf(original.keyframes.first(), original.keyframes.last().copy(bandMotion = bands)))
+        val keys = MotionTrackCodec.decode(MotionTrackCodec.encode(result))!!.keyframes
+        assertTrue(keys.first().bandMotion.isEmpty())
+        assertEquals(bands, keys.last().bandMotion)
+        assertEquals(result.keyframes.last().cornerPin, keys.last().cornerPin)
+    }
+
+    @Test
     fun malformedInputIsNull() {
         assertNull(MotionTrackCodec.decode(null))
         assertNull(MotionTrackCodec.decode(""))

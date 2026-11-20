@@ -329,8 +329,8 @@ object Stabilizer {
      */
     private fun intraFrameTerms(path: List<MotionKeyframe>, strength: Float, readoutUs: Double): BandTerms? {
         val n = path.size
-        val k = (path.firstOrNull { it.bandMotion.size >= 6 }?.bandMotion?.size ?: return null) / 2
-        if (k < 3 || n < 8) return null
+        val k = TRACK_ROW_BANDS
+        if (n < 8 || path.none { it.bandMotion.size == 2 * k }) return null
         val dts = (1 until n).map { path[it].timestampUs - path[it - 1].timestampUs }.filter { it > 0 }.sorted()
         if (dts.isEmpty()) return null
         val period = dts[dts.size / 2].toDouble()
@@ -340,21 +340,27 @@ object Stabilizer {
 
         // Integrated displacement chain per axis (0 = x, 1 = y) and band.
         val cum = Array(2) { Array(k) { DoubleArray(n) } }
+        val measured = BooleanArray(n)
         var usable = 0
         for (i in 1 until n) {
             val b = path[i].bandMotion
             val dt = path[i].timestampUs - path[i - 1].timestampUs
-            val ok = b.size == 2 * k && dt > 0 && dt <= 1.5 * period
+            val ok = b.size == 2 * k && dt > 0 && dt <= 1.5 * period && b.all { it.isFinite() }
+            measured[i] = ok
             if (ok) usable++
             for (a in 0..1) for (j in 0 until k) {
                 cum[a][j][i] = cum[a][j][i - 1] + if (ok) b[2 * j + a].toDouble() else 0.0
             }
         }
         if (usable < 6) return null
+        measured[0] = measured[1] // the first displacement connects both frames
 
         // Time (in frame units) of band j of frame i; row j is read (j+0.5)/k of the way down the readout.
         val m = n * k
-        val time = DoubleArray(m) { val i = it / k; val j = it % k; i + ((j + 0.5) / k - 0.5) * frac }
+        val time = DoubleArray(m) {
+            val frameTime = (path[it / k].timestampUs - path[0].timestampUs) / period
+            frameTime + (((it % k) + 0.5) / k - 0.5) * frac
+        }
         val order = (0 until m).sortedBy { time[it] }
 
         val rowY = DoubleArray(k) { 1.0 - 2.0 * (it + 0.5) / k }
@@ -379,6 +385,7 @@ object Stabilizer {
             for (r in 0..2) for (c in 0..2) ata[r][c] += v[r] * v[c]
         }
         for (i in 0 until n) {
+            if (!measured[i]) continue // never invent a curved warp during tracking loss
             for (a in 0..1) {
                 val atb = DoubleArray(3)
                 for (j in 0 until k) {

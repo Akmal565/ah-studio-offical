@@ -3206,65 +3206,8 @@ private fun EditorBottomToolbar(
     // Edit Tools Mode: Show all 36 tools in ONE horizontal row with Back arrow at start
     val currentPosMs by viewModel.timelineEngine.currentPositionMs.collectAsState()
     val toolContext = androidx.compose.ui.platform.LocalContext.current
-    var showStabilizeDialog by remember { mutableStateOf(false) }
-    val stabilizeSmoothness by viewModel.stabilizeSmoothness.collectAsState()
-    val stabilizeWarpFix by viewModel.stabilizeWarpFix.collectAsState()
-    val stabilizeReadoutMs by viewModel.stabilizeReadoutMs.collectAsState()
-    val stabilizeStatus: (String) -> Unit = { msg ->
-      android.widget.Toast.makeText(toolContext, msg, android.widget.Toast.LENGTH_SHORT).show()
-    }
-    if (showStabilizeDialog) {
-      AlertDialog(
-        onDismissRequest = { showStabilizeDialog = false },
-        title = { Text("Stabilize") },
-        text = {
-          Column {
-            Text("Smoothness: ${(stabilizeSmoothness * 100).toInt()}%")
-            Slider(
-              value = stabilizeSmoothness,
-              onValueChange = { viewModel.setStabilizeSmoothness(it) },
-              valueRange = 0f..1f,
-              modifier = Modifier.testTag("stabilize_smoothness_slider")
-            )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-              Column(modifier = Modifier.weight(1f)) {
-                Text("Fix perspective & rolling shutter")
-                Text("Corrects jelly wobble (also fast vibration) and perspective warp. Slower analysis.", style = MaterialTheme.typography.bodySmall)
-              }
-              Switch(
-                checked = stabilizeWarpFix,
-                onCheckedChange = { viewModel.setStabilizeWarpFix(it) },
-                modifier = Modifier.testTag("stabilize_warpfix_switch")
-              )
-            }
-            if (stabilizeWarpFix) {
-              Text("Sensor readout: ${"%.0f".format(stabilizeReadoutMs)} ms")
-              Slider(
-                value = stabilizeReadoutMs,
-                onValueChange = { viewModel.setStabilizeReadoutMs(it) },
-                valueRange = 1f..60f,
-                modifier = Modifier.testTag("stabilize_readout_slider")
-              )
-              Text(
-                "Phone specific (20 ms is an estimate). Pan/walking skew and fast vibration jelly are corrected per row; vibration above ~35 Hz can still remain.",
-                style = MaterialTheme.typography.bodySmall
-              )
-            }
-            Text(
-              "Higher = steadier but more zoom/crop. Analysis runs once per clip and can take a few seconds on long clips.",
-              style = MaterialTheme.typography.bodySmall
-            )
-          }
-        },
-        confirmButton = {
-          TextButton(onClick = {
-            showStabilizeDialog = false
-            viewModel.toggleStabilization(stabilizeSmoothness, stabilizeStatus)
-          }) { Text("Stabilize") }
-        },
-        dismissButton = { TextButton(onClick = { showStabilizeDialog = false }) { Text("Cancel") } }
-      )
-    }
+    var stabilizeClipId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val stabilizeAnalysis by viewModel.stabilizeAnalysis.collectAsState()
     // Engine actions return false when nothing could be applied (no clip selected, locked track...).
     // Tell the user instead of silently doing nothing.
     val runAction: (String, () -> Boolean) -> Unit = { what, action ->
@@ -3285,7 +3228,12 @@ private fun EditorBottomToolbar(
       viewModel.timelineEngine.isEnhanceActiveForSelection()
     }
 
-    val editToolItems = remember(selectedElement, activeTab, reverseToolRunning, enhanceVoiceActive) {
+    val stabilizeActive = viewModel.getSelectedVideoClip()?.stabilize != null &&
+      (selectedElement == null || selectedElement is SelectedTrackElement.Video)
+    stabilizeClipId?.let { id ->
+      StabilizeDialog(viewModel, id, enhanceTimeline.videoClips.find { it.id == id }) { stabilizeClipId = null }
+    }
+    val editToolItems = remember(selectedElement, activeTab, reverseToolRunning, enhanceVoiceActive, stabilizeActive, stabilizeAnalysis.running) {
       listOf(
         FuturisticNavItemData(
           id = "split",
@@ -3486,18 +3434,17 @@ private fun EditorBottomToolbar(
         ),
         FuturisticNavItemData(
           id = "stabilize",
-          label = "Stabilize",
+          label = if (stabilizeAnalysis.running) "Stabilizing…" else "Stabilize",
           icon = Icons.Default.Security,
           theme = NavItemThemes.Edit,
-          isSelected = false,
+          isSelected = stabilizeActive || stabilizeAnalysis.running,
           testTag = "tool_stabilize_btn",
           onClick = {
-            if (viewModel.getSelectedVideoClip()?.stabilize != null) {
-              // Already stabilized: tapping again removes it (no dialog needed).
-              viewModel.toggleStabilization(onStatus = stabilizeStatus)
-            } else {
-              showStabilizeDialog = true
-            }
+            val target = if (stabilizeAnalysis.running) stabilizeAnalysis.clipId else
+              viewModel.getSelectedVideoClip()?.takeIf { it.isVideo &&
+                (selectedElement == null || selectedElement is SelectedTrackElement.Video) }?.id
+            if (target == null) android.widget.Toast.makeText(toolContext, "Select a main video clip first", android.widget.Toast.LENGTH_SHORT).show()
+            else stabilizeClipId = target
           }
         ),
         FuturisticNavItemData(

@@ -25,13 +25,14 @@ object GpuShaders {
 
   /**
    * Main-video vertex shader with the stabiliser's rolling-shutter row warp. The clip's own transforms and the
-   * linear warp/zoom come in through uMVPMatrix; the curved correction (x += qx*y^2, y += qy*y^2 in screen
+   * zoom come in through uMVPMatrix. uWarpMatrix applies the linear skew and perspective; the curved correction (x += qx*y^2, y += qy*y^2 in screen
    * coordinates, i.e. a camera speed that changes inside one frame) is applied per vertex on a subdivided mesh;
    * the stabiliser's shift/rotate (uOuterMatrix) is applied last.
    */
   const val STAB_VERTEX_SHADER = """
     uniform mat4 uMVPMatrix;
     uniform mat4 uOuterMatrix;
+    uniform mat4 uWarpMatrix;
     uniform mat4 uTexMatrix;
     uniform vec2 uRowQuad;
     attribute vec4 aPosition;
@@ -41,9 +42,10 @@ object GpuShaders {
     void main() {
       vec4 p = uMVPMatrix * aPosition;
       float ys = p.y / p.w;
-      p.x += uRowQuad.x * ys * ys * p.w;
-      p.y += uRowQuad.y * ys * ys * p.w;
-      gl_Position = uOuterMatrix * p;
+      // Both terms must use the same input row; do not square an already stretched/projected y.
+      vec4 warped = uWarpMatrix * p;
+      warped.xy += uRowQuad * ys * ys * p.w;
+      gl_Position = uOuterMatrix * warped;
       vTextureCoord = (uTexMatrix * aTextureCoord).xy;
     }
   """

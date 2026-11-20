@@ -505,6 +505,7 @@ class AudioExportProcessor(
         } ?: "none"
         val cacheKey = "${track.uri}_${track.speed}_${track.isReversed}_$windowStartMs-$windowEndMs" +
             "_${fx.voiceEffect}_${fx.pitchShiftSemitones}_${fx.noiseReductionDb}_${fx.lowGainDb}_${fx.midGainDb}_${fx.highGainDb}_${fx.normalizeVolume}" +
+            "_${fx.enhanceGainDb}" +
             "_tool:$toolFingerprint:${track.audioEffectTool?.isEnabled}"
         pcmCache[cacheKey]?.let { return it }
 
@@ -540,14 +541,16 @@ class AudioExportProcessor(
             decoded = decoded.copy(samples = revSamples)
         }
 
-        // Apply real DSP Audio Effects (Noise Gate, Equalizer, Voice Effects, Pitch Shift, Volume Normalization)
+        // Apply real DSP Audio Effects (Noise Gate, Equalizer, Voice Effects, Pitch Shift, Volume Normalization,
+        // ENHANCE VOICE loudness boost)
         if (fx.voiceEffect != com.example.domain.model.VoiceEffect.NONE ||
             fx.pitchShiftSemitones != 0f ||
             fx.noiseReductionDb > 0f ||
             fx.lowGainDb != 0f ||
             fx.midGainDb != 0f ||
             fx.highGainDb != 0f ||
-            fx.normalizeVolume
+            fx.normalizeVolume ||
+            fx.enhanceGainDb > 0f
         ) {
             val processed = com.example.engine.audio.AdvancedAudioProcessor.processPcmBuffer(
                 pcm = decoded.samples,

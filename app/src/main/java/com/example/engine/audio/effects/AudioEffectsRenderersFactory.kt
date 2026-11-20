@@ -7,6 +7,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import com.ahstudio.audio.master.effects.AudioEffectParameters
+import com.example.domain.model.AudioEffectsSettings
 import java.util.concurrent.CopyOnWriteArrayList
 
 /**
@@ -96,6 +97,13 @@ object AudioEffectsProcessorRegistry {
    */
   private val lastByClip = java.util.concurrent.ConcurrentHashMap<String, AudioEffectParameters>()
 
+  /**
+   * ENHANCE VOICE: last legacy loudness-boost settings pushed per clip. Absence = boost off
+   * (the OFF push removes the entry), so a sink created after a re-bind starts in the exact
+   * state the clip asks for — boosted clips stay boosted, cleared clips stay dry.
+   */
+  private val lastLegacyByClip = java.util.concurrent.ConcurrentHashMap<String, AudioEffectsSettings>()
+
   private fun keyOf(clipId: String?): String = clipId ?: MAIN_KEY
 
   private const val MAIN_KEY = "__main_preview__"
@@ -116,6 +124,8 @@ object AudioEffectsProcessorRegistry {
     val index = entries.indexOfFirst { it.processor === processor }
     if (index >= 0) entries[index] = Entry(clipId, role, processor) else entries.add(Entry(clipId, role, processor))
     lastByClip[keyOf(clipId)]?.let { processor.setParameters(it) }
+    lastLegacyByClip[keyOf(clipId)]?.let { processor.setLegacySettings(it) }
+    if (clipId == null) processor.setLegacySettings(null)
   }
 
   fun unregister(processor: AudioEffectsAudioProcessor?) {
@@ -126,6 +136,8 @@ object AudioEffectsProcessorRegistry {
   /** Sets the clip a processor renders, keeping its role. */
   fun bind(processor: AudioEffectsAudioProcessor, clipId: String?) {
     lastByClip[keyOf(clipId)]?.let { processor.setParameters(it) }
+    lastLegacyByClip[keyOf(clipId)]?.let { processor.setLegacySettings(it) }
+    if (clipId == null) processor.setLegacySettings(null)
     val index = entries.indexOfFirst { it.processor === processor }
     if (index >= 0) {
       entries[index] = Entry(clipId, entries[index].role, processor)
@@ -151,8 +163,15 @@ object AudioEffectsProcessorRegistry {
         changed = true
       }
     }
-    if (changed) lastByClip[keyOf(clipId)]?.let { params ->
-      entries.firstOrNull { it.role == SinkRole.MAIN_PREVIEW }?.processor?.setParameters(params)
+    if (changed) {
+      val main = entries.firstOrNull { it.role == SinkRole.MAIN_PREVIEW }
+      if (main != null) {
+        lastByClip[keyOf(clipId)]?.let { params -> main.processor.setParameters(params) }
+        // ENHANCE VOICE follows the clip the sink re-binds to: a boosted clip must start boosted
+        // the moment it comes under the playhead, an unboosted one must drop the old boost.
+        val legacy = clipId?.let { lastLegacyByClip[it] }
+        main.processor.setLegacySettings(legacy)
+      }
     }
   }
 
@@ -177,10 +196,30 @@ object AudioEffectsProcessorRegistry {
     }
   }
 
+  /**
+   * ENHANCE VOICE: pushes the legacy loudness-boost [settings] of [clipId] into that clip's
+   * sinks. A null [settings] (boost off / removed) clears the boost on those sinks and drops
+   * the stored state, so a later re-bind starts dry instead of replaying a stale boost.
+   */
+  fun applyLegacy(clipId: String?, settings: AudioEffectsSettings?) {
+    val key = keyOf(clipId)
+    if (settings == null) lastLegacyByClip.remove(key) else lastLegacyByClip[key] = settings
+    entries.forEach { entry ->
+      if (entry.clipId == clipId) entry.processor.setLegacySettings(settings)
+    }
+  }
+
+  /** What the given clip's sinks are running for the legacy boost (diagnostics and tests). */
+  fun legacyFor(clipId: String?): AudioEffectsSettings? = lastLegacyByClip[keyOf(clipId)]
+
   /** Bypasses every sink (panel closed, export starting, selection cleared). */
   fun bypassAll() {
     lastByClip.clear()
-    entries.forEach { it.processor.setParameters(AudioEffectParameters.NEUTRAL) }
+    lastLegacyByClip.clear()
+    entries.forEach {
+      it.processor.setParameters(AudioEffectParameters.NEUTRAL)
+      it.processor.setLegacySettings(null)
+    }
   }
 
   /** What the main preview is running (diagnostics and tests). */
@@ -198,5 +237,6 @@ object AudioEffectsProcessorRegistry {
   internal fun clearForTest() {
     entries.clear()
     lastByClip.clear()
+    lastLegacyByClip.clear()
   }
 }

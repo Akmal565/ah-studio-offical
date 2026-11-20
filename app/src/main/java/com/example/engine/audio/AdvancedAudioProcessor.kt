@@ -62,6 +62,12 @@ object AdvancedAudioProcessor {
       output = normalizePcm(output)
     }
 
+    // 5. ENHANCE VOICE loudness boost: guaranteed, limited volume increase. Runs LAST so the
+    //    limiter sees the final signal and can never be pushed back into clipping by a later stage.
+    if (effects.enhanceGainDb > 0.0f) {
+      output = applyEnhanceBoost(output, effects.enhanceGainDb)
+    }
+
     return output
   }
 
@@ -313,5 +319,142 @@ object AdvancedAudioProcessor {
       result[i] = (pcm[i] * scale).toInt().coerceIn(-32768, 32767).toShort()
     }
     return result
+  }
+
+  // -----------------------------------------------------------------------------------------
+  // ENHANCE VOICE — real loudness boost (offline whole-buffer path)
+  // -----------------------------------------------------------------------------------------
+  //
+  // The plain `normalizeVolume` pass is a no-op whenever the clip's peak already reaches full
+  // scale, which is exactly the case users complain about (" Enhance Voice karte hi volume
+  // badhta hi nahi"). This stage is the tool's actual engine:
+  //   1. the requested boost (up to +12 dB) is ALWAYS applied,
+  //   2. very quiet clips get up to +6 dB extra loudness lift (RMS target -15 dBFS),
+  //   3. a soft-knee limiter keeps the boosted signal under -0.5 dBFS so the increase is
+  //      LOUDER, not distorted.
+  // The same constants drive the streaming variant ([VoiceEnhanceStream]) used by the live
+  // preview sinks, so preview and export stay as close as a block-wise processor allows.
+
+  /** Loudness target for the enhance stage: ~-15 dBFS RMS of speech/music energy. */
+  const val ENHANCE_TARGET_RMS = 0.18f
+
+  /** Soft limiter ceiling in linear full-scale (≈ -0.5 dBFS); peaks never exceed it. */
+  const val ENHANCE_LIMITER_CEILING = 0.95f
+
+  /** Where the soft-knee compression starts, as a fraction of the ceiling. */
+  private const val ENHANCE_KNEE_FRACTION = 0.8f
+
+  /** Extra loudness lift cap for very quiet clips (linear multiplier, = +6 dB). */
+  private const val ENHANCE_QUIET_LIFT_MAX = 2.0f
+
+  /** Offline whole-buffer boost used by export and the preview bake. */
+  fun applyEnhanceBoost(pcm: ShortArray, gainDb: Float): ShortArray {
+    if (pcm.isEmpty()) return pcm
+    val requestedDb = gainDb.coerceIn(0f, 12f)
+    if (requestedDb <= 0f) return pcm
+    val makeup = 10.0.pow(requestedDb / 20.0).toFloat()
+
+    // RMS loudness component: quiet sources are lifted further toward the target, never down.
+    var sumSq = 0.0
+    for (s in pcm) {
+      val v = s / 32768f
+      sumSq += v * v
+    }
+    val rms = sqrt(sumSq / pcm.size).toFloat()
+    val quietLift = if (rms > 1e-4f) {
+      (ENHANCE_TARGET_RMS / rms).coerceIn(1.0f, ENHANCE_QUIET_LIFT_MAX)
+    } else 1.0f
+    val totalGain = makeup * quietLift
+
+    val result = ShortArray(pcm.size)
+    for (i in pcm.indices) {
+      val boosted = (pcm[i] / 32768f) * totalGain
+      val limited = softLimitSample(boosted)
+      result[i] = (limited * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+    }
+    return result
+  }
+
+  /**
+   * Soft-knee limiter for one sample in linear full-scale. Below the knee the sample passes
+   * untouched; between knee and ceiling a tanh curve compresses with a slope-continuous handoff;
+   * the asymptote is the ceiling itself, so the output NEVER clips. Internal so the streaming
+   * variant ([VoiceEnhanceStream]) runs the exact same curve sample-for-sample.
+   */
+  internal fun softLimitSample(x: Float): Float {
+    val ceiling = ENHANCE_LIMITER_CEILING
+    val knee = ceiling * ENHANCE_KNEE_FRACTION
+    val a = abs(x)
+    if (a <= knee) return x
+    val compressed = knee + (ceiling - knee) * tanh((a - knee) / (ceiling - knee))
+    return if (x < 0f) -compressed else compressed
+  }
+}
+
+/**
+ * ENHANCE VOICE — streaming variant of the offline loudness boost for the LIVE preview sinks.
+ *
+ * The offline stage measures the whole buffer; a sink processor only ever sees one block, so
+ * this class keeps a running RMS envelope (30 ms attack / 250 ms release) and a gain smoother
+ * (per-block linear ramp, no zipper noise) that converge on the same target loudness as the
+ * offline path. The soft limiter is identical sample-for-sample. State is pure Kotlin, reset
+ * on seek/flush, so nothing leaks across clips or seeks.
+ */
+class VoiceEnhanceStream(private val gainDb: Float) {
+
+  private val requestedDb = gainDb.coerceIn(0f, 12f)
+  private var attackAlpha = 0f
+  private var releaseAlpha = 0f
+  private var rmsEnvelope = 0f
+  private var currentGain = 1f
+  private var started = false
+
+  /** Rebuilds time constants for a new stream format and clears all state. */
+  fun reset(sampleRate: Int) {
+    val rate = sampleRate.coerceAtLeast(8000)
+    attackAlpha = 1f - exp(-1f / (0.03f * rate))
+    releaseAlpha = 1f - exp(-1f / (0.25f * rate))
+    rmsEnvelope = 0f
+    currentGain = 1f
+    started = false
+  }
+
+  /** Processes one interleaved block in place; returns the same array for chaining. */
+  fun processInPlace(pcm: FloatArray, frames: Int, channels: Int): FloatArray {
+    if (frames <= 0 || channels <= 0) return pcm
+    val requested = if (requestedDb <= 0f) 1f else 10.0.pow(requestedDb / 20.0).toFloat()
+    val samples = frames * channels
+
+    // 1. Envelope update from THIS block (attack when louder, release when quieter).
+    var sumSq = 0.0
+    for (i in 0 until samples) {
+      sumSq += pcm[i].toDouble() * pcm[i].toDouble()
+    }
+    val blockRms = sqrt(sumSq / samples).toFloat()
+    rmsEnvelope = if (!started) {
+      started = true
+      blockRms
+    } else if (blockRms > rmsEnvelope) {
+      rmsEnvelope + attackAlpha * (blockRms - rmsEnvelope)
+    } else {
+      rmsEnvelope + releaseAlpha * (blockRms - rmsEnvelope)
+    }
+
+    // 2. Target gain: requested boost, plus quiet-clip lift (same cap as offline).
+    val quietLift = if (rmsEnvelope > 1e-4f) {
+      (AdvancedAudioProcessor.ENHANCE_TARGET_RMS / rmsEnvelope)
+        .coerceIn(1.0f, AdvancedAudioProcessor.ENHANCE_QUIET_LIFT_MAX)
+    } else 1.0f
+    val targetGain = requested * quietLift
+
+    // 3. Per-sample ramp from the previous block's gain to the new one (no zipper).
+    val startGain = currentGain
+    for (i in 0 until samples) {
+      val t = if (samples > 1) i.toFloat() / (samples - 1).toFloat() else 1f
+      val g = startGain + (targetGain - startGain) * t
+      pcm[i] = AdvancedAudioProcessor.softLimitSample(pcm[i] * g)
+    }
+    currentGain = targetGain
+    return pcm
   }
 }

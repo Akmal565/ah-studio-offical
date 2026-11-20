@@ -1795,6 +1795,13 @@ class VideoPlaybackEngine(
           }
           if (compositing) setVideoTrackDisabled(p, true)
           overlayPlayers[overlay.id] = p
+        } else {
+          // ENHANCE VOICE: a re-used overlay player must track its clip's current boost state
+          // (the tool can toggle it while the player already exists).
+          com.example.engine.audio.effects.AudioEffectsProcessorRegistry.applyLegacy(
+            overlay.id,
+            overlay.audioEffects.takeIf { it.hasVoiceEnhance() }
+          )
         }
         if (overlayLoadedUris[overlay.id] != effectiveUri || p.mediaItemCount == 0 || p.playbackState == Player.STATE_IDLE) {
           try {
@@ -2216,13 +2223,22 @@ class VideoPlaybackEngine(
     if (registry.isMainPreviewPanelBound) return
     val clip = _activeClip.value
     val id = clip?.takeIf { it.isVideo && it.hasAudio }?.id
-    if (registry.mainPreviewBoundClipId() == id) return
+    if (registry.mainPreviewBoundClipId() == id) {
+      // Same clip: still refresh the legacy boost so a tool toggle reaches the sink without
+      // waiting for a playhead move (the Audio Effects tool chain pushes are handled elsewhere).
+      if (id != null) {
+        registry.applyLegacy(id, clip!!.audioEffects.takeIf { it.hasVoiceEnhance() })
+      }
+      return
+    }
     if (id != null) {
       registry.bindMainPreview(id)
       registry.apply(id, com.example.engine.audio.effects.AudioEffectsEngine.parametersForVideoClip(clip))
+      registry.applyLegacy(id, clip!!.audioEffects.takeIf { it.hasVoiceEnhance() })
     } else {
       registry.bindMainPreview(null)
       registry.apply(null, com.ahstudio.audio.master.effects.AudioEffectParameters.NEUTRAL)
+      registry.applyLegacy(null, null)
     }
   }
 

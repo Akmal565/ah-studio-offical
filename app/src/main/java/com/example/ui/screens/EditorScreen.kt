@@ -3277,7 +3277,15 @@ private fun EditorBottomToolbar(
     // Reverse tile label in sync with the real job running in the ViewModel.
     val reverseToolRunning by viewModel.reverseState.collectAsState()
 
-    val editToolItems = remember(selectedElement, activeTab, reverseToolRunning) {
+    // ENHANCE VOICE: the tool tile shows whether the selected clip is currently enhanced, so the
+    // user gets the ON/OFF state at a glance instead of a silent success toast. Keyed on the
+    // timeline too, because a toggle changes the clip without changing the selection.
+    val enhanceTimeline by viewModel.timelineEngine.timeline.collectAsState()
+    val enhanceVoiceActive = remember(selectedElement, enhanceTimeline) {
+      viewModel.timelineEngine.isEnhanceActiveForSelection()
+    }
+
+    val editToolItems = remember(selectedElement, activeTab, reverseToolRunning, enhanceVoiceActive) {
       listOf(
         FuturisticNavItemData(
           id = "split",
@@ -3515,9 +3523,20 @@ private fun EditorBottomToolbar(
           label = "Enhance Voice",
           icon = Icons.Default.Mic,
           theme = NavItemThemes.Audio,
-          isSelected = false,
+          isSelected = enhanceVoiceActive,
           testTag = "tool_enhancevoice_btn",
-          onClick = { runAction("Enhance Voice") { viewModel.timelineEngine.enhanceSelectedAudio() } }
+          onClick = {
+            // Toggle the REAL loudness boost and tell the user exactly what happened: the old
+            // handler silently flipped flags that preview never rendered, so the tap felt dead.
+            val applied = viewModel.timelineEngine.enhanceSelectedAudio()
+            val msg = when {
+              !applied -> "Select a clip first: Enhance Voice"
+              viewModel.timelineEngine.isEnhanceActiveForSelection() ->
+                "Voice Enhanced ON — +${viewModel.timelineEngine.ENHANCE_TOOL_GAIN_DB.toInt()} dB louder, noise cleaned, clarity boosted"
+              else -> "Voice enhancement OFF — original volume restored"
+            }
+            android.widget.Toast.makeText(toolContext, msg, android.widget.Toast.LENGTH_SHORT).show()
+          }
         ),
         FuturisticNavItemData(
           id = "freeze",

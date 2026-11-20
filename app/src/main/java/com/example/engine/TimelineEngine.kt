@@ -2184,6 +2184,18 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     return extractAudioFromClip(targetId)
   }
 
+  /**
+   * ENHANCE VOICE toolbar tool — a real loudness boost, not a silent flag flip.
+   *
+   * Toggle semantics (matching how the other toolbar toggles feel):
+   *  - ON  writes the full enhance chain: noise gate (+12 dB), rumble cut (-3 dB low band),
+   *        presence lift (+4 dB high band), peak normalisation and the guaranteed +6 dB
+   *        loudness boost ([AudioEffectsSettings.enhanceGainDb]) that even fully-loud clips hear,
+   *  - OFF removes exactly the settings the tool wrote (voice/pitch settings untouched),
+   *  - works on audio-track clips, main video clips AND overlay clips,
+   *  - previews live: video/overlay sinks receive the boost through
+   *        `AudioEffectsProcessorRegistry.applyLegacy`, audio clips re-bake to WAV.
+   */
   fun enhanceSelectedAudio(clipId: String? = null): Boolean {
     val targetId = clipId ?: when (val sel = _selectedElement.value) {
       is SelectedTrackElement.Audio -> sel.clipId
@@ -2192,12 +2204,33 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       is SelectedTrackElement.None -> _selectedClipIds.value.firstOrNull() ?: findClipUnderPlayhead()
       else -> return false
     } ?: return false
-    recordHistory()
+
+    fun turnedOn(clip: com.example.domain.model.AudioEffectsSettings) =
+      clip.audioEffects.copy(
+        noiseReductionDb = 12f,
+        lowGainDb = -3f,
+        highGainDb = 4f,
+        normalizeVolume = true,
+        enhanceGainDb = ENHANCE_TOOL_GAIN_DB
+      )
+
+    fun turnedOff(clip: com.example.domain.model.AudioEffectsSettings) =
+      clip.audioEffects.copy(
+        noiseReductionDb = 0f,
+        lowGainDb = 0f,
+        highGainDb = 0f,
+        normalizeVolume = false,
+        enhanceGainDb = 0f
+      )
+
+    recordHistoryCoalesced("enhancevoice:$targetId")
     var updated = false
+    var nowOn = false
     val newAudios = _timeline.value.audioClips.map { clip ->
       if (clip.id == targetId) {
         updated = true
-        clip.copy(audioEffects = clip.audioEffects.copy(normalizeVolume = true, noiseReductionDb = 12f))
+        nowOn = !clip.audioEffects.hasVoiceEnhance()
+        clip.copy(audioEffects = if (nowOn) turnedOn(clip) else turnedOff(clip))
       } else clip
     }
     if (updated) {
@@ -2207,14 +2240,49 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val newVideos = _timeline.value.videoClips.map { clip ->
       if (clip.id == targetId) {
         updated = true
-        clip.copy(audioEffects = clip.audioEffects.copy(normalizeVolume = true, noiseReductionDb = 12f))
+        nowOn = !clip.audioEffects.hasVoiceEnhance()
+        clip.copy(audioEffects = if (nowOn) turnedOn(clip) else turnedOff(clip))
       } else clip
     }
     if (updated) {
       _timeline.value = _timeline.value.copy(videoClips = newVideos)
       return true
     }
+    val newOverlays = _timeline.value.overlayClips.map { clip ->
+      if (clip.id == targetId) {
+        updated = true
+        nowOn = !clip.audioEffects.hasVoiceEnhance()
+        clip.copy(audioEffects = if (nowOn) turnedOn(clip) else turnedOff(clip))
+      } else clip
+    }
+    if (updated) {
+      _timeline.value = _timeline.value.copy(overlayClips = newOverlays)
+      return true
+    }
     return false
+  }
+
+  /** The boost level (dB) the Enhance Voice tool writes when it switches ON. */
+  val ENHANCE_TOOL_GAIN_DB = 6f
+
+  /**
+   * UI state for the Enhance Voice tool: true when the currently-resolved clip (selection, then
+   * the clip under the playhead) carries an active loudness boost. The toolbar reads this to keep
+   * the tool's selected state in sync without a second engine round-trip.
+   */
+  fun isEnhanceActiveForSelection(): Boolean {
+    val targetId = when (val sel = _selectedElement.value) {
+      is SelectedTrackElement.Audio -> sel.clipId
+      is SelectedTrackElement.Video -> sel.clipId
+      is SelectedTrackElement.Overlay -> sel.clipId
+      is SelectedTrackElement.None -> _selectedClipIds.value.firstOrNull() ?: findClipUnderPlayhead()
+      else -> return false
+    } ?: return false
+    val tl = _timeline.value
+    return (tl.audioClips.firstOrNull { it.id == targetId }?.audioEffects
+      ?: tl.videoClips.firstOrNull { it.id == targetId }?.audioEffects
+      ?: tl.overlayClips.firstOrNull { it.id == targetId }?.audioEffects
+      )?.hasVoiceEnhance() ?: false
   }
 
   fun setClipSpeed(clipId: String? = null, speed: Float): Boolean {

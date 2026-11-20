@@ -57,7 +57,8 @@ object AudioEffectsPreviewCache {
       fx.lowGainDb,
       fx.midGainDb,
       fx.highGainDb,
-      fx.normalizeVolume
+      fx.normalizeVolume,
+      fx.enhanceGainDb
     ).joinToString("|")
   }
 

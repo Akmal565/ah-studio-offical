@@ -8,6 +8,8 @@ import androidx.media3.common.audio.AudioProcessor.UnhandledAudioFormatException
 import androidx.media3.common.util.UnstableApi
 import com.ahstudio.audio.master.effects.AudioEffectChain
 import com.ahstudio.audio.master.effects.AudioEffectParameters
+import com.example.domain.model.AudioEffectsSettings
+import com.example.engine.audio.VoiceEnhanceStream
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicReference
 
@@ -37,6 +39,17 @@ class AudioEffectsAudioProcessor : BaseAudioProcessor() {
 
   private val pending = AtomicReference<AudioEffectParameters?>(null)
 
+  /**
+   * ENHANCE VOICE (legacy `AudioEffectsSettings` chain): the loudness-boost settings of the clip
+   * this sink renders. Video/overlay clips never bake to a WAV, so their boost has to ride in
+   * the sink; the Audio Effects tool chain below runs FIRST, the boost LAST (after it, the
+   * limiter sees the final signal). A push is wrapped in [LegacyPush] so "clear the boost"
+   * (null settings) is distinguishable from "nothing pending" (null reference).
+   */
+  private class LegacyPush(val settings: AudioEffectsSettings?)
+  private val pendingLegacy = AtomicReference<LegacyPush?>(null)
+  @Volatile private var legacyStream: VoiceEnhanceStream? = null
+
   private var chain: AudioEffectChain? = null
   private var activeParameters: AudioEffectParameters = AudioEffectParameters.NEUTRAL
   private var sampleRate = 0
@@ -49,6 +62,14 @@ class AudioEffectsAudioProcessor : BaseAudioProcessor() {
   /** Called from any thread (normally the editor's main thread) when the active preset changes. */
   fun setParameters(parameters: AudioEffectParameters?) {
     pending.set(parameters)
+  }
+
+  /**
+   * Pushes the legacy loudness-boost settings of the clip this sink renders. Null clears the
+   * boost (bypass). Cheap + atomic: picked up at the next block boundary.
+   */
+  fun setLegacySettings(settings: AudioEffectsSettings?) {
+    pendingLegacy.set(LegacyPush(settings))
   }
 
   /** The parameters the audio sink is currently running (diagnostics / tests). */
@@ -71,6 +92,8 @@ class AudioEffectsAudioProcessor : BaseAudioProcessor() {
     val bytesPerFrame = channelCount * if (floatOutput) 4 else 2
     if (bytesPerFrame <= 0) throw UnhandledAudioFormatException(inputAudioFormat)
     rebuildChain(activeParameters)
+    // A fresh stream format restarts the boost envelope; the pending settings decide whether it runs.
+    legacyStream = null
     return inputAudioFormat
   }
 
@@ -89,10 +112,20 @@ class AudioEffectsAudioProcessor : BaseAudioProcessor() {
     if (requested != null && requested != chain?.parameters) {
       rebuildChain(requested)
     }
+    val legacyRequested = pendingLegacy.getAndSet(null)
+    if (legacyRequested != null) {
+      legacyStream = if (legacyRequested.settings?.hasVoiceEnhance() == true) {
+        VoiceEnhanceStream(legacyRequested.settings.enhanceGainDb).also { it.reset(sampleRate) }
+      } else null
+    }
     val active = chain
     if (active == null || active.isBypass) {
       // Bypass: hand the input straight through, exactly like the stock sink. `put` already
       // advances the input to its limit, so it must NOT be advanced again here.
+      if (legacyStream != null && frames > 0) {
+        processLegacyBoost(inputBuffer, frames)
+        return
+      }
       val out = replaceOutputBuffer(remaining)
       out.put(inputBuffer)
       out.flip()
@@ -102,7 +135,43 @@ class AudioEffectsAudioProcessor : BaseAudioProcessor() {
     if (floatScratch.size < needed) floatScratch = FloatArray(needed)
     readToFloat(inputBuffer, frames)
     active.process(floatScratch, frames)
+    if (legacyStream != null) {
+      legacyStream!!.processInPlace(floatScratch, frames, channelCount)
+    }
     writeFromFloat(frames, remaining)
+  }
+
+  /**
+   * Runs the loudness boost directly on the raw input buffer (short or float PCM) when no Audio
+   * Effects chain is active, so the bypass path stays bit-exact except for the boost itself.
+   */
+  private fun processLegacyBoost(inputBuffer: ByteBuffer, frames: Int) {
+    val stream = legacyStream ?: return
+    val expected = frames * channelCount
+    if (floatOutput) {
+      val src = inputBuffer.asFloatBuffer()
+      val block = FloatArray(expected)
+      src.get(block, 0, expected)
+      inputBuffer.position(inputBuffer.position() + expected * 4)
+      stream.processInPlace(block, frames, channelCount)
+      val out = replaceOutputBuffer(expected * 4)
+      val dst = out.asFloatBuffer()
+      dst.put(block, 0, expected)
+      out.position(out.position() + expected * 4)
+      out.flip()
+    } else {
+      val src = inputBuffer.asShortBuffer()
+      val block = FloatArray(expected)
+      for (i in 0 until expected) block[i] = src.get(i) / 32768f
+      inputBuffer.position(inputBuffer.position() + expected * 2)
+      stream.processInPlace(block, frames, channelCount)
+      val out = replaceOutputBuffer(expected * 2)
+      for (i in 0 until expected) {
+        val v = (block[i].coerceIn(-1f, 1f) * 32767f).toInt()
+        out.putShort(v.toShort())
+      }
+      out.flip()
+    }
   }
 
   override fun onQueueEndOfStream() {
@@ -115,12 +184,16 @@ class AudioEffectsAudioProcessor : BaseAudioProcessor() {
     // A seek / format change restarts the stream: the old DSP tail must not leak into the new
     // position (that would be audible as a reverb/echo burst right after a seek).
     chain?.reset()
+    // The boost envelope is per-stream too: a seek must not inherit the gain of the old position.
+    legacyStream?.reset(sampleRate)
   }
 
   override fun onReset() {
     chain = null
     activeParameters = AudioEffectParameters.NEUTRAL
     pending.set(null)
+    pendingLegacy.set(null)
+    legacyStream = null
     floatScratch = FloatArray(0)
   }
 

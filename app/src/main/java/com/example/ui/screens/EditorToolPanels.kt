@@ -487,6 +487,129 @@ fun VolumeToolPanel(
         }
       }
     }
+
+    // ENHANCE VOICE Controls Section — the real loudness boost the toolbar tool applies.
+    // The switch mirrors `AudioEffectsSettings.enhanceGainDb`; the slider tunes how much louder
+    // the clip gets (0-12 dB). Preview hears it live and export renders the same chain, because
+    // both read this exact persisted field.
+    var enhanceEnabled by remember(targetClipId, currentAudioFx.enhanceGainDb) {
+      mutableStateOf(currentAudioFx.enhanceGainDb > 0f)
+    }
+    var enhanceDb by remember(targetClipId, currentAudioFx.enhanceGainDb) {
+      mutableFloatStateOf(
+        if (currentAudioFx.enhanceGainDb > 0f) currentAudioFx.enhanceGainDb
+        else viewModel.timelineEngine.ENHANCE_TOOL_GAIN_DB
+      )
+    }
+
+    Surface(
+      shape = RoundedCornerShape(12.dp),
+      color = StudioSurfaceVariant,
+      border = BorderStroke(1.dp, if (enhanceEnabled) CyanAccent else StudioBorder),
+      modifier = Modifier.fillMaxWidth()
+    ) {
+      Column(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+      ) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(
+              imageVector = Icons.Default.TrendingUp,
+              contentDescription = null,
+              tint = CyanAccent,
+              modifier = Modifier.size(20.dp)
+            )
+            Column {
+              Text(
+                text = "Enhance Voice (Loudness Boost)",
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, color = TextPrimary)
+              )
+              Text(
+                text = "Makes the clip louder with a soft limiter — no distortion, preview & export in sync",
+                style = MaterialTheme.typography.labelSmall.copy(color = TextSecondary, fontSize = 11.sp)
+              )
+            }
+          }
+
+          Switch(
+            checked = enhanceEnabled,
+            onCheckedChange = { enabled ->
+              enhanceEnabled = enabled
+              val newFx = if (enabled) {
+                // Turning ON also clears the rumble the voice does not need, exactly like the
+                // toolbar tool; boost starts at the tool's default +6 dB.
+                currentAudioFx.copy(
+                  enhanceGainDb = if (enhanceDb > 0f) enhanceDb
+                  else viewModel.timelineEngine.ENHANCE_TOOL_GAIN_DB,
+                  normalizeVolume = true,
+                  noiseReductionDb = if (currentAudioFx.noiseReductionDb <= 0f) 12f else currentAudioFx.noiseReductionDb,
+                  lowGainDb = if (currentAudioFx.lowGainDb >= 0f) -3f else currentAudioFx.lowGainDb,
+                  highGainDb = if (currentAudioFx.highGainDb <= 0f) 4f else currentAudioFx.highGainDb
+                )
+              } else {
+                // OFF removes only the boost: noise reduction / EQ are their own tools.
+                currentAudioFx.copy(enhanceGainDb = 0f)
+              }
+              viewModel.timelineEngine.setClipAudioEffects(targetClipId, newFx)
+            },
+            colors = SwitchDefaults.colors(
+              checkedThumbColor = Color.White,
+              checkedTrackColor = CyanAccent,
+              uncheckedThumbColor = TextSecondary,
+              uncheckedTrackColor = StudioBorder
+            ),
+            modifier = Modifier.testTag("enhance_voice_switch")
+          )
+        }
+
+        if (enhanceEnabled) {
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically
+            ) {
+              Text(
+                text = "Volume Boost",
+                style = MaterialTheme.typography.labelMedium.copy(color = TextSecondary)
+              )
+              Text(
+                text = "+${enhanceDb.toInt()} dB",
+                style = MaterialTheme.typography.labelMedium.copy(color = CyanAccent, fontWeight = FontWeight.Bold)
+              )
+            }
+
+            Slider(
+              value = enhanceDb,
+              onValueChange = { db ->
+                enhanceDb = db
+                val newFx = currentAudioFx.copy(
+                  enhanceGainDb = db,
+                  normalizeVolume = true,
+                  noiseReductionDb = if (currentAudioFx.noiseReductionDb <= 0f) 12f else currentAudioFx.noiseReductionDb
+                )
+                viewModel.timelineEngine.setClipAudioEffects(targetClipId, newFx)
+              },
+              valueRange = 1.0f..12.0f,
+              steps = 11,
+              colors = SliderDefaults.colors(
+                thumbColor = CyanAccent,
+                activeTrackColor = CyanAccent,
+                inactiveTrackColor = StudioBorder
+              ),
+              modifier = Modifier.testTag("enhance_gain_db_slider")
+            )
+          }
+        }
+      }
+    }
   }
 }
 

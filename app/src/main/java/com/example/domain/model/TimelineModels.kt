@@ -104,7 +104,14 @@ data class AudioEffectsSettings(
   val midGainDb: Float = 0.0f,
   val highGainDb: Float = 0.0f,
   val normalizeVolume: Boolean = false,
-  val compressorThresholdDb: Float = 0.0f
+  val compressorThresholdDb: Float = 0.0f,
+  /**
+   * ENHANCE VOICE tool: explicit loudness boost in dB on top of the normalisation stage.
+   * 0 = enhance not applied (the tool's OFF state); the tool writes +6 dB when it switches ON.
+   * This is what guarantees an audible volume increase even on clips whose peak already
+   * reaches full scale (the plain `normalizeVolume` pass is a no-op for those).
+   */
+  val enhanceGainDb: Float = 0.0f
 ) {
   fun hasActiveEffects(): Boolean =
     noiseReductionDb > 0.0f ||
@@ -114,7 +121,11 @@ data class AudioEffectsSettings(
     midGainDb != 0.0f ||
     highGainDb != 0.0f ||
     normalizeVolume ||
-    compressorThresholdDb != 0.0f
+    compressorThresholdDb != 0.0f ||
+    enhanceGainDb != 0.0f
+
+  /** True when the ENHANCE VOICE loudness boost stage is active for this clip. */
+  fun hasVoiceEnhance(): Boolean = enhanceGainDb > 0.0f
 }
 
 data class ClipKeyframe(

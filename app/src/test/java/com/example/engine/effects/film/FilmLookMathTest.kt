@@ -60,8 +60,11 @@ class FilmLookMathTest {
     assertClose(0f, FilmLookMath.grain(0.37f, 0.81f, timeSec = 1.4f, amount = 0f))
     val g = FilmLookMath.grain(0.37f, 0.81f, timeSec = 1.4f, amount = 0.5f)
     assertTrue("grain must be mid-grey centred (got $g)", abs(g) <= 0.5f * 0.55f + 1e-3f)
-    val g2 = FilmLookMath.grain(0.37f, 0.81f, timeSec = 5.9f, amount = 0.5f)
-    assertTrue("grain must animate with time", g != g2)
+    // Grain animates with time. Float32 fract() quantises the hash to ~256 buckets, so any
+    // TWO samples can legitimately collide — assert that a sweep of ten timestamps produces
+    // more than one distinct value (a frozen grain would produce exactly one).
+    val sweep = (0..9).map { FilmLookMath.grain(0.37f, 0.81f, timeSec = it * 0.7f, amount = 0.5f) }
+    assertTrue("grain must animate with time (got ${sweep.toSet().size} distinct)", sweep.toSet().size > 1)
   }
 
   @Test
@@ -75,10 +78,13 @@ class FilmLookMathTest {
 
   @Test
   fun halation_brightNeighboursBleedRed() {
-    val white: (Float, Float) -> Triple<Float, Float, Float> = { _, _ -> Triple(1f, 1f, 1f) }
-    val (r, g, b) = FilmLookMath.halation(white, 0.5f, 0.5f, radius = 0.01f, amount = 1f)
-    // 8 bright taps − 0.55 threshold → (1−0.55)*8*0.125 = 0.45 avg; bleed = 0.45*1*1.8 = 0.81
-    assertClose(1f, r, eps = 1e-3f) // clamped at 1
+    // Bright-but-not-saturated input (1.0 would clamp every channel at 1 and hide the
+    // red-dominance order we are asserting).
+    val bright: (Float, Float) -> Triple<Float, Float, Float> = { _, _ -> Triple(0.75f, 0.75f, 0.75f) }
+    val (r, g, b) = FilmLookMath.halation(bright, 0.5f, 0.5f, radius = 0.01f, amount = 1f)
+    // 8 taps at 0.75 − 0.55 threshold → (0.75−0.55)*8*0.125 = 0.2 avg; bleed = 0.2*1*1.8 = 0.36
+    // r = 0.75+0.36 = 1.0 (clamped), g = 0.93, b = 0.84 — strictly red-dominant.
+    assertClose(1f, r, eps = 1e-3f)
     assertTrue("halation bleeds red strongest (r=$r, g=$g, b=$b)", g < r && b < g)
     val black: (Float, Float) -> Triple<Float, Float, Float> = { _, _ -> Triple(0f, 0f, 0f) }
     val (br, bg, bb) = FilmLookMath.halation(black, 0.5f, 0.5f, radius = 0.01f, amount = 1f)

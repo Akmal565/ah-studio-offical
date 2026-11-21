@@ -34,10 +34,7 @@ jobs:
     # Pinned on purpose: the ubuntu-latest label migrates to Ubuntu 26 on 2026-10-19 and
     # would swap the preinstalled JDK/SDK in the middle of a release cycle.
     runs-on: ubuntu-24.04
-    # 60 min stopped fitting once the suite grew past ~2.4k unit tests: lint (~13 min) +
-    # testDebugUnitTest (~22 min) + debug APK + release AAB + release APK + uploads measured
-    # ~65-70 min on this runner, so green builds died mid-AAB at the old budget.
-    timeout-minutes: 90
+    timeout-minutes: 60
 
     defaults:
       run:

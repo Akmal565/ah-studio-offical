@@ -100,6 +100,10 @@ class TimelineSyncManager(
 
   private var lastPublishElapsedMs = 0L
 
+  internal fun replaceTimelineWithoutSeeking(timeline: Timeline) {
+    currentTimeline = timeline
+  }
+
   fun updateTimeline(timeline: Timeline) {
     currentTimeline = timeline
     val maxBound = maxOf(timeline.totalDurationMs + 10000L, 10000L)

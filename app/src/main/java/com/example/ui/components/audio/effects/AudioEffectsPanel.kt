@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -33,8 +34,12 @@ import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +65,8 @@ import com.ahstudio.audio.master.effects.AudioEffectPreset
 import com.example.engine.audio.effects.AudioEffectsTarget
 import com.example.engine.audio.effects.AudioEffectsTargetKind
 import com.example.engine.audio.effects.AudioEffectsEngine
-import com.example.engine.audio.effects.AudioEffectsPreviewController
+import com.example.domain.model.AudioEffectsToolState
+import kotlin.math.roundToInt
 import com.example.engine.audio.effects.AudioEffectsTargetResolver
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.CyanAccent
@@ -89,9 +95,8 @@ import kotlinx.coroutines.withContext
  * the user was not editing.
  *
  * Every card tap is one [com.example.engine.TimelineEngine.setClipAudioEffectTool] call, i.e. one
- * undo/redo entry, and the change is picked up by the live preview on the next audio block (no
- * player restart). Reset writes the neutral state through the same API, so it is undoable and only
- * touches this tool's field.
+ * undo/redo entry. Running transport consumes the published state at the next audio block;
+ * a paused transport auditions a bounded sample without moving the playhead.
  */
 @Composable
 fun AudioEffectsPanel(
@@ -111,8 +116,6 @@ fun AudioEffectsPanel(
   }
 
   var category by remember { mutableStateOf(AudioEffectCategory.FILTERS) }
-  // Presets applied from target to target are remembered per category, so switching tabs always
-  // shows that tab's own selection instead of the other tab's preset highlighted.
   val appliedCategory = target?.state?.presetId
     ?.let { id -> AudioEffectCatalog.find(id)?.category }
   val appliedId = target?.state?.presetId
@@ -121,30 +124,31 @@ fun AudioEffectsPanel(
     if (appliedCategory != null) category = appliedCategory
   }
 
-  // Keep the live preview pointed at this clip for as long as the panel is open.
-  LaunchedEffect(target?.id, target?.state) {
-    AudioEffectsPreviewController.sync(viewModel.timelineEngine, target?.id)
+  val auditionMessage by viewModel.playbackEngine.audioAuditionMessage.collectAsState()
+  DisposableEffect(target?.id) {
+    onDispose { viewModel.playbackEngine.stopAudioEffectsAudition() }
+  }
+
+  var gainDragStarted by remember(target?.id, appliedId, target?.state?.isEnabled) { mutableStateOf(false) }
+  fun edit(state: AudioEffectsToolState?, description: String, undo: Boolean = true) {
+    val clip = target ?: return
+    val engine = viewModel.timelineEngine
+    if (!engine.setClipAudioEffectTool(clip.id, state, description, recordUndo = undo)) return
+    if (!engine.isPlaying.value && !engine.isScrubbing.value) {
+      viewModel.playbackEngine.auditionAudioEffect(engine.timeline.value, clip.id, engine.currentPositionMs.value)
+    }
   }
 
   fun apply(preset: AudioEffectPreset) {
-    val clip = target ?: return
-    viewModel.timelineEngine.setClipAudioEffectTool(
-      clipId = clip.id,
-      state = AudioEffectsEngine.stateFor(preset),
-      description = "Audio Effects: ${preset.name}"
-    )
-    // Push it now: the state change re-renders the panel, but the audio must not wait a frame.
-    AudioEffectsPreviewController.sync(viewModel.timelineEngine, clip.id)
+    gainDragStarted = false
+    edit(AudioEffectsEngine.stateFor(preset), "Audio Effects: ${preset.name}")
   }
 
   fun reset() {
-    val clip = target ?: return
-    viewModel.timelineEngine.setClipAudioEffectTool(
-      clipId = clip.id,
-      state = null,
-      description = "Audio Effects: Reset"
-    )
-    AudioEffectsPreviewController.sync(viewModel.timelineEngine, clip.id)
+    gainDragStarted = false
+    val current = target?.state ?: return
+    val preset = AudioEffectCatalog.find(current.presetId)
+    edit(preset?.let { AudioEffectsEngine.stateFor(it, current.isEnabled) }, "Audio Effects: Reset")
   }
 
   Column(
@@ -162,10 +166,7 @@ fun AudioEffectsPanel(
         AudioEffectsTargetKind.OVERLAY -> "Overlay"
         null -> null
       },
-      onClose = {
-        AudioEffectsPreviewController.clear()
-        onClose()
-      },
+      onClose = onClose,
       onReset = ::reset
     )
 
@@ -192,18 +193,52 @@ fun AudioEffectsPanel(
       horizontalArrangement = Arrangement.spacedBy(8.dp),
       verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+      val state = target.state
+      val gain = state?.parameters?.outputGainDb?.takeIf { it.isFinite() }?.coerceIn(-24f, 24f)
+      if (state != null && gain != null) item(key = "effect_controls", span = { GridItemSpan(maxLineSpan) }) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
+          Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("Output ${gain.roundToInt()} dB", Modifier.weight(1f), color = TextPrimary, fontSize = 12.sp)
+            Text("Enabled", color = TextSecondary, fontSize = 11.sp)
+            Switch(
+              checked = state.isEnabled,
+              onCheckedChange = { edit(state.copy(isEnabled = it), "Audio Effects: ${if (it) "Enable" else "Bypass"}") },
+              modifier = Modifier.padding(start = 6.dp).testTag("audio_effects_enable")
+            )
+            TextButton(onClick = { edit(null, "Audio Effects: Remove") }, modifier = Modifier.testTag("audio_effects_remove")) {
+              Text("Remove", fontSize = 12.sp)
+            }
+          }
+          Slider(
+            value = gain,
+            enabled = state.isEnabled,
+            valueRange = -24f..24f,
+            onValueChange = { value ->
+              val current = viewModel.timelineEngine.getClipAudioEffectTool(target.id)
+              val params = current?.parameters
+              if (current != null && params != null && current.isEnabled && params.outputGainDb != value) {
+                edit(current.copy(parameters = params.copy(outputGainDb = value)), "Audio Effects: Output gain",
+                  undo = !gainDragStarted)
+                gainDragStarted = true
+              }
+            },
+            onValueChangeFinished = { gainDragStarted = false },
+            modifier = Modifier.fillMaxWidth().testTag("audio_effects_output_gain")
+          )
+        }
+      }
+      auditionMessage?.let { message ->
+        item(key = "effect_audition_message", span = { GridItemSpan(maxLineSpan) }) {
+          Text(message, Modifier.padding(horizontal = 10.dp), color = TextSecondary, fontSize = 11.sp)
+        }
+      }
+
       items(presets, key = { it.id }) { preset ->
         AudioEffectPresetCard(
           preset = preset,
-          isSelected = preset.id == appliedId && target.state?.isEnabled != false,
+          isSelected = preset.id == appliedId,
           enabled = target.state?.isEnabled ?: true,
-          onClick = { apply(preset) },
-          onToggleEnabled = {
-            viewModel.timelineEngine.setClipAudioEffectToolEnabled(
-              target.id,
-              !(target.state?.isEnabled ?: true)
-            )
-          }
+          onClick = { apply(preset) }
         )
       }
       item { Spacer(Modifier.height(8.dp)) }
@@ -366,8 +401,7 @@ private fun AudioEffectPresetCard(
   preset: AudioEffectPreset,
   isSelected: Boolean,
   enabled: Boolean,
-  onClick: () -> Unit,
-  onToggleEnabled: () -> Unit
+  onClick: () -> Unit
 ) {
   val context = LocalContext.current
   // Illustration thumbnails: decoded off the composition thread on first use, then cached

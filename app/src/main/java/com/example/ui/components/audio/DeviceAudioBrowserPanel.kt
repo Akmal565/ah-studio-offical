@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.engine.audio.AudioMediaImporter
 import com.example.engine.audio.DeviceAudioLibrary
 import com.example.engine.audio.DeviceAudioTrack
 import com.example.ui.StudioViewModel
@@ -38,7 +39,6 @@ import com.example.ui.theme.StudioDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import java.util.Locale
 
 @Composable
@@ -98,26 +98,8 @@ fun DeviceAudioBrowserPanel(
     if (uri == null) return@rememberLauncherForActivityResult
     scope.launch {
       try {
-        val dest = File(context.filesDir, "imported_audio_${System.currentTimeMillis()}.m4a")
-        withContext(Dispatchers.IO) {
-          context.contentResolver.openInputStream(uri)?.use { input ->
-            dest.outputStream().use { output -> input.copyTo(output) }
-          }
-        }
-        if (!dest.exists() || dest.length() == 0L) {
-          Toast.makeText(context, "Imported audio file is empty", Toast.LENGTH_SHORT).show()
-          return@launch
-        }
-        val measured = com.example.engine.audio.AudioMediaDuration.durationMs(context, dest.absolutePath)
-        if (measured == null || measured <= 0L) {
-          Toast.makeText(context, "Could not read audio duration", Toast.LENGTH_SHORT).show()
-          return@launch
-        }
-        addTrack(
-          titleText = dest.nameWithoutExtension,
-          uri = dest.absolutePath,
-          durationMs = measured
-        )
+        val imported = withContext(Dispatchers.IO) { AudioMediaImporter.copyFromPicker(context, uri) }
+        addTrack("Imported Audio", imported.file.absolutePath, imported.durationMs)
       } catch (t: Throwable) {
         Toast.makeText(context, "Import failed: ${t.message}", Toast.LENGTH_SHORT).show()
       }

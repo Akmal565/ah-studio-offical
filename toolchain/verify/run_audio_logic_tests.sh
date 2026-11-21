@@ -72,16 +72,16 @@ SOURCES=(
   "$TEST/com/example/engine/export/AudioMixPlanTest.kt"
   "$TEST/com/example/engine/export/TimelineAudioMixerTest.kt"
   "$TEST/com/example/engine/export/AudioMixMathTest.kt"
-  "$TEST/com/example/engine/export/AudioMixPlanTest.kt"
-  "$TEST/com/example/engine/export/TimelineAudioMixerTest.kt"
-  "$TEST/com/example/engine/export/AudioMixMathTest.kt"
+  "$TEST/com/example/engine/export/AudioExportWindowTest.kt"
+  "$TEST/com/example/engine/controller/PreviewMixPolicyTest.kt"
 )
 
-"$KOTLINC_BIN" -d "$OUT/classes" "${SOURCES[@]}" 2>&1 | grep -E "error" | head -40 || true
-[ -d "$OUT/classes" ] || { echo "COMPILE FAILED"; exit 1; }
+"$KOTLINC_BIN" -d "$OUT/classes" -nowarn "${SOURCES[@]}"
 KOTLINC_LIB="$(dirname "$(dirname "$(command -v "$KOTLINC_BIN" || echo /tmp/kotlinc/bin/kotlinc)")")/lib"
 "$JAVA_BIN" -cp "$OUT/classes:$KOTLINC_LIB/kotlin-stdlib.jar" com.example.toolchain.TestRunner \
   com.example.engine.export.AudioMixMathTest \
   com.example.engine.export.AudioMixPlanTest \
+  com.example.engine.export.AudioExportWindowTest \
+  com.example.engine.controller.PreviewMixPolicyTest \
   com.example.engine.export.TimelineAudioMixerTest \
 2>&1 | tail -30

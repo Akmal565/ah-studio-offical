@@ -1,6 +1,9 @@
 package com.example.engine.audio
 
 import android.content.Context
+import android.util.Log
+import com.example.domain.model.AudioEffectsSettings
+import com.example.domain.model.VoiceEffect
 import com.ahstudio.audio.master.decoder.MediaCodecAudioDecoder
 import com.ahstudio.audio.master.recording.WavWriter
 import com.example.domain.model.AudioClip
@@ -21,14 +24,19 @@ object AudioEffectsPreviewCache {
   private val cache = ConcurrentHashMap<String, File>()
   private val inflight = ConcurrentHashMap.newKeySet<String>()
 
+  /** Enhance Voice alone can run on the sink without decoding a WAV. */
+  fun requiresBake(fx: AudioEffectsSettings): Boolean = fx.noiseReductionDb > 0f ||
+    fx.voiceEffect != VoiceEffect.NONE || fx.pitchShiftSemitones != 0f ||
+    fx.lowGainDb != 0f || fx.midGainDb != 0f || fx.highGainDb != 0f || fx.normalizeVolume
+
   fun cachedUri(clip: AudioClip): String? {
-    if (!clip.audioEffects.hasActiveEffects()) return null
+    if (!requiresBake(clip.audioEffects)) return null
     val file = cache[key(clip)] ?: return null
     return file.takeIf { it.exists() && it.length() > 0L }?.absolutePath
   }
 
   fun request(context: Context, clip: AudioClip, scope: CoroutineScope, onReady: () -> Unit) {
-    if (!clip.audioEffects.hasActiveEffects()) return
+    if (!requiresBake(clip.audioEffects)) return
     val cacheKey = key(clip)
     if (cachedUri(clip) != null) return
     if (!inflight.add(cacheKey)) return
@@ -96,7 +104,8 @@ object AudioEffectsPreviewCache {
         writer.close()
       }
       outFile.takeIf { it.exists() && it.length() > 0L }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+      Log.w("LegacyAudioPreview", "Could not bake legacy audio for ${clip.id}", e)
       null
     }
   }

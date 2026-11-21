@@ -1,6 +1,7 @@
 package com.example.engine.export
 
 import com.example.domain.model.AudioEffectsSettings
+import kotlin.math.abs
 import kotlin.math.pow
 
 /**
@@ -56,6 +57,23 @@ data class AudioTrackDescriptor(
   /** Auto-ducking curve of this clip's lane, evaluated in timeline time; null = not ducked. */
   val duckEnvelope: com.example.engine.audio.AutoDucking.DuckEnvelope? = null
 )
+
+/** Cache identity uses value equality over *all* DSP controls, not a partial preset fingerprint. */
+internal data class AudioDecodeKey(
+  val uri: String,
+  val sourceWindow: Pair<Long, Long>,
+  val speed: Float,
+  val reversed: Boolean,
+  val legacy: AudioEffectsSettings,
+  val effect: com.example.domain.model.AudioEffectsToolState?
+) {
+  companion object {
+    fun forTrack(track: AudioTrackDescriptor, window: Pair<Long, Long>) = AudioDecodeKey(
+      track.uri, window, track.speed, track.isReversed, track.audioEffects,
+      track.audioEffectTool?.takeIf { it.isActive }
+    )
+  }
+}
 
 /** Built-in / catalog URIs that have no real media file. Never synthesized into fake PCM. */
 fun isPlaceholderCatalogUri(uri: String): Boolean {
@@ -136,7 +154,7 @@ fun exportMixLinearGain(
   return envelope * 10f.pow(track.gainDb / 20f) * fade * duck
 }
 
-/** The mixer's transfer curve: soft clip above 0.75 full scale, hard clip at full scale. */
+/** The mixer's transfer curve: a soft knee above 0.75 full scale with a smooth overload curve. */
 object AudioMixMath {
   /**
    * One 32-bit float PCM sample ([-1, 1]) -> int16 with SATURATION.
@@ -150,15 +168,17 @@ object AudioMixMath {
     (value.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
 
   fun softClip(sample: Float): Short {
+    if (sample.isNaN()) return 0
     val norm = sample / 32768f
-    val clipped = when {
-      norm > 1.0f -> 1.0f
-      norm < -1.0f -> -1.0f
-      norm > 0.75f -> 0.75f + (norm - 0.75f) * 0.5f
-      norm < -0.75f -> -0.75f + (norm + 0.75f) * 0.5f
-      else -> norm
+    val peak = abs(norm)
+    val compressed = when {
+      peak <= 0.75f -> peak
+      peak <= 1f -> 0.75f + (peak - 0.75f) * 0.5f
+      // Match value and slope at 1.0. The old hard clip jumped from 0.875 to 1.0, adding
+      // spurious transients whenever the sum of loud tracks crossed full scale.
+      else -> 1f - 0.125f / (1f + 4f * (peak - 1f))
     }
-    return (clipped * 32767f).toInt().toShort()
+    return ((if (norm < 0f) -compressed else compressed) * 32767f).toInt().toShort()
   }
 
   /** Timeline frames of [durationMs] at [sampleRate]; the mixer's own rounding. */

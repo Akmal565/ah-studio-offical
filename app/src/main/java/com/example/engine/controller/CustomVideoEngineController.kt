@@ -115,6 +115,14 @@ class CustomVideoEngineController(
   private var lastPausedSeekClipId: String? = null
   private var lastPausedSeekSourceMs: Long = Long.MIN_VALUE
 
+  fun replaceAudioEffectsTimeline(timeline: Timeline) {
+    currentTimeline = timeline
+    timelineSyncManager.replaceTimelineWithoutSeeking(timeline)
+    activeClip = timelineSyncManager.findClipAt(currentPosMs)
+    timelineSyncManager.setActiveClip(activeClip)
+    playbackController.replaceAudioEffectsTimeline(timeline)
+  }
+
   fun updateTimeline(timeline: Timeline) {
     currentTimeline = timeline
     timelineSyncManager.updateTimeline(timeline)
@@ -286,6 +294,7 @@ class CustomVideoEngineController(
   }
 
   private fun ensureClipLoaded(clip: VideoClip, targetSeekMs: Long = clip.sourceStartMs, force: Boolean = false) {
+    playbackManager.setAudioClip(clip)
     val uriString = MediaPlayableUri.resolvePlayableString(context, proxyMediaEngine.getProxyUri(clip))
     val playable = MediaPlayableUri.toExoPlayerUri(context, uriString)
     val key = playable.toString()

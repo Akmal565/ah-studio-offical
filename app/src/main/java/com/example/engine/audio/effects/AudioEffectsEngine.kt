@@ -21,6 +21,7 @@ import com.example.domain.model.AudioEffectReverbModel
 import com.example.domain.model.AudioEffectsToolState
 import com.example.domain.model.AudioClip
 import com.example.domain.model.VideoClip
+import com.example.domain.model.Timeline
 
 /**
  * AUDIO EFFECTS — the single mapping between the persisted clip state and the DSP parameters.
@@ -36,32 +37,29 @@ object AudioEffectsEngine {
   /** Neutral parameters — what Reset writes and what an unprocessed clip resolves to. */
   val NEUTRAL: AudioEffectParameters get() = AudioEffectParameters.NEUTRAL
 
-  fun parametersFor(clip: AudioClip?): AudioEffectParameters {
-    val state = clip?.audioEffectTool ?: return NEUTRAL
-    if (!state.isEnabled) return NEUTRAL
-    return parametersFor(state) ?: NEUTRAL
-  }
+  fun parametersFor(clip: AudioClip?): AudioEffectParameters =
+    parametersFor(clip?.audioEffectTool) ?: NEUTRAL
 
-  /**
-   * Parameters for whatever clip the tool is editing — an audio-track clip, a main video clip or
-   * an overlay clip (their audio is processed identically; only the sink that carries it differs).
-   */
-  fun parametersFor(target: AudioEffectsTarget?): AudioEffectParameters {
-    val state = target?.state ?: return NEUTRAL
-    if (!state.isEnabled) return NEUTRAL
-    return parametersFor(state) ?: NEUTRAL
-  }
-
-  /** Parameters for a main video / overlay clip's audio (see `VideoClip.audioEffectTool`). */
-  fun parametersForVideoClip(clip: VideoClip?): AudioEffectParameters {
-    val state = clip?.audioEffectTool ?: return NEUTRAL
-    if (!state.isEnabled) return NEUTRAL
-    return parametersFor(state) ?: NEUTRAL
-  }
+  fun parametersForVideoClip(clip: VideoClip?): AudioEffectParameters =
+    parametersFor(clip?.audioEffectTool) ?: NEUTRAL
 
   fun parametersFor(state: AudioEffectsToolState?): AudioEffectParameters? {
-    val model = state?.parameters ?: return null
-    return AudioEffectParameters.sanitize(model.toParameters())
+    if (state == null || !state.isActive) return null
+    return state.parameters?.toParameters()?.let { AudioEffectParameters.sanitize(it) }
+  }
+
+  /** Only this field changed: publish to resident sinks without touching the render clock. */
+  fun isEffectOnlyEdit(previous: Timeline, next: Timeline): Boolean {
+    if (previous == next || previous.copy(
+        videoClips = next.videoClips, overlayClips = next.overlayClips, audioClips = next.audioClips
+      ) != next
+    ) return false
+    fun sameVideo(a: List<VideoClip>, b: List<VideoClip>): Boolean = a === b ||
+      (a.size == b.size && a.indices.all { a[it] === b[it] || a[it].copy(audioEffectTool = b[it].audioEffectTool) == b[it] })
+    val a = previous.audioClips
+    val b = next.audioClips
+    return sameVideo(previous.videoClips, next.videoClips) && sameVideo(previous.overlayClips, next.overlayClips) &&
+      (a === b || (a.size == b.size && a.indices.all { a[it] === b[it] || a[it].copy(audioEffectTool = b[it].audioEffectTool) == b[it] }))
   }
 
   /** True when the clip's audio must be processed at all (preview gate and export gate). */

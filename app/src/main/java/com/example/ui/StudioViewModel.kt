@@ -374,53 +374,60 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         // While the GPU compositor is the preview, a chroma-key edit only changes what the shader draws
         // from the (fresh) timeline, so it must not rebuild/restart the player on every slider tick.
         val compositorActive = playbackEngine.compositorActive.value
-        val lookOnly = previousTimeline
+        val audioOnly = previousTimeline?.let {
+          com.example.engine.audio.effects.AudioEffectsEngine.isEffectOnlyEdit(it, timeline)
+        } == true
+        val lookOnly = !audioOnly && previousTimeline
           ?.let { PreviewLookPolicy.isLookOnlyChange(it, timeline, compositorActive) } == true
         previousTimeline = timeline
-        // Hydration guards: a single corrupt clip payload (bad keyframe JSON, malformed
-        // ML params) must never propagate out of this collectLatest — an uncaught
-        // exception here kills the viewModelScope and with it the whole app. A failed
-        // hydration only means that one feature starts from its default state.
-        runCatching {
-          com.example.engine.color.ColorEngineHost.syncFromTimeline(timeline.videoClips)
-        }.onFailure {
-          android.util.Log.w("StudioViewModel", "Color sync skipped", it)
-        }
-        runCatching {
-          hydrateRetouch(timeline.videoClips + timeline.overlayClips)
-        }.onFailure {
-          android.util.Log.w("StudioViewModel", "Retouch sync skipped", it)
-        }
-        if (!lookOnly) {
-          // Warm the person-segmentation probe once when the editor opens: by the time the user
-          // taps a mask-based Body Effect the bundled model is built AND verified, so the first
-          // preview is not spent discovering the model state. Idempotent + background thread.
-          // The context lets the probe run the documented manual MlKitContext initialization
-          // (idempotent) and report the component-registry state if a client still fails.
-          com.example.engine.ai.cutout.SubjectMaskWorker.ensureProbed(getApplication())
-          val mediaClips = timeline.videoClips + timeline.overlayClips
+        if (!audioOnly) {
+          // Hydration guards: a single corrupt clip payload (bad keyframe JSON, malformed
+          // ML params) must never propagate out of this collectLatest — an uncaught
+          // exception here kills the viewModelScope and with it the whole app. A failed
+          // hydration only means that one feature starts from its default state.
           runCatching {
-            hydrateFaceReshape(mediaClips)
-            hydrateBodyReshape(mediaClips)
-            hydrateBodyPoseEffects(timeline)
+            com.example.engine.color.ColorEngineHost.syncFromTimeline(timeline.videoClips)
           }.onFailure {
-            android.util.Log.w("StudioViewModel", "Face/body hydrate skipped", it)
+            android.util.Log.w("StudioViewModel", "Color sync skipped", it)
           }
           runCatching {
-            hydrateArOverlays(timeline.videoClips)
-            hydrateBgRemoval(timeline)
+            hydrateRetouch(timeline.videoClips + timeline.overlayClips)
           }.onFailure {
-            android.util.Log.w("StudioViewModel", "AR/BG hydrate skipped", it)
+            android.util.Log.w("StudioViewModel", "Retouch sync skipped", it)
           }
-          runCatching {
-            hydrateMotionTracking()
-          }.onFailure {
-            android.util.Log.w("StudioViewModel", "Motion tracking hydrate skipped", it)
+          if (!lookOnly) {
+            // Warm the person-segmentation probe once when the editor opens: by the time the user
+            // taps a mask-based Body Effect the bundled model is built AND verified, so the first
+            // preview is not spent discovering the model state. Idempotent + background thread.
+            // The context lets the probe run the documented manual MlKitContext initialization
+            // (idempotent) and report the component-registry state if a client still fails.
+            com.example.engine.ai.cutout.SubjectMaskWorker.ensureProbed(getApplication())
+            val mediaClips = timeline.videoClips + timeline.overlayClips
+            runCatching {
+              hydrateFaceReshape(mediaClips)
+              hydrateBodyReshape(mediaClips)
+              hydrateBodyPoseEffects(timeline)
+            }.onFailure {
+              android.util.Log.w("StudioViewModel", "Face/body hydrate skipped", it)
+            }
+            runCatching {
+              hydrateArOverlays(timeline.videoClips)
+              hydrateBgRemoval(timeline)
+            }.onFailure {
+              android.util.Log.w("StudioViewModel", "AR/BG hydrate skipped", it)
+            }
+            runCatching {
+              hydrateMotionTracking()
+            }.onFailure {
+              android.util.Log.w("StudioViewModel", "Motion tracking hydrate skipped", it)
+            }
           }
         }
         if (_currentScreen.value == AppScreen.EDITOR || _currentScreen.value == AppScreen.EXPORT) {
           try {
-            if (lookOnly) {
+            if (audioOnly) {
+              playbackEngine.replaceAudioEffectsTimeline(timeline)
+            } else if (lookOnly) {
               playbackEngine.replaceTimelineLooks(timeline)
             } else {
               playbackEngine.updateTimeline(timeline)
@@ -599,6 +606,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun navigateTo(screen: AppScreen) {
+    if (screen != AppScreen.EDITOR && playbackEngineDelegate.isInitialized()) {
+      playbackEngine.stopAudioEffectsAudition()
+    }
     if (screen != AppScreen.EDITOR && screen != AppScreen.EXPORT) {
       // Leaving the editor with the Filters sheet still open must not strand an uncommitted
       // look: commit it and drop the live override (which also hides the preview HUD).
@@ -781,13 +791,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   fun setActiveToolbarTab(tab: EditorToolbarTab?) {
     val previous = _activeToolbarTab.value
     _activeToolbarTab.value = tab
-    // Audio Effects: the live processor follows the panel. Opening it points the preview at the
-    // selected audio clip; closing it (or any other panel taking over) bypasses the processor so a
-    // preset can never keep processing after the user left the tool.
-    if (tab == EditorToolbarTab.AUDIO_EFFECTS) {
-      com.example.engine.audio.effects.AudioEffectsPreviewController.sync(timelineEngine, null)
-    } else if (previous == EditorToolbarTab.AUDIO_EFFECTS) {
-      com.example.engine.audio.effects.AudioEffectsPreviewController.clear()
+    if (previous == EditorToolbarTab.AUDIO_EFFECTS && tab != previous && playbackEngineDelegate.isInitialized()) {
+      playbackEngine.stopAudioEffectsAudition()
     }
     // Crash-diagnosis breadcrumb (in-app Crash Report dialog): pins "panel opened" vs the
     // detection/engine work that follows, so a report that still mentions a Retouch crash

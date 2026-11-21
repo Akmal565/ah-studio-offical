@@ -2194,7 +2194,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
    *  - OFF removes exactly the settings the tool wrote (voice/pitch settings untouched),
    *  - works on audio-track clips, main video clips AND overlay clips,
    *  - previews live: video/overlay sinks receive the boost through
-   *        `AudioEffectsProcessorRegistry.applyLegacy`, audio clips re-bake to WAV.
+   *        `AudioEffectsAudioProcessor`, while audio clips can use the legacy WAV preview cache.
    */
   fun enhanceSelectedAudio(clipId: String? = null): Boolean {
     val targetId = clipId ?: when (val sel = _selectedElement.value) {
@@ -3073,20 +3073,20 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
    * Timeline whose clip lists are identical instances-wise but != as data classes, and every
    * timeline observer (compositor sync, player syncs, panels) would re-run on each preset tap.
    *
-   * One undo step per call: taps on preset cards are discrete user actions, not slider bursts, and
-   * each must be independently undoable.
+   * Preset taps are individual edits; the caller records the first changed value of a slider drag.
    */
   fun setClipAudioEffectTool(
     clipId: String,
     state: com.example.domain.model.AudioEffectsToolState?,
-    description: String = "Audio Effects"
+    description: String = "Audio Effects",
+    recordUndo: Boolean = true
   ): Boolean {
     val tl = _timeline.value
     // The tool edits ANY clip that carries audio: an audio-track clip, a main video clip or an
     // overlay clip. The id decides; exactly one of the three lists holds it.
     val inAudio = tl.audioClips.any { it.id == clipId }
-    val inVideo = tl.videoClips.any { it.id == clipId }
-    val inOverlay = tl.overlayClips.any { it.id == clipId }
+    val inVideo = tl.videoClips.any { it.id == clipId && it.isVideo && it.hasAudio }
+    val inOverlay = tl.overlayClips.any { it.id == clipId && it.isVideo && it.hasAudio }
     if (!inAudio && !inVideo && !inOverlay) return false
     val current = when {
       inAudio -> tl.audioClips.first { it.id == clipId }.audioEffectTool
@@ -3094,7 +3094,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       else -> tl.overlayClips.first { it.id == clipId }.audioEffectTool
     }
     if (current == state) return true
-    recordHistory(
+    if (recordUndo) recordHistory(
       type = TimelineActionType.AUDIO_EFFECTS_EDIT,
       description = description,
       clipIds = setOf(clipId)
@@ -5618,6 +5618,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val clip = _timeline.value.videoClips.find { it.id == clipId }
       ?: _timeline.value.overlayClips.find { it.id == clipId }
       ?: return null
+    if (!clip.isVideo || !clip.hasAudio) return null
 
     recordHistory()
     val audioId = "audio_extracted_${UUID.randomUUID().toString().take(8)}"
@@ -5637,11 +5638,13 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       sourceEndMs = sourceEnd,
       sourceTotalDurationMs = clip.sourceTotalDurationMs,
       volume = clip.volume,
+      isMuted = clip.isMuted,
       speed = clip.speed,
       fadeInMs = 0L,
       fadeOutMs = 0L,
       isReversed = clip.isReversed,
       audioEffects = clip.audioEffects,
+      audioEffectTool = clip.audioEffectTool,
       keyframes = clip.keyframes,
       speedCurve = clip.speedCurve,
       trackIndex = com.example.engine.timeline.TimelineTrackManager.allocateAudioTrackIndex(_timeline.value)

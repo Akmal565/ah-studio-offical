@@ -1333,16 +1333,7 @@ enum class TransitionType(val displayName: String) {
   GLITCH_WIPE("Glitch Wipe"),
   LIGHT_LEAK("Light Leak"),
   WIPE_RIGHT("Wipe Right"),
-  RADIAL_WIPE("Radial Wipe"),
-
-  // Creative Transitions — five professional zoom-family A/B transitions rendered by the
-  // com.ahstudio.transition ES3 engine (dual-texture shaders, real per-pixel zoom/motion-blur
-  // processing), working as actual timeline transitions between two adjacent clips.
-  SEAMLESS_ZOOM("Seamless Zoom"),
-  INFINITE_ZOOM("Infinite Zoom"),
-  RADIAL_ZOOM("Radial Zoom"),
-  CROSS_ZOOM("Cross Zoom"),
-  CAMERA_PUSH("Camera Push")
+  RADIAL_WIPE("Radial Wipe")
 }
 
 data class Transition(

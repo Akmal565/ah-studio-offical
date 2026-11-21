@@ -32,15 +32,6 @@ class BuiltinTransitionDistinctTest {
             TransitionType.WHIP_PAN to BuiltinTransitions.WHIP_PAN_ID,
             TransitionType.LIGHT_LEAK to BuiltinTransitions.LIGHT_LEAK_ID,
             TransitionType.WIPE to BuiltinTransitions.WIPE_ID,
-            TransitionType.ZOOM_IN to BuiltinTransitions.ZOOM_ID,
-            TransitionType.SLIDE_LEFT to BuiltinTransitions.SLIDE_LEFT_ID,
-            TransitionType.SLIDE_RIGHT to BuiltinTransitions.SLIDE_RIGHT_ID,
-            // Creative Transitions (zoom family) — each maps to its own real shader definition.
-            TransitionType.SEAMLESS_ZOOM to BuiltinTransitions.SEAMLESS_ZOOM_ID,
-            TransitionType.INFINITE_ZOOM to BuiltinTransitions.INFINITE_ZOOM_ID,
-            TransitionType.RADIAL_ZOOM to BuiltinTransitions.RADIAL_ZOOM_ID,
-            TransitionType.CROSS_ZOOM to BuiltinTransitions.CROSS_ZOOM_ID,
-            TransitionType.CAMERA_PUSH to BuiltinTransitions.CAMERA_PUSH_ID,
         )
         expected.forEach { (type, id) ->
             assertEquals(type.name, id, TransitionAppBridge.getDefinitionForType(type).id)

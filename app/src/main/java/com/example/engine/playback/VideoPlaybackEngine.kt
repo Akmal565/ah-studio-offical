@@ -15,12 +15,18 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.SeekParameters
+import com.example.domain.model.AudioClip
 import com.example.domain.model.Timeline
 import com.example.domain.model.TrackType
 import com.example.domain.model.VideoClip
 import com.example.domain.model.effectiveAdjustments
 import com.example.domain.model.timelineToSourceMs
 import com.example.engine.audio.AudioEffectsPreviewCache
+import com.example.engine.audio.effects.AudioEffectAuditionWindow
+import com.example.engine.audio.effects.AudioEffectsAudition
+import com.example.engine.audio.effects.AudioEffectsAudioProcessor
+import com.example.engine.audio.effects.AudioEffectsEngine
+import com.example.engine.audio.effects.AudioEffectsRenderersFactory
 import com.example.engine.controller.CustomVideoEngineController
 import com.example.engine.controller.PlaybackSyncPolicy
 import com.example.engine.controller.PreviewMixPolicy
@@ -126,6 +132,8 @@ class VideoPlaybackEngine(
   }
 
   private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
+  private val audioAudition = AudioEffectsAudition(context, scope)
+  val audioAuditionMessage = audioAudition.message
   private var trimPollJob: Job? = null
   private val seekGeneration = AtomicLong(0L)
 
@@ -237,7 +245,6 @@ class VideoPlaybackEngine(
       val nextClip = findClipAt(pos)
       val graphChanged = PreviewFilterEffects.media3GraphSignature(nextClip, currentTimeline) != lastMedia3GraphSignature
       _activeClip.value = nextClip
-      syncMainVideoEffects()
       if (graphChanged) {
         applyActiveLookToPlayers()
       } else {
@@ -249,6 +256,8 @@ class VideoPlaybackEngine(
     },
     onPlaybackEnded = {
       _isPlaying.value = false
+      overlayPlayers.values.forEach { it.pause() }
+      audioTrackPlayers.values.forEach { it.pause() }
       onPlaybackEnded()
     },
     proxyEngine = proxyEngine
@@ -266,7 +275,7 @@ class VideoPlaybackEngine(
    * Audio Effects: one live processor per audio-track player, so the Audio Effects tool can push a
    * clip's preset into the player that is actually rendering that clip. Cleared with the players.
    */
-  private val audioEffectsProcessors = ConcurrentHashMap<String, com.example.engine.audio.effects.AudioEffectsAudioProcessor>()
+  private val audioEffectsProcessors = ConcurrentHashMap<String, AudioEffectsAudioProcessor>()
   private val audioLoadedUris = ConcurrentHashMap<String, String>()
   private val secondaryCorrectionAtMs = ConcurrentHashMap<String, Long>()
   private var lastPreviewFilterSignature: String? = null
@@ -859,6 +868,7 @@ class VideoPlaybackEngine(
       PreviewVideoSurfaceRegistry.forget(p)
       try { p.stop(); p.clearVideoSurface(); p.release() } catch (_: Exception) {}
     }
+    overlayPlayers.keys.forEach { audioEffectsProcessors.remove(it) }
     overlayPlayers.clear()
     overlayLoadedUris.clear()
     currentTimeline.overlayClips.forEach { secondaryCorrectionAtMs.remove(it.id) }
@@ -1516,9 +1526,6 @@ class VideoPlaybackEngine(
     teardownCompositor()
     releaseOverlayPlayers()
     previewCompositor.release()
-    audioEffectsProcessors.values.forEach {
-      com.example.engine.audio.effects.AudioEffectsProcessorRegistry.unregister(it)
-    }
     audioEffectsProcessors.clear()
     audioTrackPlayers.values.forEach { p ->
       try { p.stop(); p.release() } catch (_: Exception) {}
@@ -1543,7 +1550,6 @@ class VideoPlaybackEngine(
     _currentPositionMs.value = 0L
     currentTimeline = Timeline()
     _activeClip.value = null
-    syncMainVideoEffects()
     val previous = try { player } catch (_: Throwable) { null }
     previous?.let { old ->
       try { old.removeListener(previewPlayerListener) } catch (_: Throwable) {}
@@ -1588,7 +1594,7 @@ class VideoPlaybackEngine(
   }
 
   private fun applyOverlayLooks(force: Boolean = false) {
-    if (_compositorActive.value) return
+    if (_compositorActive.value || !PreviewCompositorPolicy.shouldAllocateOverlayExoPlayer()) return
     val activeIds = currentTimeline.overlayClips.map { it.id }.toSet()
     lastOverlayFilterSignatures.keys.toList().filter { it !in activeIds }.forEach { lastOverlayFilterSignatures.remove(it) }
     lastOverlayGraphSignatures.keys.toList().filter { it !in activeIds }.forEach { lastOverlayGraphSignatures.remove(it) }
@@ -1733,30 +1739,23 @@ class VideoPlaybackEngine(
     if (previewSuspendedForExport) return
     if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) return
     try {
-      // Default path: one clock, no overlay ExoPlayer. The GPU compositor (beta) is the exception
-      // and keeps audio-only players for audible overlays.
-      if (!_compositorActive.value && !PreviewCompositorPolicy.shouldAllocateOverlayExoPlayer()) {
-        releaseOverlayPlayers()
+      // Single-clock/GL decode the picture only. Give audible overlays their own audio-only sink.
+      val singleClock = !_compositorActive.value && !PreviewCompositorPolicy.shouldAllocateOverlayExoPlayer()
+      if (singleClock) {
         val fps = currentTimeline.videoClips.firstOrNull()?.frameRate?.toInt()?.takeIf { it > 0 } ?: 30
         previewCompositor.sync(currentTimeline, posMs, fps)
-        _overlayPlayerIds.value = previewCompositor.overlaySurfaceIds.value
-        return
       }
-      // Players exist only around the playhead. In compositor mode they only carry the overlay's
-      // audio (the picture is decoded by the compositor), so silent overlays get none.
-      val compositing = _compositorActive.value
+      val audioOnly = singleClock || _compositorActive.value
       val activeOverlays = currentTimeline.overlayClips.filter {
         it.isVideo && !it.isHidden &&
           PreviewLayerPlanner.inWindow(it.timelineStartMs, it.durationMs, posMs, PreviewLayerPlanner.PLAYER_PREROLL_MS) &&
-          (!compositing || PreviewMixPolicy.clipGain(it, currentTimeline, TrackType.OVERLAY) > 0f) &&
+          (!audioOnly || (it.hasAudio && PreviewMixPolicy.clipGain(it, currentTimeline, TrackType.OVERLAY) > 0f)) &&
           isPlayableInPlayer(it.uri)
       }
       val activeIds = activeOverlays.map { it.id }.toSet()
       overlayPlayers.keys.toList().filter { it !in activeIds }.forEach { id ->
         overlayPlayers.remove(id)?.let { p -> try { p.stop(); p.clearVideoSurface(); p.release() } catch (_: Exception) {} }
-        // AUDIO EFFECTS: the overlay player's sink carried this clip's effects processor; the dead
-        // sink must leave the registry or a later preset tap would push into it forever.
-        com.example.engine.audio.effects.AudioEffectsProcessorRegistry.unregister(audioEffectsProcessors.remove(id))
+        audioEffectsProcessors.remove(id)
         overlayLoadedUris.remove(id)
         // The resident grading node lived inside the released player's video graph. Keeping it (and
         // its recorded graph signature) meant that when the overlay scrolled back into the window a
@@ -1772,40 +1771,29 @@ class VideoPlaybackEngine(
         var p = overlayPlayers[overlay.id]
         if (p == null) {
           p = try {
-            // AUDIO EFFECTS: overlay clips carry audio too, so the tool's processor rides in this
-            // player's sink, addressed to the overlay clip id (the same per-clip pattern the
-            // audio-track players use). The picture path is unchanged.
-            val effectsFactory = com.example.engine.audio.effects.AudioEffectsRenderersFactory(
-              context.applicationContext,
-              com.example.engine.audio.effects.AudioEffectsAudioProcessor(),
-              role = com.example.engine.audio.effects.AudioEffectsProcessorRegistry.SinkRole.OVERLAY
-            )
+            val processor = AudioEffectsAudioProcessor()
+            val effectsFactory = AudioEffectsRenderersFactory(context.applicationContext, processor)
             effectsFactory.setEnableDecoderFallback(true)
-            val overlayEffectsProcessor = effectsFactory.audioProcessor()
-            audioEffectsProcessors[overlay.id] = overlayEffectsProcessor
-            com.example.engine.audio.effects.AudioEffectsProcessorRegistry.register(
-              overlayEffectsProcessor, overlay.id,
-              com.example.engine.audio.effects.AudioEffectsProcessorRegistry.SinkRole.OVERLAY
-            )
             ExoPlayer.Builder(context.applicationContext, effectsFactory)
               .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(500, 5000, 250, 500).build())
-              .setSeekParameters(SeekParameters.EXACT).build().apply { repeatMode = Player.REPEAT_MODE_OFF }
+              .setSeekParameters(SeekParameters.EXACT).build().apply {
+                repeatMode = Player.REPEAT_MODE_OFF
+                audioEffectsProcessors[overlay.id] = processor
+              }
           } catch (e: Exception) {
             Log.w(TAG, "Overlay player creation failed", e); continue
           }
-          if (compositing) setVideoTrackDisabled(p, true)
           overlayPlayers[overlay.id] = p
-        } else {
-          // ENHANCE VOICE: a re-used overlay player must track its clip's current boost state
-          // (the tool can toggle it while the player already exists).
-          com.example.engine.audio.effects.AudioEffectsProcessorRegistry.applyLegacy(
-            overlay.id,
-            overlay.audioEffects.takeIf { it.hasVoiceEnhance() }
-          )
         }
+        setVideoTrackDisabled(p, audioOnly)
+        audioEffectsProcessors[overlay.id]?.let { processor ->
+          processor.setClipState(overlay.audioEffectTool)
+          processor.setLegacySettings(overlay.audioEffects)
+        }
+        val source = overlay.timelineToSourceMs(posMs)
         if (overlayLoadedUris[overlay.id] != effectiveUri || p.mediaItemCount == 0 || p.playbackState == Player.STATE_IDLE) {
           try {
-            p.setMediaItem(MediaItem.fromUri(MediaPlayableUri.toExoPlayerUri(context, effectiveUri)))
+            p.setMediaItem(MediaItem.fromUri(MediaPlayableUri.toExoPlayerUri(context, effectiveUri)), source.coerceAtLeast(0L))
             p.prepare()
             overlayLoadedUris[overlay.id] = effectiveUri
           } catch (e: Exception) {
@@ -1818,7 +1806,6 @@ class VideoPlaybackEngine(
           val rel = (posMs - overlay.timelineStartMs).coerceAtLeast(0L)
           p.volume = PreviewMixPolicy.clipGainAt(overlay, currentTimeline, TrackType.OVERLAY, rel)
           val active = posMs >= overlay.timelineStartMs && posMs < overlay.timelineStartMs + overlay.durationMs
-          val source = overlay.timelineToSourceMs(posMs)
           if (active && engineController.timelineSyncManager.isPlaying) {
             val isPlayWhenReady = try { p.playWhenReady } catch (_: Exception) { false }
             if (!isPlayWhenReady || needsRestartFromEnd(p)) {
@@ -1841,11 +1828,24 @@ class VideoPlaybackEngine(
           Log.w(TAG, "Overlay sync error", e)
         }
       }
-      applyOverlayLooks()
-      _overlayPlayerIds.value = if (compositing) emptySet() else overlayPlayers.keys.toSet()
+      if (!audioOnly) applyOverlayLooks()
+      _overlayPlayerIds.value = when {
+        singleClock -> previewCompositor.overlaySurfaceIds.value
+        audioOnly -> emptySet()
+        else -> overlayPlayers.keys.toSet()
+      }
     } catch (e: Exception) {
       Log.w(TAG, "syncOverlayPlayers error", e)
     }
+  }
+
+  private fun audioClipPlaybackGain(audio: AudioClip, timeline: Timeline, posMs: Long): Float {
+    val rel = (posMs - audio.timelineStartMs).coerceIn(0L, audio.durationMs.coerceAtLeast(0L))
+    var gain = com.example.engine.KeyframeInterpolator.interpolateVolume(audio.keyframes, rel, audio.volume)
+    gain = (gain * 10f.pow(audio.gainDb / 20f)).coerceIn(0f, 2f)
+    if (audio.fadeInMs > 0) gain *= (rel.toFloat() / audio.fadeInMs).coerceIn(0f, 1f)
+    if (audio.fadeOutMs > 0) gain *= ((audio.durationMs - rel).toFloat() / audio.fadeOutMs).coerceIn(0f, 1f)
+    return gain * com.example.engine.audio.AutoDucking.gainAt(timeline, audio, posMs)
   }
 
   fun syncAudioTrackPlayers(posMs: Long) {
@@ -1865,7 +1865,7 @@ class VideoPlaybackEngine(
       // Only the legacy [AudioClip.audioEffects] chain (Voice Changer / Record) bakes to a file — the
       // Audio Effects tool processes live inside each player's sink and never writes a WAV.
       for (audio in activeAudios) {
-        if (audio.audioEffects.hasActiveEffects() && AudioEffectsPreviewCache.cachedUri(audio) == null) {
+        if (AudioEffectsPreviewCache.requiresBake(audio.audioEffects) && AudioEffectsPreviewCache.cachedUri(audio) == null) {
           AudioEffectsPreviewCache.request(context, audio, scope) {
             audioLoadedUris.remove(audio.id)
             syncAudioTrackPlayers(currentPosMs)
@@ -1877,44 +1877,43 @@ class VideoPlaybackEngine(
       val activeIds = windowAudios.map { it.id }.toSet()
       audioTrackPlayers.keys.toList().filter { it !in activeIds }.forEach { id ->
         audioTrackPlayers.remove(id)?.let { p -> try { p.stop(); p.release() } catch (_: Exception) {} }
-        com.example.engine.audio.effects.AudioEffectsProcessorRegistry.unregister(audioEffectsProcessors.remove(id))
+        audioEffectsProcessors.remove(id)
         audioLoadedUris.remove(id)
       }
 
       for (audio in windowAudios) {
         // The Audio Effects tool never bakes to a file: its processor rides in this player's sink, so
         // the decoded source is played directly. Only the legacy effects chain has a baked cache.
-        val effectiveUri = AudioEffectsPreviewCache.cachedUri(audio) ?: audio.uri
+        val bakedUri = AudioEffectsPreviewCache.cachedUri(audio)
+        val effectiveUri = bakedUri ?: audio.uri
         var p = audioTrackPlayers[audio.id]
         if (p == null) {
           p = try {
-            // Note: DefaultRenderersFactory.setEnableDecoderFallback() is declared to return the
-            // base DefaultRenderersFactory, so it must be called as a statement. Chaining it off the
-            // constructor would erase the AudioEffectsRenderersFactory type and audioProcessor()
-            // would not resolve (compile break that kept main red).
-            val effectsFactory = com.example.engine.audio.effects.AudioEffectsRenderersFactory(
-              context.applicationContext,
-              com.example.engine.audio.effects.AudioEffectsAudioProcessor()
-            )
+            val processor = AudioEffectsAudioProcessor()
+            val effectsFactory = AudioEffectsRenderersFactory(context.applicationContext, processor)
             effectsFactory.setEnableDecoderFallback(true)
-            val processor = effectsFactory.audioProcessor()
-            audioEffectsProcessors[audio.id] = processor
-            // Tag the sink with the clip it renders: presets are addressed per clip, so two processed
-            // clips playing at the same time each keep their own voice.
-            // Registering also applies whatever preset the panel already pushed for this clip, so a
-            // player created after the preset was chosen starts processed instead of dry.
-            com.example.engine.audio.effects.AudioEffectsProcessorRegistry.register(processor, audio.id)
             ExoPlayer.Builder(context.applicationContext, effectsFactory)
               .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(1000, 6000, 400, 800).build())
-              .setSeekParameters(SeekParameters.EXACT).build().apply { repeatMode = Player.REPEAT_MODE_OFF }
+              .setSeekParameters(SeekParameters.EXACT).build().apply {
+                repeatMode = Player.REPEAT_MODE_OFF
+                audioEffectsProcessors[audio.id] = processor
+                setVideoTrackDisabled(this, true) // Extracted audio can still point to a video container.
+              }
           } catch (e: Exception) {
             Log.w(TAG, "Audio player creation failed", e); continue
           }
           audioTrackPlayers[audio.id] = p
         }
+        audioEffectsProcessors[audio.id]?.let { processor ->
+          processor.setClipState(audio.audioEffectTool)
+          processor.setLegacySettings(audio.audioEffects.takeIf { bakedUri == null })
+        }
+        // Baked legacy preview files start at the trim in-point (file position 0).
+        val sourceOffset = if (bakedUri != null) audio.sourceStartMs.coerceAtLeast(0L) else 0L
+        val source = (audio.timelineToSourceMs(posMs) - sourceOffset).coerceAtLeast(0L)
         if (audioLoadedUris[audio.id] != effectiveUri || p.mediaItemCount == 0 || p.playbackState == Player.STATE_IDLE) {
           try {
-            p.setMediaItem(MediaItem.fromUri(MediaPlayableUri.toExoPlayerUri(context, effectiveUri)))
+            p.setMediaItem(MediaItem.fromUri(MediaPlayableUri.toExoPlayerUri(context, effectiveUri)), source.coerceAtLeast(0L))
             p.prepare()
             audioLoadedUris[audio.id] = effectiveUri
           } catch (e: Exception) {
@@ -1922,28 +1921,9 @@ class VideoPlaybackEngine(
           }
         }
         try {
-          // Audio Effects: the preset for this clip is pushed by AudioEffectsPreviewController (and at
-          // creation time above). The processor swaps chains at a block boundary, so changing it
-          // never restarts, re-seeks or gaps the audio.
           p.playbackParameters = androidx.media3.common.PlaybackParameters(audio.speed.coerceAtLeast(0.01f))
-          val rel = (posMs - audio.timelineStartMs).coerceAtLeast(0L)
-          // Envelope replaces the static slider; gainDb is the same trim the export mix applies.
-          var calculatedVol = com.example.engine.KeyframeInterpolator.interpolateVolume(
-            audio.keyframes, rel, audio.volume
-          )
-          calculatedVol *= 10f.pow(audio.gainDb / 20f)
-          calculatedVol = calculatedVol.coerceIn(0f, 2f)
-          if (audio.fadeInMs > 0L && rel < audio.fadeInMs) {
-            calculatedVol *= (rel.toFloat() / audio.fadeInMs.toFloat()).coerceIn(0f, 1f)
-          }
-          val timeFromEnd = (audio.durationMs - rel).coerceAtLeast(0L)
-          if (audio.fadeOutMs > 0L && timeFromEnd < audio.fadeOutMs) {
-            calculatedVol *= (timeFromEnd.toFloat() / audio.fadeOutMs.toFloat()).coerceIn(0f, 1f)
-          }
-          calculatedVol *= com.example.engine.audio.AutoDucking.gainAt(currentTimeline, audio, posMs)
-          p.volume = if (audio.isMuted) 0f else calculatedVol
+          p.volume = audioClipPlaybackGain(audio, currentTimeline, posMs)
           val active = posMs >= audio.timelineStartMs && posMs < audio.timelineStartMs + audio.durationMs
-          val source = audio.timelineToSourceMs(posMs)
           if (active && engineController.timelineSyncManager.isPlaying) {
             val isPlayWhenReady = try { p.playWhenReady } catch (_: Exception) { false }
             // A source that already played to its end must be seeked back, otherwise the
@@ -2001,11 +1981,11 @@ class VideoPlaybackEngine(
     // Structural edits can relink media without changing IDs, or replace an empty project with
     // generated layers (both have an empty visible-media key). Never reuse the old verdict.
     lastPlayableProbeAtElapsedMs = 0L
+    if (currentTimeline != timeline) stopAudioEffectsAudition()
     currentTimeline = timeline
     currentPosMs = currentPosMs.coerceIn(0L, timeline.totalDurationMs.coerceAtLeast(0L))
     _currentPositionMs.value = currentPosMs
     _activeClip.value = findClipAt(currentPosMs)
-    syncMainVideoEffects()
     refreshCompositorMode()
     applyActiveLookToPlayers()
     engineController.updateTimeline(timeline)
@@ -2015,6 +1995,7 @@ class VideoPlaybackEngine(
   }
 
   fun startScrubbing() {
+    stopAudioEffectsAudition()
     isScrubbingMode = true
     wasPlayingBeforeScrub = _isPlaying.value
     engineController.startScrubbing()
@@ -2026,7 +2007,6 @@ class VideoPlaybackEngine(
     currentPosMs = bounded
     _currentPositionMs.value = bounded
     _activeClip.value = findClipAt(bounded)
-    syncMainVideoEffects()
     engineController.scrubTo(bounded)
     syncOverlayPlayers(bounded)
     syncAudioTrackPlayers(bounded)
@@ -2043,18 +2023,19 @@ class VideoPlaybackEngine(
   }
 
   fun seekTo(timelinePosMs: Long) {
+    stopAudioEffectsAudition()
     isScrubbingMode = false
     val bounded = timelinePosMs.coerceIn(0L, currentTimeline.totalDurationMs.coerceAtLeast(0L))
     currentPosMs = bounded
     _currentPositionMs.value = bounded
     _activeClip.value = findClipAt(bounded)
-    syncMainVideoEffects()
     engineController.seekTo(bounded)
     syncOverlayPlayers(bounded)
     syncAudioTrackPlayers(bounded)
   }
 
   fun play(startPosMs: Long? = null) {
+    stopAudioEffectsAudition()
     if (isTrimPreviewMode) { playTrimPreview(); return }
     _playerError.value = null
     val compositing = _compositorActive.value
@@ -2081,6 +2062,7 @@ class VideoPlaybackEngine(
   }
 
   fun pause() {
+    stopAudioEffectsAudition()
     if (isTrimPreviewMode) { pauseTrimPreview(); return }
     engineController.pause()
     overlayPlayers.values.forEach { try { it.playWhenReady = false; it.pause() } catch (_: Exception) {} }
@@ -2107,9 +2089,6 @@ class VideoPlaybackEngine(
     previewSuspendedForExport = true
     pause()
     releaseOverlayPlayers()
-    audioEffectsProcessors.values.forEach {
-      com.example.engine.audio.effects.AudioEffectsProcessorRegistry.unregister(it)
-    }
     audioEffectsProcessors.clear()
     audioTrackPlayers.values.forEach { p ->
       try { p.stop(); p.clearVideoSurface(); p.release() } catch (_: Exception) {}
@@ -2120,6 +2099,7 @@ class VideoPlaybackEngine(
   }
 
   fun togglePlayPause() {
+    stopAudioEffectsAudition()
     if (isTrimPreviewMode) { toggleTrimPlayPause(); return }
     engineController.togglePlayPause()
   }
@@ -2132,6 +2112,7 @@ class VideoPlaybackEngine(
   }
 
   fun previewTrimRange(clip: VideoClip, startMs: Long, endMs: Long, loop: Boolean = true) {
+    stopAudioEffectsAudition()
     isTrimPreviewMode = true
     trimPreviewClip = clip
     trimRangeStartMs = startMs.coerceAtLeast(0L)
@@ -2140,6 +2121,7 @@ class VideoPlaybackEngine(
     // The trim tool shows the source through the main player's own surface.
     refreshCompositorMode()
     if (!isPlayableInPlayer(clip.uri)) return
+    engineController.playbackManager.setAudioClip(clip)
     engineController.playbackController.loadTrimPreview(
       MediaPlayableUri.toExoPlayerUri(context, clip.uri), trimRangeStartMs, trimRangeEndMs,
       clip.speed, if (clip.isMuted) 0f else clip.volume, loop
@@ -2211,38 +2193,65 @@ class VideoPlaybackEngine(
     posMs >= it.timelineStartMs && posMs < it.timelineStartMs + it.durationMs
   }
 
-  /**
-   * AUDIO EFFECTS: the MAIN preview player's sink renders the video clip under the playhead, so
-   * its processor must follow that clip — a clip with a persisted preset keeps sounding after the
-   * panel closed, and an unprocessed clip must never inherit another clip's preset. No-op while
-   * the Audio Effects panel has bound the sink to the clip it is editing, and no-op whenever the
-   * binding already matches (checked against the registry, so a panel close instantly re-syncs).
-   */
-  private fun syncMainVideoEffects() {
-    val registry = com.example.engine.audio.effects.AudioEffectsProcessorRegistry
-    if (registry.isMainPreviewPanelBound) return
-    val clip = _activeClip.value
-    val id = clip?.takeIf { it.isVideo && it.hasAudio }?.id
-    if (registry.mainPreviewBoundClipId() == id) {
-      // Same clip: still refresh the legacy boost so a tool toggle reaches the sink without
-      // waiting for a playhead move (the Audio Effects tool chain pushes are handled elsewhere).
-      if (id != null) {
-        registry.applyLegacy(id, clip!!.audioEffects.takeIf { it.hasVoiceEnhance() })
+  /** Apply a state-only change from edit, undo or redo without seeking or rebuilding players. */
+  fun replaceAudioEffectsTimeline(timeline: Timeline) {
+    currentTimeline = timeline
+    _activeClip.value = findClipAt(currentPosMs)
+    engineController.replaceAudioEffectsTimeline(timeline)
+    for (clip in timeline.audioClips) audioEffectsProcessors[clip.id]?.setClipState(clip.audioEffectTool)
+    for (clip in timeline.overlayClips) audioEffectsProcessors[clip.id]?.setClipState(clip.audioEffectTool)
+  }
+
+  /** Paused-only audition; timeline playback continues using its own clip-bound sinks. */
+  fun auditionAudioEffect(timeline: Timeline, clipId: String, playheadMs: Long) {
+    if (previewSuspendedForExport || engineController.timelineSyncManager.isPlaying ||
+      isScrubbingMode || isTrimPreviewMode
+    ) return
+    val audio = timeline.audioClips.firstOrNull { it.id == clipId }
+    val overlay = timeline.overlayClips.firstOrNull { it.id == clipId }
+    val video = overlay ?: timeline.videoClips.firstOrNull { it.id == clipId }
+    if (audio != null) {
+      val legacyUri = AudioEffectsPreviewCache.cachedUri(audio)
+      if (AudioEffectsPreviewCache.requiresBake(audio.audioEffects) && legacyUri == null) {
+        AudioEffectsPreviewCache.request(context, audio, scope) {
+          audioLoadedUris.remove(audio.id)
+          syncAudioTrackPlayers(currentPosMs)
+        }
       }
-      return
-    }
-    if (id != null) {
-      registry.bindMainPreview(id)
-      registry.apply(id, com.example.engine.audio.effects.AudioEffectsEngine.parametersForVideoClip(clip))
-      registry.applyLegacy(id, clip!!.audioEffects.takeIf { it.hasVoiceEnhance() })
+      val window = AudioEffectAuditionWindow.at(playheadMs, audio.timelineStartMs, audio.durationMs, audio::timelineToSourceMs)
+      if (window == null) {
+        audioAudition.unavailable("No forward audio to preview at this position.")
+        return
+      }
+      val allowed = PreviewMixPolicy.audioClipGain(audio, timeline, timeline.audioClips.any { it.isSolo }) > 0f
+      // Sample envelope gain just into the window so a fade-in at the in-point isn't silent for
+      // the entire snippet. Audition is a selected-clip monitor, not the timeline mixer.
+      val gain = if (allowed) audioClipPlaybackGain(audio, timeline, window.timelineStartMs + minOf(100L, audio.durationMs / 2)) else 0f
+      val startOffset = if (legacyUri != null) audio.sourceStartMs.coerceAtLeast(0L) else 0L
+      val sourceWindow = window.copy(sourceStartMs = window.sourceStartMs - startOffset, sourceEndMs = window.sourceEndMs - startOffset)
+      audioAudition.play(clipId, legacyUri ?: audio.uri, sourceWindow, gain, AudioEffectsEngine.parametersFor(audio),
+        audio.audioEffects.takeIf { legacyUri == null })
+      if (AudioEffectsPreviewCache.requiresBake(audio.audioEffects) && legacyUri == null && gain > 0f) {
+        audioAudition.notice("Legacy effects are still preparing; only the live effects are previewed.")
+      }
+    } else if (video != null && video.isVideo && video.hasAudio) {
+      val window = AudioEffectAuditionWindow.at(playheadMs, video.timelineStartMs, video.durationMs, video::timelineToSourceMs)
+      if (window == null) {
+        audioAudition.unavailable("No forward audio to preview at this position.")
+        return
+      }
+      val type = if (overlay != null) TrackType.OVERLAY else TrackType.MAIN_VIDEO
+      val gain = PreviewMixPolicy.clipGainAt(video, timeline, type, window.timelineStartMs - video.timelineStartMs)
+      audioAudition.play(clipId, video.uri, window, gain, AudioEffectsEngine.parametersForVideoClip(video), video.audioEffects)
     } else {
-      registry.bindMainPreview(null)
-      registry.apply(null, com.ahstudio.audio.master.effects.AudioEffectParameters.NEUTRAL)
-      registry.applyLegacy(null, null)
+      audioAudition.unavailable("No playable audio track in this clip.")
     }
   }
 
+  fun stopAudioEffectsAudition() = audioAudition.stop()
+
   fun release() {
+    stopAudioEffectsAudition()
     if (PreviewVideoSurfaceRegistry.onPlayerSurfaceBound != null) {
       PreviewVideoSurfaceRegistry.onPlayerSurfaceBound = null
     }
@@ -2253,10 +2262,12 @@ class VideoPlaybackEngine(
     deferredFlushJob = null
     trimPollJob?.cancel()
     scope.cancel()
+    audioEffectsProcessors.clear()
     teardownCompositor()
     compositorSurfaces.clear()
     previewCompositor.release()
     overlayPlayers.values.forEach { try { it.stop(); it.release() } catch (_: Exception) {} }
+    overlayPlayers.keys.forEach { audioEffectsProcessors.remove(it) }
     overlayPlayers.clear()
     overlayLoadedUris.clear()
     audioTrackPlayers.values.forEach { try { it.stop(); it.release() } catch (_: Exception) {} }

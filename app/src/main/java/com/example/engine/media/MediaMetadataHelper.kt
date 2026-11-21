@@ -122,7 +122,7 @@ object MediaMetadataHelper {
       var width = widthStr?.toIntOrNull() ?: 1920
       var height = heightStr?.toIntOrNull() ?: 1080
       val rotation = rotationStr?.toIntOrNull() ?: 0
-      val hasAudio = hasAudioStr?.equals("yes", ignoreCase = true) ?: true
+      val hasAudio = hasAudioStr.equals("yes", ignoreCase = true)
       val frameRate = captureFpsStr?.toFloatOrNull()?.takeIf { it in 10f..120f } ?: 30.0f
       val finalMime = extractedMime ?: if (mimeType.isNotBlank()) mimeType else "video/mp4"
 

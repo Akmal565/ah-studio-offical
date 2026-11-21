@@ -185,8 +185,8 @@ class AudioEngine(private val context: Context) {
   /**
    * Extracts real audio track from a video file/URI into an .m4a file.
    */
-  fun extractAudioFromVideo(videoUri: String): File? {
-    val outputDir = File(context.cacheDir, "extracted_audio").apply { if (!exists()) mkdirs() }
+  fun extractAudioFromVideo(videoUri: String, persist: Boolean = false): File? {
+    val outputDir = File(if (persist) context.filesDir else context.cacheDir, "extracted_audio").apply { if (!exists()) mkdirs() }
     val outputFile = File(outputDir, "audio_${System.currentTimeMillis()}.m4a")
 
     val extractor = MediaExtractor()

@@ -83,7 +83,7 @@ class AudioExportProcessor(
     var channelCount: Int = 2 // Stereo
     var bitrate: Int = 192000
 
-    private val pcmCache = mutableMapOf<String, DecodedPcm>()
+    private val pcmCache = mutableMapOf<AudioDecodeKey, DecodedPcm>()
 
     fun clearCache() {
         pcmCache.clear()
@@ -234,40 +234,43 @@ class AudioExportProcessor(
         // decode failure that aborts the export.
         val decodedUntilMs = HashMap<Int, Long>()
 
-        val result = TimelineAudioMixer.mix(
-            out = mixedPcm,
-            totalFrames = totalFrames,
-            channels = targetChannelCount,
-            targetSampleRate = targetSampleRate,
-            tracks = tracks,
-            chunks = chunks,
-            decodeWindow = { request ->
-                // Cancelling must never look like a decode failure: a cancelled window comes back as
-                // an empty window of the right shape (its frames are counted as silent, and the
-                // export is being torn down anyway).
-                val decoded = if (isCancelled()) {
-                    null
-                } else {
-                    decodeWindowFor(tracks[request.trackIndex], request, isCancelled, decodeDeadlineMs, decodedUntilMs)
+        val result = try {
+            TimelineAudioMixer.mix(
+                out = mixedPcm,
+                totalFrames = totalFrames,
+                channels = targetChannelCount,
+                targetSampleRate = targetSampleRate,
+                tracks = tracks,
+                chunks = chunks,
+                decodeWindow = { request ->
+                    // Cancelling must never look like a decode failure: a cancelled window comes back as
+                    // an empty window of the right shape (its frames are counted as silent, and the
+                    // export is being torn down anyway).
+                    val decoded = if (isCancelled()) {
+                        null
+                    } else {
+                        decodeWindowFor(tracks[request.trackIndex], request, isCancelled, decodeDeadlineMs, decodedUntilMs)
+                    }
+                    if (decoded == null && isCancelled()) {
+                        MixPcmWindow(
+                            ShortArray(0), targetSampleRate, targetChannelCount,
+                            request.startMs, request.originSample
+                        )
+                    } else {
+                        decoded
+                    }
+                },
+                gainAt = { trackIndex, relativeFrame, durationFrames, rate ->
+                    exportMixLinearGain(tracks[trackIndex], relativeFrame, durationFrames, rate)
+                },
+                isCancelled = isCancelled,
+                onChunkMixed = { done, total ->
+                    if (total > 0) onProgress((done.toFloat() / total.toFloat()).coerceIn(0f, 1f))
                 }
-                if (decoded == null && isCancelled()) {
-                    MixPcmWindow(
-                        ShortArray(0), targetSampleRate, targetChannelCount,
-                        request.startMs, request.originSample
-                    )
-                } else {
-                    decoded
-                }
-            },
-            gainAt = { trackIndex, relativeFrame, durationFrames, rate ->
-                exportMixLinearGain(tracks[trackIndex], relativeFrame, durationFrames, rate)
-            },
-            isCancelled = isCancelled,
-            onChunkMixed = { done, total ->
-                if (total > 0) onProgress((done.toFloat() / total.toFloat()).coerceIn(0f, 1f))
-            }
-        )
-        clearCache()
+            )
+        } finally {
+            clearCache()
+        }
 
         // A cancel anywhere (including inside the final decode) is not a failure: report it the way
         // the pipeline expects and let the render loop's own cancel path take over.
@@ -322,8 +325,8 @@ class AudioExportProcessor(
         decodedUntilMs: HashMap<Int, Long>
     ): MixPcmWindow? {
         if (request.fullWindow) {
-            val decoded = runCatching { decodeTrackOrFail(track) }
-                .onFailure { Log.e(TAG, "Audio decode failed for '${track.title}': ${it.message}", it) }
+            val decoded = runCatching { decodeTrackOrFail(track, deadlineMs, isCancelled) }
+                .onFailure { if (!isCancelled()) Log.e(TAG, "Audio decode failed for '${track.title}': ${it.message}", it) }
                 .getOrNull() ?: return null
             if (decoded.samples.isEmpty()) return null
             return MixPcmWindow(decoded.samples, decoded.sampleRate, decoded.channels, request.startMs, 0)
@@ -497,16 +500,15 @@ class AudioExportProcessor(
      */
     private fun sourceWindowFor(track: AudioTrackDescriptor): Pair<Long, Long> = audioSourceWindow(track)
 
-    private fun decodeTrackOrFail(track: AudioTrackDescriptor): DecodedPcm {
+    private fun decodeTrackOrFail(
+        track: AudioTrackDescriptor,
+        deadlineMs: Long,
+        isCancelled: () -> Boolean
+    ): DecodedPcm {
         val fx = track.audioEffects
-        val (windowStartMs, windowEndMs) = sourceWindowFor(track)
-        val toolFingerprint = track.audioEffectTool?.parameters?.let { p ->
-            "${p.presetId}:${p.pitchSemitones}:${p.formantRatio}:${p.eqBands.size}:${p.noiseReduction}:${p.drive}"
-        } ?: "none"
-        val cacheKey = "${track.uri}_${track.speed}_${track.isReversed}_$windowStartMs-$windowEndMs" +
-            "_${fx.voiceEffect}_${fx.pitchShiftSemitones}_${fx.noiseReductionDb}_${fx.lowGainDb}_${fx.midGainDb}_${fx.highGainDb}_${fx.normalizeVolume}" +
-            "_${fx.enhanceGainDb}" +
-            "_tool:$toolFingerprint:${track.audioEffectTool?.isEnabled}"
+        val window = sourceWindowFor(track)
+        val (windowStartMs, windowEndMs) = window
+        val cacheKey = AudioDecodeKey.forTrack(track, window)
         pcmCache[cacheKey]?.let { return it }
 
         if (isPlaceholderCatalogUri(track.uri) || track.uri.isBlank()) {
@@ -521,7 +523,7 @@ class AudioExportProcessor(
                 retryable = false
             )
         }
-        var decoded = decodePcmFromMedia(track.uri, windowStartMs, windowEndMs)
+        var decoded = decodePcmFromMedia(track.uri, windowStartMs, windowEndMs, deadlineMs, isCancelled)
             ?: throw ExportPipelineException(
                 "Could not decode audio from '${track.title}' (${track.uri}). Export stopped instead of writing silence.",
                 retryable = false
@@ -564,25 +566,13 @@ class AudioExportProcessor(
         // Audio Effects tool (its own field, its own chain): the same AudioEffectChain the live
         // preview runs in the audio sink, applied to the same samples with the same parameters.
         // Runs BEFORE the speed stage so the clip keeps its source duration, exactly like preview.
-        val toolParams = track.audioEffectTool
-            ?.takeIf { it.presetId != null }
-            ?.let { com.example.engine.audio.effects.AudioEffectsEngine.parametersFor(it) }
+        val toolParams = com.example.engine.audio.effects.AudioEffectsEngine.parametersFor(track.audioEffectTool)
         if (decoded.samples.isNotEmpty() && toolParams != null &&
             toolParams != com.ahstudio.audio.master.effects.AudioEffectParameters.NEUTRAL
         ) {
-            val channels = decoded.channels.coerceAtLeast(1)
-            val frames = decoded.samples.size / channels
-            if (frames > 0) {
-                val floats = FloatArray(frames * channels) { i -> decoded.samples[i] / 32768f }
-                val chain = com.ahstudio.audio.master.effects.AudioEffectChain(toolParams)
-                val processed = com.ahstudio.audio.master.effects.AudioEffectChainRunner
-                    .render(chain, floats, frames, channels, decoded.sampleRate)
-                val shorts = ShortArray(processed.size) { i ->
-                    val v = processed[i]
-                    (v.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
-                }
-                decoded = decoded.copy(samples = shorts)
-            }
+            decoded = decoded.copy(samples = com.ahstudio.audio.master.effects.AudioEffectChainRunner.renderShorts(
+                toolParams, decoded.samples, decoded.channels, decoded.sampleRate, isCancelled
+            ))
         }
 
         // Speed changes duration but not pitch, like the Media3 preview (pitch fixed at 1.0).

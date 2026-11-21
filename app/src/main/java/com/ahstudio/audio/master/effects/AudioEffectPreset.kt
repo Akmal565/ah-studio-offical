@@ -82,8 +82,7 @@ data class ChorusSpec(
  * The complete, editable configuration of one Audio Effects preset on one clip.
  *
  * Default values are the *neutral* ones: pitch 0, formant 1, no filter gain, no dynamics movement,
- * no space, no colour. `AudioEffectCatalog.NEUTRAL` is exactly this instance, which is what the
- * panel's Reset restores.
+ * no space, no colour. Bypassing/removing the effect resolves to this neutral configuration.
  */
 data class AudioEffectParameters(
   val presetId: String = "",
@@ -166,38 +165,73 @@ data class AudioEffectParameters(
   private fun fmt(v: Float): String = String.format(java.util.Locale.US, "%.3f", v)
 
   companion object {
-    /** The neutral configuration Reset restores: no stage does anything. */
+    /** Bypass configuration: no stage does anything. */
     val NEUTRAL = AudioEffectParameters()
 
     /** Parameter clamping — the engine never receives values outside the DSP's valid domain. */
     fun sanitize(input: AudioEffectParameters): AudioEffectParameters = input.copy(
-      pitchSemitones = input.pitchSemitones.coerceIn(-24f, 24f),
-      formantRatio = input.formantRatio.coerceIn(0.5f, 2.0f),
-      highPassHz = input.highPassHz.coerceIn(0f, 8000f),
-      lowPassHz = input.lowPassHz.coerceIn(0f, 22000f),
-      outputGainDb = input.outputGainDb.coerceIn(-24f, 24f),
-      eqBands = input.eqBands.map {
+      pitchSemitones = input.pitchSemitones.bounded(-24f, 24f, NEUTRAL.pitchSemitones),
+      formantRatio = input.formantRatio.bounded(0.5f, 2.0f, NEUTRAL.formantRatio),
+      highPassHz = input.highPassHz.bounded(0f, 8000f, NEUTRAL.highPassHz),
+      lowPassHz = input.lowPassHz.bounded(0f, 22000f, NEUTRAL.lowPassHz),
+      outputGainDb = input.outputGainDb.bounded(-24f, 24f, NEUTRAL.outputGainDb),
+      eqBands = input.eqBands.take(16).map {
         it.copy(
-          frequencyHz = it.frequencyHz.coerceIn(20f, 20000f),
-          gainDb = it.gainDb.coerceIn(-24f, 24f),
-          q = it.q.coerceIn(0.1f, 10f)
+          frequencyHz = it.frequencyHz.bounded(20f, 20000f, 1000f),
+          gainDb = it.gainDb.bounded(-24f, 24f, 0f),
+          q = it.q.bounded(0.1f, 10f, 0.7071f)
         )
       },
-      limiterCeilingDb = input.limiterCeilingDb.coerceIn(-12f, 0f),
-      stereoWidth = input.stereoWidth.coerceIn(0f, 2f),
-      drive = input.drive.coerceIn(1f, 8f),
+      limiterCeilingDb = input.limiterCeilingDb.bounded(-12f, 0f, NEUTRAL.limiterCeilingDb),
+      compressor = input.compressor?.let {
+        it.copy(
+          thresholdDb = it.thresholdDb.bounded(-96f, 0f, -18f),
+          ratio = it.ratio.bounded(1f, 30f, 3f),
+          attackMs = it.attackMs.bounded(0.05f, 1000f, 8f),
+          releaseMs = it.releaseMs.bounded(0.5f, 5000f, 120f),
+          makeupDb = it.makeupDb.bounded(-24f, 24f, 0f),
+          kneeDb = it.kneeDb.bounded(0f, 48f, 6f)
+        )
+      },
+      gate = input.gate?.let {
+        it.copy(
+          thresholdDb = it.thresholdDb.bounded(-96f, 0f, -50f),
+          rangeDb = it.rangeDb.bounded(-96f, 0f, -60f),
+          attackMs = it.attackMs.bounded(0.05f, 1000f, 3f),
+          releaseMs = it.releaseMs.bounded(0.5f, 5000f, 90f),
+          holdMs = it.holdMs.bounded(0f, 5000f, 60f)
+        )
+      },
+      echo = input.echo?.let {
+        it.copy(delayMs = it.delayMs.bounded(1f, 2000f, 300f), feedback = it.feedback.bounded(0f, 0.92f, 0.35f),
+          wet = it.wet.bounded(0f, 1f, 0.35f))
+      },
+      reverb = input.reverb?.let {
+        it.copy(roomSize = it.roomSize.bounded(0f, 1f, 0.5f), damping = it.damping.bounded(0f, 1f, 0.5f),
+          wet = it.wet.bounded(0f, 1f, 0.3f), preDelayMs = it.preDelayMs.bounded(0f, 250f, 20f),
+          stereoSpread = it.stereoSpread.bounded(0f, 1f, 0.5f))
+      },
+      chorus = input.chorus?.let {
+        it.copy(delayMs = it.delayMs.bounded(1f, 100f, 14f), depthMs = it.depthMs.bounded(0f, 30f, 3f),
+          rateHz = it.rateHz.bounded(0f, 20f, 0.9f), wet = it.wet.bounded(0f, 1f, 0.3f))
+      },
+      stereoWidth = input.stereoWidth.bounded(0f, 2f, NEUTRAL.stereoWidth),
+      drive = input.drive.bounded(1f, 8f, NEUTRAL.drive),
       bitDepth = if (input.bitDepth == 0) 0 else input.bitDepth.coerceIn(4, 16),
-      ringModHz = input.ringModHz.coerceIn(0f, 2000f),
-      ringModDepth = input.ringModDepth.coerceIn(0f, 1f),
-      tremoloHz = input.tremoloHz.coerceIn(0f, 20f),
-      tremoloDepth = input.tremoloDepth.coerceIn(0f, 1f),
-      vibratoHz = input.vibratoHz.coerceIn(0f, 20f),
-      vibratoDepthCents = input.vibratoDepthCents.coerceIn(0f, 200f),
-      whisperAmount = input.whisperAmount.coerceIn(0f, 1f),
-      noiseReduction = input.noiseReduction.coerceIn(0f, 1f),
-      voicePreservation = input.voicePreservation.coerceIn(0f, 1f),
-      hissDb = input.hissDb.coerceIn(-96f, 0f)
+      ringModHz = input.ringModHz.bounded(0f, 2000f, NEUTRAL.ringModHz),
+      ringModDepth = input.ringModDepth.bounded(0f, 1f, NEUTRAL.ringModDepth),
+      tremoloHz = input.tremoloHz.bounded(0f, 20f, NEUTRAL.tremoloHz),
+      tremoloDepth = input.tremoloDepth.bounded(0f, 1f, NEUTRAL.tremoloDepth),
+      vibratoHz = input.vibratoHz.bounded(0f, 20f, NEUTRAL.vibratoHz),
+      vibratoDepthCents = input.vibratoDepthCents.bounded(0f, 200f, NEUTRAL.vibratoDepthCents),
+      whisperAmount = input.whisperAmount.bounded(0f, 1f, NEUTRAL.whisperAmount),
+      noiseReduction = input.noiseReduction.bounded(0f, 1f, NEUTRAL.noiseReduction),
+      voicePreservation = input.voicePreservation.bounded(0f, 1f, NEUTRAL.voicePreservation),
+      hissDb = input.hissDb.bounded(-96f, 0f, NEUTRAL.hissDb)
     )
+
+    private fun Float.bounded(low: Float, high: Float, default: Float): Float =
+      if (isNaN()) default else coerceIn(low, high)
   }
 }
 

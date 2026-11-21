@@ -81,6 +81,12 @@ class PreviewMixPolicyTest {
     assertFalse(PreviewMixPolicy.isTrackAudible(tl, TrackType.OVERLAY))
   }
 
+  @Test fun videoWithoutRoutedAudioStaysSilentAfterUnmute() {
+    val timeline = timeline(TrackSettings(TrackType.MAIN_VIDEO))
+    val extracted = clip(muted = false).copy(hasAudio = false)
+    assertEquals(0f, PreviewMixPolicy.clipGain(extracted, timeline, TrackType.MAIN_VIDEO), 0f)
+  }
+
   @Test
   fun clipMuteWinsOverAnAudibleTrack() {
     val tl = timeline(TrackSettings(TrackType.MAIN_VIDEO))

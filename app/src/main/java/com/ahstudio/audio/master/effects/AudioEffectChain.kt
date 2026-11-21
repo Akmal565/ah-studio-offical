@@ -55,7 +55,10 @@ class AudioEffectChain(val parameters: AudioEffectParameters) {
   private val tremolo: TremoloStage?
   private val width: Float
   private val hiss: HissStage?
-  private val outputGain: Float
+  private var outputGain: Float
+  private var targetOutputGain: Float
+  private var outputGainStep = 0f
+  private var outputGainFrames = 0
   private val limiter: LimiterStage
   private val sanitized: AudioEffectParameters
 
@@ -94,6 +97,7 @@ class AudioEffectChain(val parameters: AudioEffectParameters) {
     width = p.stereoWidth
     hiss = if (p.hissDb < -0.5f) HissStage(p.hissDb) else null
     outputGain = dbToLinear(p.outputGainDb)
+    targetOutputGain = outputGain
     limiter = LimiterStage(p.limiterCeilingDb)
   }
 
@@ -158,7 +162,16 @@ class AudioEffectChain(val parameters: AudioEffectParameters) {
     tremolo?.process(pcm, frames, channels, processChannels)
     if (abs(width - 1f) > 0.001f && processChannels >= 2) applyWidth(pcm, frames)
     hiss?.process(pcm, frames, channels, processChannels)
-    if (abs(outputGain - 1f) > 0.0005f) {
+    if (outputGainFrames > 0) {
+      for (f in 0 until frames) {
+        if (outputGainFrames > 0) {
+          outputGain += outputGainStep
+          if (--outputGainFrames == 0) outputGain = targetOutputGain
+        }
+        val i = f * channels
+        for (ch in 0 until channels) pcm[i + ch] *= outputGain
+      }
+    } else if (abs(outputGain - 1f) > 0.0005f) {
       for (i in 0 until frames * channels) pcm[i] *= outputGain
     }
     limiter.process(pcm, frames, channels, processChannels)
@@ -208,7 +221,16 @@ class AudioEffectChain(val parameters: AudioEffectParameters) {
     passthroughPos = pos
   }
 
+  /** Audio-thread only. Update the live trim without resetting filter or delay state. */
+  internal fun setOutputGainDb(gainDb: Float) {
+    targetOutputGain = dbToLinear(gainDb.coerceIn(-24f, 24f))
+    outputGainFrames = (sampleRate / 100).coerceAtLeast(1) // 10 ms in sample time
+    outputGainStep = (targetOutputGain - outputGain) / outputGainFrames
+  }
+
   fun reset() {
+    outputGain = targetOutputGain
+    outputGainFrames = 0
     spectral.reset()
     pitch.reset()
     vibrato?.reset()
@@ -265,49 +287,59 @@ object AudioEffectChainRunner {
     val ch = channels.coerceAtLeast(1)
     chain.prepare(sampleRate, ch)
     if (chain.isBypass) return pcm.copyOf()
-    val latency = chain.latencyFrames.coerceAtLeast(0)
     val out = FloatArray(frames * ch)
-    val block = FloatArray(BLOCK_FRAMES * ch)
-    var produced = 0L
-    var pos = 0L
-    val totalIn = frames.toLong() + latency
-    while (pos < totalIn) {
-      val n = min(BLOCK_FRAMES.toLong(), totalIn - pos).toInt()
-      for (i in 0 until n * ch) {
-        val srcFrame = pos + i / ch
-        block[i] = if (srcFrame < frames) pcm[srcFrame.toInt() * ch + i % ch] else 0f
-      }
-      chain.process(block, n)
-      // Skip the chain's own latency: out[i] = chainOut[latency + i] = processed input[i].
-      for (f in 0 until n) {
-        val target = produced + f - latency
-        if (target >= 0L && target < frames.toLong()) {
-          System.arraycopy(block, f * ch, out, target.toInt() * ch, ch)
-        }
-      }
-      produced += n
-      pos += n
-    }
+    renderBlocks(chain, frames, ch, { false }, { index -> pcm[index] }) { index, sample -> out[index] = sample }
     return out
   }
 
-  /** Convenience for mono/stereo interleaved 16-bit PCM (what the export hands around). */
-  fun renderShorts(parameters: AudioEffectParameters, pcm: ShortArray, channels: Int, sampleRate: Int): ShortArray {
+  /** Render PCM16 with only a block of float workspace, not two full-size float clip buffers. */
+  fun renderShorts(
+    parameters: AudioEffectParameters, pcm: ShortArray, channels: Int, sampleRate: Int,
+    isCancelled: () -> Boolean = { false }
+  ): ShortArray {
     val ch = channels.coerceAtLeast(1)
     val frames = pcm.size / ch
     if (frames <= 0) return pcm.copyOf()
     val chain = AudioEffectChain(parameters)
-    chain.prepare(sampleRate, ch)
     if (chain.isBypass) return pcm.copyOf()
-    val floats = FloatArray(pcm.size) { pcm[it] / 32768f }
-    val rendered = render(chain, floats, frames, ch, sampleRate)
-    return ShortArray(pcm.size) {
-      val v = rendered[it]
-      when {
-        v > 1f -> 32767
-        v < -1f -> -32768
-        else -> (v * 32767f).toInt()
-      }.toShort()
+    chain.prepare(sampleRate, ch)
+    val out = ShortArray(pcm.size)
+    renderBlocks(chain, frames, ch, isCancelled, { index -> pcm[index] / 32768f }) { index, sample ->
+      out[index] = (sample.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+    }
+    return out
+  }
+
+  private inline fun renderBlocks(
+    chain: AudioEffectChain,
+    frames: Int,
+    channels: Int,
+    isCancelled: () -> Boolean,
+    read: (Int) -> Float,
+    write: (Int, Float) -> Unit
+  ) {
+    val latency = chain.latencyFrames
+    val block = FloatArray(BLOCK_FRAMES * channels)
+    var pos = 0L
+    val totalIn = frames.toLong() + latency
+    while (pos < totalIn) {
+      if (isCancelled()) throw java.util.concurrent.CancellationException("Audio effect rendering cancelled")
+      val n = min(BLOCK_FRAMES.toLong(), totalIn - pos).toInt()
+      for (f in 0 until n) {
+        val source = pos + f
+        for (ch in 0 until channels) {
+          block[f * channels + ch] = if (source < frames) read(source.toInt() * channels + ch) else 0f
+        }
+      }
+      chain.process(block, n)
+      // Drop the initial DSP look-ahead, then pad only enough to recover the final source frames.
+      for (f in 0 until n) {
+        val dest = pos + f - latency
+        if (dest >= 0L && dest < frames.toLong()) {
+          for (ch in 0 until channels) write(dest.toInt() * channels + ch, block[f * channels + ch])
+        }
+      }
+      pos += n
     }
   }
 }
@@ -959,14 +991,21 @@ internal class HissStage(hissDb: Float) {
   private val level = dbToLinear(hissDb.coerceIn(-96f, 0f))
   private var state = 0x1234567
 
-  fun prepare(@Suppress("UNUSED_PARAMETER") sampleRate: Int) { state = 0x1234567 }
+  // Keep the noise-filter memory across buffers as well as the RNG position. Resetting hp/lp
+  // on every call made Vintage Radio depend on the Media3/export block size.
+  private var hp = 0f
+  private var lp = 0f
+
+  fun prepare(@Suppress("UNUSED_PARAMETER") sampleRate: Int) = reset()
 
   /** Restores the exact initial RNG state: a reset chain must be indistinguishable from a fresh one. */
-  fun reset() { state = 0x1234567 }
+  fun reset() {
+    state = 0x1234567
+    hp = 0f
+    lp = 0f
+  }
 
   fun process(pcm: FloatArray, frames: Int, channels: Int, processChannels: Int) {
-    var hp = 0f
-    var lp = 0f
     for (f in 0 until frames) {
       state = state * 1103515245 + 12345
       val white = ((state shr 8) and 0xFFFF).toFloat() / 32768f - 1f

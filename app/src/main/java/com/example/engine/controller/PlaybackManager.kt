@@ -15,7 +15,9 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
-import com.example.engine.audio.effects.AudioEffectsProcessorRegistry
+import com.example.domain.model.Timeline
+import com.example.domain.model.VideoClip
+import com.example.engine.audio.effects.AudioEffectsAudioProcessor
 import com.example.engine.audio.effects.AudioEffectsRenderersFactory
 import com.example.engine.media.MediaPlayableUri
 
@@ -32,13 +34,26 @@ class PlaybackManager(
 ) {
   companion object { private const val TAG = "PlaybackManager" }
 
+  private var mainPreviewEffectsProcessor = AudioEffectsAudioProcessor()
+  private var audioClipId: String? = null
   private var _player: ExoPlayer = createPlayer()
   val player: ExoPlayer get() = _player
 
   private var currentLoadedUri: String? = null
 
-  /** The Audio Effects processor riding in the main preview's sink (null before createPlayer). */
-  private var mainPreviewEffectsProcessor: com.example.engine.audio.effects.AudioEffectsAudioProcessor? = null
+  /** Follows the clip actually loaded by transport, not the selection in any tool panel. */
+  fun setAudioClip(clip: VideoClip?) {
+    val audibleClip = clip?.takeIf { it.isVideo && it.hasAudio }
+    audioClipId = audibleClip?.id
+    mainPreviewEffectsProcessor.setClipState(audibleClip?.audioEffectTool)
+    mainPreviewEffectsProcessor.setLegacySettings(audibleClip?.audioEffects)
+  }
+
+  fun refreshAudioClip(timeline: Timeline) {
+    val id = audioClipId ?: return
+    setAudioClip(timeline.videoClips.firstOrNull { it.id == id }
+      ?: timeline.overlayClips.firstOrNull { it.id == id })
+  }
 
   private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
@@ -101,12 +116,7 @@ class PlaybackManager(
   init { _player.addListener(playerListener) }
 
   private fun createPlayer(): ExoPlayer {
-    val effectsFactory = AudioEffectsRenderersFactory(
-      context.applicationContext,
-      role = AudioEffectsProcessorRegistry.SinkRole.MAIN_PREVIEW
-    )
-    // Reset sessions must unregister this sink, so keep the factory (and its processor) reachable.
-    mainPreviewEffectsProcessor = effectsFactory.audioProcessor()
+    val effectsFactory = AudioEffectsRenderersFactory(context.applicationContext, mainPreviewEffectsProcessor)
     return ExoPlayer.Builder(
       context.applicationContext,
       // Audio Effects: the tool's AudioProcessor rides in this sink (see AudioEffectsRenderersFactory).
@@ -156,10 +166,8 @@ class PlaybackManager(
     } catch (e: Exception) {
       Log.w(TAG, "resetPlaybackSession old player teardown failed", e)
     }
-    // The released player's sink is dead; its processor must leave the registry or it stays
-    // registered forever (and bindMainPreview would re-bind a dead sink).
-    AudioEffectsProcessorRegistry.unregister(mainPreviewEffectsProcessor)
-    mainPreviewEffectsProcessor = null
+    mainPreviewEffectsProcessor = AudioEffectsAudioProcessor()
+    audioClipId = null
     currentLoadedUri = null
     _player = createPlayer()
     _player.addListener(playerListener)

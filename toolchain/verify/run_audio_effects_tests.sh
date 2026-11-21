@@ -39,6 +39,8 @@ SOURCES=(
   "$MAIN/com/ahstudio/audio/master/effects/AudioEffectPreset.kt"
   "$MAIN/com/ahstudio/audio/master/effects/DspPrimitives.kt"
   "$MAIN/com/ahstudio/audio/master/effects/AudioEffectChain.kt"
+  "$MAIN/com/ahstudio/audio/master/effects/LiveAudioEffectChain.kt"
+  "$MAIN/com/example/engine/audio/effects/AudioEffectAuditionWindow.kt"
   # --- the persisted state + mapping back into the DSP (plain data, Moshi-friendly) ---
   "$MAIN/com/example/domain/model/AudioEffectsToolState.kt"
   "$MAIN/com/example/domain/model/TimelineModels.kt"
@@ -65,18 +67,21 @@ SOURCES=(
   # --- the tests ---
   "$TEST/com/ahstudio/audio/master/effects/AudioEffectCatalogTest.kt"
   "$TEST/com/ahstudio/audio/master/effects/AudioEffectChainTest.kt"
+  "$TEST/com/ahstudio/audio/master/effects/LiveAudioEffectChainTest.kt"
+  "$TEST/com/example/engine/audio/effects/AudioEffectsWorkflowLogicTest.kt"
   "$TEST/com/example/engine/audio/effects/AudioEffectsStateTest.kt"
   "$TEST/com/example/engine/audio/effects/AudioEffectsTargetResolverTest.kt"
 )
 
 # Compile only what the audio-effects tests need.
-"$KOTLINC_BIN" -nowarn -jvm-target 17 -d "$OUT/classes" "${SOURCES[@]}" 2>&1 | grep -E "error" | head -40 || true
-[ -d "$OUT/classes" ] || { echo "COMPILE FAILED"; exit 1; }
+"$KOTLINC_BIN" -nowarn -jvm-target 17 -d "$OUT/classes" "${SOURCES[@]}"
 KOTLIN_HOME="$(dirname "$(dirname "$(command -v "$KOTLINC_BIN" || echo /tmp/kotlinc/bin/kotlinc)")")"
 "$JAVA_BIN" -Dah.tests.forbidSkips=true -cp "$OUT/classes:$KOTLIN_HOME/lib/kotlin-stdlib.jar" \
   com.example.toolchain.TestRunner \
   com.ahstudio.audio.master.effects.AudioEffectCatalogTest \
   com.ahstudio.audio.master.effects.AudioEffectChainTest \
+  com.ahstudio.audio.master.effects.LiveAudioEffectChainTest \
+  com.example.engine.audio.effects.AudioEffectsWorkflowLogicTest \
   com.example.engine.audio.effects.AudioEffectsStateTest \
   com.example.engine.audio.effects.AudioEffectsTargetResolverTest \
   2>&1 | tail -40

@@ -124,6 +124,13 @@ class PlaybackController(
   // Unified TimelineState Operations
   // =========================================================================
 
+  /** Refresh the clip settings without invoking normal timeline seek/reload reconciliation. */
+  fun replaceAudioEffectsTimeline(timeline: Timeline) {
+    val state = _timelineState.value
+    _timelineState.value = state.copy(timeline = timeline, activeClip = findClipAt(timeline, state.positionMs))
+    playbackManager.refreshAudioClip(timeline)
+  }
+
   /** Updates the timeline configuration and synchronizes the active clip and player state. */
   fun updateTimeline(timeline: Timeline) {
     if (disposed) return
@@ -459,6 +466,7 @@ class PlaybackController(
   }
 
   private fun ensureClipLoaded(clip: VideoClip, targetSeekMs: Long = clip.sourceStartMs, force: Boolean = false) {
+    playbackManager.setAudioClip(clip)
     val resolvedUri = resolveClipUri(clip)
     val playable = MediaPlayableUri.toExoPlayerUri(appContext, resolvedUri)
     val key = playable.toString()

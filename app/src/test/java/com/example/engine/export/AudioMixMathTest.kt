@@ -14,6 +14,33 @@ import org.junit.Test
  */
 class AudioMixMathTest {
 
+  @Test fun loudMixHasNoJumpAtFullScaleAndDoesNotImmediatelyRail() {
+    val below = AudioMixMath.softClip(32767f).toInt()
+    val above = AudioMixMath.softClip(32769f).toInt()
+    org.junit.Assert.assertTrue(above - below in 0..2)
+    val doubled = AudioMixMath.softClip(65536f)
+    org.junit.Assert.assertTrue(doubled.toInt() in above until 32767)
+    assertEquals(-doubled.toInt(), AudioMixMath.softClip(-65536f).toInt())
+  }
+
+  @Test fun decodeCacheDistinguishesAllPersistedControlValues() {
+    val params = com.example.domain.model.AudioEffectParametersModel(
+      presetId = "af_bass_boost", eqBands = listOf(com.example.domain.model.AudioEffectEqBandModel(gainDb = 2f))
+    )
+    val state = com.example.domain.model.AudioEffectsToolState(params.presetId, params)
+    val track = AudioTrackDescriptor("same.wav", "clip", 0, 3000, 0, 3000, 1f, 1f, 0f, 0, 0, false,
+      audioEffectTool = state)
+    val window = 0L to 3000L
+    val key = AudioDecodeKey.forTrack(track, window)
+    fun keyWith(next: com.example.domain.model.AudioEffectParametersModel) =
+      AudioDecodeKey.forTrack(track.copy(audioEffectTool = state.copy(parameters = next)), window)
+    assertEquals(false, key == keyWith(params.copy(outputGainDb = -12f)))
+    assertEquals(false, key == keyWith(params.copy(eqBands = listOf(params.eqBands.first().copy(gainDb = 3f)))))
+    assertEquals(false, key == keyWith(params.copy(echo = com.example.domain.model.AudioEffectEchoModel())))
+    assertEquals(false, key == AudioDecodeKey.forTrack(track.copy(audioEffectTool = state.copy(isEnabled = false)), window))
+    assertEquals(key, AudioDecodeKey.forTrack(track.copy(title = "duplicate", timelineStartMs = 1250), window))
+  }
+
   @Test
   fun floatZeroMapsToDigitalZero() {
     assertEquals(0.toShort(), AudioMixMath.floatSampleToShort(0f))

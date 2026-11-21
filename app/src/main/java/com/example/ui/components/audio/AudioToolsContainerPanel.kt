@@ -30,14 +30,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.engine.audio.AudioMediaDuration
+import com.example.engine.audio.AudioMediaImporter
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.StudioDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 data class AudioMainToolItem(
   val id: String,
@@ -72,35 +71,32 @@ fun AudioToolsContainerPanel(
           val mime = context.contentResolver.getType(uri) ?: ""
           val isVideo = mime.startsWith("video/")
 
-          val (audioPath, clipTitle) = withContext(Dispatchers.IO) {
+          val imported = withContext(Dispatchers.IO) {
             if (isVideo) {
-              val extracted = viewModel.audioEngine.extractAudioFromVideo(uri.toString())
-                ?: throw IllegalStateException("Could not extract audio from this video")
-              extracted.absolutePath to "Extracted Audio"
-            } else {
-              val dest = File(context.filesDir, "imported_audio_${System.currentTimeMillis()}.m4a")
-              context.contentResolver.openInputStream(uri)?.use { input ->
-                dest.outputStream().use { output -> input.copyTo(output) }
-              } ?: throw IllegalStateException("Could not read the selected audio file")
-              if (!dest.exists() || dest.length() == 0L) {
-                throw IllegalStateException("Imported audio file is empty")
+              val extracted = viewModel.audioEngine.extractAudioFromVideo(uri.toString(), persist = true)
+              if (extracted == null) {
+                // A valid video may use an audio codec MediaMuxer cannot copy into M4A. The
+                // timeline can still play the audio stream of the imported original container.
+                AudioMediaImporter.copyFromPicker(context, uri)
+              } else {
+                try {
+                  AudioMediaImporter.measure(context, extracted)
+                } catch (e: Exception) {
+                  extracted.delete()
+                  throw e
+                }
               }
-              dest.absolutePath to "Imported Audio"
-            }
+            } else AudioMediaImporter.copyFromPicker(context, uri)
           }
 
-          val durationMs = withContext(Dispatchers.IO) {
-            AudioMediaDuration.durationMs(context, audioPath)
-          } ?: throw IllegalStateException("Could not read audio duration")
-
           val waveform = withContext(Dispatchers.IO) {
-            viewModel.audioEngine.extractWaveformFromFile(File(audioPath))
+            viewModel.audioEngine.extractWaveformFromFile(imported.file)
           }
 
           viewModel.timelineEngine.addAudioClip(
-            title = clipTitle,
-            durationMs = durationMs,
-            uri = audioPath,
+            title = if (isVideo) "Extracted Audio" else "Imported Audio",
+            durationMs = imported.durationMs,
+            uri = imported.file.absolutePath,
             waveformData = waveform
           )
 

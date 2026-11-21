@@ -37,7 +37,7 @@ class ParallaxDepthStage {
 
   private var program = 0
   private var fbo: GlFramebuffer? = null
-  private var uniformCache: ProgramUniformCache? = null
+  private var uniformCache: ProgramUniforms? = null
 
   // Uniform locations (resolved lazily, cached)
   private var uMVPMatrix = -1

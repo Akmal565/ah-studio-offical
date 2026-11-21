@@ -1279,10 +1279,8 @@ object GpuShaders {
 
       if (uEffectType == $EFFECT_3D_ORBIT) {
         // 3D Camera Orbit: the frame plane rotates about the virtual camera with a real
-        // perspective divide — focal length f = camD so angle 0 is the IDENTITY (no zoom pop
-        // at the effect start), and the far side compresses harder than the near side while
-        // rotated (genuine foreshortening, not a zoom; Motion3DMath.orbitProject contract).
-        // Overscan keeps the rotated plane covering the frame.
+        // perspective divide (x' = x·cosθ, z' = x·sinθ, u = x'/(z'+d)) — genuine foreshortening,
+        // not a zoom. Overscan keeps the rotated plane covering the frame.
         // Params: 0 angle, 1 speed, 2 camera distance, 3 vertical tilt.
         float angleP = uEffectParams.x;
         float speedP = uEffectParams.y;
@@ -1300,7 +1298,7 @@ object GpuShaders {
         float xp = rel.x * cos(ang);
         float zp = rel.x * sin(ang) + zt;
         float denom = max(zp + camD, 0.2);
-        vec2 src = vec2(camD * xp / denom + 0.5, camD * yt / denom + 0.5);
+        vec2 src = vec2(xp / denom + 0.5, yt / denom + 0.5);
         vec3 outc = texture2D(uTexture, clamp(src, vec2(0.0), vec2(1.0))).rgb;
         gl_FragColor = vec4(clamp(mix(base.rgb, outc, intensity), 0.0, 1.0), base.a);
         return;

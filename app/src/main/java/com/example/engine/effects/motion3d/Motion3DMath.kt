@@ -23,16 +23,12 @@ object Motion3DMath {
    * Projects a frame point through a camera-orbiting plane.
    *
    * The frame is treated as a plane in 3D, rotated by [angleRad] about the vertical axis (plus
-   * a small [tiltRad] about the horizontal axis), viewed by a perspective camera at [camD]
-   * distance with focal length f = camD — so at angle 0 the projection is the IDENTITY (the
-   * frame fills the screen exactly; no zoom pop at the effect start), and as the plane rotates
-   * the far side compresses harder than the near side (real foreshortening, not a zoom).
-   *
-   * Maths (identical to the GLSL branch): x' = x·cosθ, z' = x·sinθ, then
-   * u = camD·x' / (z' + camD) + 0.5, v = camD·y' / (z' + camD) + 0.5.
+   * a small [tiltRad] about the horizontal axis), viewed by a camera at [camD] distance. The
+   * result is the source coordinate the pixel samples — the EXACT same maths the GLSL branch
+   * runs (x' = x·cosθ, z' = x·sinθ, then perspective divide u = x'/(z'+d), v = y/(z'+d)).
    *
    * @param u,v      output pixel in 0..1 (0.5 = frame centre)
-   * @param angleRad current orbit angle (0 = front-facing / identity)
+   * @param angleRad current orbit angle (0 = front-facing)
    * @param tiltRad  vertical tilt component
    * @param camD     camera distance (>= 1.2; smaller = stronger perspective)
    * @param overscan pre-zoom that keeps the rotated plane covering the frame
@@ -52,10 +48,10 @@ object Motion3DMath {
     // Orbit about Y: x' = x·cosθ, z' = x·sinθ + zt.
     val xp = x * cos(angleRad)
     val zp = x * sin(angleRad) + zt
-    // Perspective divide with focal length f = camD (identity at angle 0 — no zoom pop).
+    // Perspective divide against the camera plane.
     val denom = max(zp + camD, 0.2f)
-    val su = camD * xp / denom + 0.5f
-    val sv = camD * yt / denom + 0.5f
+    val su = xp / denom + 0.5f
+    val sv = yt / denom + 0.5f
     return su to sv
   }
 

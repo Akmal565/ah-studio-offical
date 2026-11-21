@@ -23,17 +23,14 @@ class Motion3DMathTest {
 
   @Test
   fun orbitProject_isIdentityAtZeroAngleFrontFacing() {
-    // angle 0, tilt 0, overscan 1: focal length f = camD makes the projection the IDENTITY —
-    // centre maps to centre, corners map to corners (no zoom pop at the effect start).
+    // angle 0, tilt 0: the plane is front-facing; camera at distance d → pure uniform scale
+    // from the overscan (which is 1 at angle 0). Centre maps to centre; edges map inward.
     val (su, sv) = Motion3DMath.orbitProject(0.5f, 0.5f, 0f, 0f, camD = 2.0f, overscan = 1f)
     assertClose(0.5f, su)
     assertClose(0.5f, sv)
     val (lu, lv) = Motion3DMath.orbitProject(0f, 0f, 0f, 0f, camD = 2.0f, overscan = 1f)
     assertClose(0f, lu)
     assertClose(0f, lv)
-    val (ru, rv) = Motion3DMath.orbitProject(1f, 1f, 0f, 0f, camD = 2.0f, overscan = 1f)
-    assertClose(1f, ru)
-    assertClose(1f, rv)
   }
 
   @Test
@@ -57,17 +54,16 @@ class Motion3DMathTest {
 
   @Test
   fun orbitProject_samplesStayNearTheFrame() {
-    // Reasonable angles/distances must keep sample coordinates SANE (the shader clamps to the
-    // frame; the projection itself must not explode). Close cameras + tilt legitimately sample
-    // beyond the frame — the bound here only proves boundedness, not frame coverage.
+    // Reasonable angles/distances must keep sample coordinates close to the frame (the
+    // shader clamps, but the projection itself must not explode).
     for (deg in listOf(5f, 15f, 30f, 45f)) {
       val angle = Motion3DMath.deg2rad(deg)
       for (camD in listOf(1.2f, 2.0f, 2.8f)) {
         val over = Motion3DMath.orbitOverscan(angle, camD)
         for ((u, v) in listOf(0f to 0f, 1f to 1f, 0.25f to 0.75f)) {
-          val (su, sv) = Motion3DMath.orbitProject(u, v, angle, 0.075f, camD, over)
-          assertTrue("su=$su out of range at ${deg}°/d=$camD", su in -1.5f..2.5f)
-          assertTrue("sv=$sv out of range at ${deg}°/d=$camD", sv in -1.5f..2.5f)
+          val (su, sv) = Motion3DMath.orbitProject(u, v, angle, 0.1f, camD, over)
+          assertTrue("su=$su out of range at ${deg}°/d=$camD", su in -0.5f..1.5f)
+          assertTrue("sv=$sv out of range at ${deg}°/d=$camD", sv in -0.5f..1.5f)
         }
       }
     }

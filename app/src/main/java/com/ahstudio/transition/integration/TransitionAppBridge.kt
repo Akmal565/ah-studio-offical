@@ -45,6 +45,12 @@ object TransitionAppBridge {
             TransitionType.SPIN -> BuiltinTransitions.SPIN_ID
             TransitionType.WHIP_PAN -> BuiltinTransitions.WHIP_PAN_ID
             TransitionType.LIGHT_LEAK -> BuiltinTransitions.LIGHT_LEAK_ID
+            // Creative Transitions (zoom family).
+            TransitionType.SEAMLESS_ZOOM -> BuiltinTransitions.SEAMLESS_ZOOM_ID
+            TransitionType.INFINITE_ZOOM -> BuiltinTransitions.INFINITE_ZOOM_ID
+            TransitionType.RADIAL_ZOOM -> BuiltinTransitions.RADIAL_ZOOM_ID
+            TransitionType.CROSS_ZOOM -> BuiltinTransitions.CROSS_ZOOM_ID
+            TransitionType.CAMERA_PUSH -> BuiltinTransitions.CAMERA_PUSH_ID
         }
         return registry.definition(defId) ?: BuiltinTransitions.crossDissolve()
     }
@@ -97,6 +103,9 @@ object TransitionAppBridge {
             "feather" to ParamValue.NormalizedValue(0.05f),
             "direction" to ParamValue.Vec2Value(listOf(-1f, 0f))
         )
+        // Creative Transitions keep their definition defaults (center/focal at frame centre,
+        // zoom/push/depth strengths at their tuned defaults) — parametersFor only carries
+        // overrides that DISAMBIGUATE one domain type into another rendering mode.
         else -> emptyMap()
     }
 

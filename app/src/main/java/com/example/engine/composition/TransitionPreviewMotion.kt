@@ -109,6 +109,49 @@ object TransitionPreviewMotion {
       TransitionType.RADIAL_WIPE -> TransitionPreviewPose(
         opacity = if (incoming) p else 1f - p
       )
+
+      // ---- Creative Transitions (zoom family) — legacy single-texture fallback poses. The
+      // primary compositor preview renders the real dual-texture ES3 shader; these poses keep
+      // the ExoPlayer fallback and the export-retry path visually consistent with it.
+      TransitionType.SEAMLESS_ZOOM -> {
+        val m = smooth(p, 0.35f, 0.65f)
+        TransitionPreviewPose(
+          opacity = if (incoming) m else 1f - m,
+          scale = if (incoming) lerp(1.45f, 1f, p) else lerp(1f, 1.45f, p)
+        )
+      }
+      TransitionType.INFINITE_ZOOM -> {
+        // Endless fly-through: everything keeps zooming through the cut.
+        TransitionPreviewPose(
+          opacity = if (incoming) smooth(p, 0.4f, 0.9f) else 1f - smooth(p, 0.55f, 1f),
+          scale = lerp(1f, 2.1f, p)
+        )
+      }
+      TransitionType.RADIAL_ZOOM -> {
+        val m = smooth(p, 0.3f, 0.7f)
+        TransitionPreviewPose(
+          opacity = if (incoming) m else 1f - m,
+          scale = if (incoming) lerp(1.5f, 1f, p) else lerp(1f, 1.5f, p),
+          rotationDeg = if (incoming) (p - 1f) * 8f else p * 8f
+        )
+      }
+      TransitionType.CROSS_ZOOM -> {
+        val m = smooth(p, 0.25f, 0.75f)
+        // Opposing zooms: outgoing zooms OUT to rest, incoming zooms IN past it.
+        TransitionPreviewPose(
+          opacity = if (incoming) m else 1f - m,
+          scale = if (incoming) lerp(1.45f, 1f, p) else lerp(1.4f, 1f, p)
+        )
+      }
+      TransitionType.CAMERA_PUSH -> {
+        val m = smooth(p, 0.32f, 0.68f)
+        TransitionPreviewPose(
+          opacity = if (incoming) m else 1f - m,
+          scale = lerp(1f, 1.5f, p),
+          translateY = if (incoming) 0f else 0f,
+          extraBlur = sin(p * PI) * 0.04f
+        )
+      }
     }
   }
 

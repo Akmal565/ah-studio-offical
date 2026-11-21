@@ -124,7 +124,12 @@ enum class TransitionVisualKind {
   ZOOM_BLUR,
   LIGHT_LEAK,
   GLITCH,
-  RADIAL
+  RADIAL,
+  SEAMLESS_ZOOM,
+  INFINITE_ZOOM,
+  RADIAL_ZOOM,
+  CROSS_ZOOM,
+  CAMERA_PUSH
 }
 
 // Complete catalog of real transitions matching the reference layout
@@ -241,6 +246,39 @@ val TRANSITION_CATALOG = listOf(
     name = "Glitch Wipe",
     category = TransitionTabCategory.EFFECT,
     visualKind = TransitionVisualKind.GLITCH
+  ),
+
+  // Creative Transitions (zoom family) — real A/B transitions rendered by the
+  // com.ahstudio.transition ES3 engine; selected via the nearest cut like every other card.
+  TransitionVisualItem(
+    type = TransitionType.SEAMLESS_ZOOM,
+    name = "Seamless Zoom",
+    category = TransitionTabCategory.ZOOM,
+    visualKind = TransitionVisualKind.SEAMLESS_ZOOM
+  ),
+  TransitionVisualItem(
+    type = TransitionType.INFINITE_ZOOM,
+    name = "Infinite Zoom",
+    category = TransitionTabCategory.ZOOM,
+    visualKind = TransitionVisualKind.INFINITE_ZOOM
+  ),
+  TransitionVisualItem(
+    type = TransitionType.RADIAL_ZOOM,
+    name = "Radial Zoom",
+    category = TransitionTabCategory.ZOOM,
+    visualKind = TransitionVisualKind.RADIAL_ZOOM
+  ),
+  TransitionVisualItem(
+    type = TransitionType.CROSS_ZOOM,
+    name = "Cross Zoom",
+    category = TransitionTabCategory.ZOOM,
+    visualKind = TransitionVisualKind.CROSS_ZOOM
+  ),
+  TransitionVisualItem(
+    type = TransitionType.CAMERA_PUSH,
+    name = "Camera Push",
+    category = TransitionTabCategory.ZOOM,
+    visualKind = TransitionVisualKind.CAMERA_PUSH
   )
 )
 
@@ -888,6 +926,132 @@ private fun TransitionThumbnailGraphic(
             strokeWidth = 2.2f,
             cap = StrokeCap.Round
           )
+        }
+      }
+
+      // ---- Creative Transitions (zoom family) — motion-accurate diagrams --------------------
+      TransitionVisualKind.SEAMLESS_ZOOM -> {
+        // Two nested frames meeting at the cut: the outgoing clip pushes into the frame and
+        // the incoming one arrives pre-zoomed and settles — the seamless continuity diagram.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val cx = size.width / 2f
+          val cy = size.height / 2f
+          val w = size.width * 0.42f
+          val h = size.height * 0.30f
+          // Outgoing clip: expanding frame (larger, fainter).
+          drawRoundRect(
+            color = iconColor.copy(alpha = 0.35f),
+            topLeft = Offset(cx - w * 0.62f, cy - h * 0.62f),
+            size = Size(w * 1.24f, h * 1.24f),
+            cornerRadius = CornerRadius(4f, 4f),
+            style = Stroke(width = 1.8f)
+          )
+          // Incoming clip: arriving frame at the matched scale.
+          drawRoundRect(
+            color = accentColor,
+            topLeft = Offset(cx - w * 0.5f, cy - h * 0.5f),
+            size = Size(w, h),
+            cornerRadius = CornerRadius(4f, 4f),
+            style = Stroke(width = 2.2f)
+          )
+          // Focal point dot where both zooms converge.
+          drawCircle(color = iconColor, radius = 2.6f, center = Offset(cx, cy))
+        }
+      }
+      TransitionVisualKind.INFINITE_ZOOM -> {
+        // Three nested receding frames — the endless tunnel recursion.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val cx = size.width / 2f
+          val cy = size.height / 2f
+          val w = size.width * 0.30f
+          val h = size.height * 0.22f
+          for (i in 0..2) {
+            val shrink = 1f - i * 0.30f
+            drawRoundRect(
+              color = iconColor.copy(alpha = if (i == 0) 0.9f else (0.9f - i * 0.3f)),
+              topLeft = Offset(cx - w * shrink, cy - h * shrink),
+              size = Size(w * 2f * shrink, h * 2f * shrink),
+              cornerRadius = CornerRadius(3f, 3f),
+              style = Stroke(width = if (i == 0) 2.2f else 1.6f)
+            )
+          }
+        }
+      }
+      TransitionVisualKind.RADIAL_ZOOM -> {
+        // Rays bursting from an off-centre zoom point with a rotating ring (tangential blur).
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val cx = size.width * 0.42f
+          val cy = size.height * 0.55f
+          drawCircle(color = iconColor, radius = 2.6f, center = Offset(cx, cy))
+          for (i in 0..5) {
+            val ang = (i / 5f) * (2f * kotlin.math.PI.toFloat()) + 0.4f
+            val rOut = size.height * 0.34f
+            drawLine(
+              iconColor.copy(alpha = 0.75f),
+              Offset(cx + kotlin.math.cos(ang) * 5f, cy + kotlin.math.sin(ang) * 5f),
+              Offset(cx + kotlin.math.cos(ang) * rOut, cy + kotlin.math.sin(ang) * rOut),
+              strokeWidth = 1.8f,
+              cap = StrokeCap.Round
+            )
+          }
+          drawCircle(
+            color = accentColor,
+            radius = size.height * 0.30f,
+            center = Offset(cx, cy),
+            style = Stroke(width = 1.4f)
+          )
+        }
+      }
+      TransitionVisualKind.CROSS_ZOOM -> {
+        // Opposing zooms: outer frame expanding inward + inner frame expanding outward.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val cx = size.width / 2f
+          val cy = size.height / 2f
+          // Zoom-out frame (outer).
+          drawRoundRect(
+            color = iconColor.copy(alpha = 0.4f),
+            topLeft = Offset(cx - size.width * 0.36f, cy - size.height * 0.27f),
+            size = Size(size.width * 0.72f, size.height * 0.54f),
+            cornerRadius = CornerRadius(4f, 4f),
+            style = Stroke(width = 1.8f)
+          )
+          // Zoom-in frame (inner, accent).
+          drawRoundRect(
+            color = accentColor,
+            topLeft = Offset(cx - size.width * 0.16f, cy - size.height * 0.12f),
+            size = Size(size.width * 0.32f, size.height * 0.24f),
+            cornerRadius = CornerRadius(3f, 3f),
+            style = Stroke(width = 2.2f)
+          )
+        }
+      }
+      TransitionVisualKind.CAMERA_PUSH -> {
+        // Forward camera move: shrinking frames with a forward arrow through them.
+        Canvas(modifier = Modifier.fillMaxSize()) {
+          val cx = size.width / 2f
+          val cy = size.height / 2f
+          val w = size.width * 0.40f
+          val h = size.height * 0.28f
+          for (i in 0..2) {
+            val grow = 1f + i * 0.26f
+            drawRoundRect(
+              color = iconColor.copy(alpha = 0.9f - i * 0.28f),
+              topLeft = Offset(cx - w * grow, cy - h * grow),
+              size = Size(w * 2f * grow, h * 2f * grow),
+              cornerRadius = CornerRadius(3f, 3f),
+              style = Stroke(width = 1.7f)
+            )
+          }
+          // Forward push arrow through the centre.
+          drawLine(
+            accentColor,
+            Offset(cx, cy + size.height * 0.12f),
+            Offset(cx, cy - size.height * 0.16f),
+            strokeWidth = 2.4f,
+            cap = StrokeCap.Round
+          )
+          drawLine(accentColor, Offset(cx - 4f, cy - size.height * 0.10f), Offset(cx, cy - size.height * 0.16f), strokeWidth = 2.4f, cap = StrokeCap.Round)
+          drawLine(accentColor, Offset(cx + 4f, cy - size.height * 0.10f), Offset(cx, cy - size.height * 0.16f), strokeWidth = 2.4f, cap = StrokeCap.Round)
         }
       }
     }

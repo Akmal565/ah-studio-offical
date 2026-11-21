@@ -156,14 +156,17 @@ private fun toast(context: android.content.Context, message: String) {
 // 1. CATEGORY NAVIGATION — exactly four categories, one horizontal row.
 // -------------------------------------------------------------------------------------------
 
-private data class CategoryEntry(val category: MasterEffectCategory, val icon: ImageVector, val tab: EditorToolbarTab)
+private data class CategoryEntry(val category: MasterEffectCategory?, val title: String, val icon: ImageVector, val tab: EditorToolbarTab)
 
 private val CATEGORY_ENTRIES = listOf(
-  CategoryEntry(MasterEffectCategory.VIDEO, Icons.Default.Movie, EditorToolbarTab.EFFECTS_VIDEO),
-  CategoryEntry(MasterEffectCategory.COLOR_FILM, Icons.Default.FilterVintage, EditorToolbarTab.EFFECTS_COLOR_FILM),
-  CategoryEntry(MasterEffectCategory.BODY, Icons.Default.Accessibility, EditorToolbarTab.EFFECTS_BODY),
-  CategoryEntry(MasterEffectCategory.PHOTO, Icons.Default.Photo, EditorToolbarTab.EFFECTS_PHOTO),
-  CategoryEntry(MasterEffectCategory.AI, Icons.Default.AutoAwesome, EditorToolbarTab.EFFECTS_AI)
+  CategoryEntry(MasterEffectCategory.VIDEO, MasterEffectCategory.VIDEO.title, Icons.Default.Movie, EditorToolbarTab.EFFECTS_VIDEO),
+  CategoryEntry(MasterEffectCategory.COLOR_FILM, MasterEffectCategory.COLOR_FILM.title, Icons.Default.FilterVintage, EditorToolbarTab.EFFECTS_COLOR_FILM),
+  CategoryEntry(MasterEffectCategory.BODY, MasterEffectCategory.BODY.title, Icons.Default.Accessibility, EditorToolbarTab.EFFECTS_BODY),
+  CategoryEntry(MasterEffectCategory.PHOTO, MasterEffectCategory.PHOTO.title, Icons.Default.Photo, EditorToolbarTab.EFFECTS_PHOTO),
+  CategoryEntry(MasterEffectCategory.AI, MasterEffectCategory.AI.title, Icons.Default.AutoAwesome, EditorToolbarTab.EFFECTS_AI),
+  // Creative Transitions is NOT a Master Effect category — it routes to the real transitions
+  // panel (timeline transitions between adjacent clips, rendered by the ES3 transition engine).
+  CategoryEntry(null, "Creative Transitions", Icons.Default.SwapHorizontalCircle, EditorToolbarTab.TRANSITIONS)
 )
 
 /**
@@ -229,7 +232,7 @@ private fun CategoryNavItem(entry: CategoryEntry, onClick: () -> Unit) {
       .background(EffectsCardBg)
       .border(1.dp, EffectsBorder, RoundedCornerShape(14.dp))
       .clickable(onClick = onClick)
-      .semantics { contentDescription = "Open ${entry.category.title} panel" }
+      .semantics { contentDescription = "Open ${entry.title} panel" }
       .padding(vertical = 12.dp)
   ) {
     Box(
@@ -248,7 +251,7 @@ private fun CategoryNavItem(entry: CategoryEntry, onClick: () -> Unit) {
     }
     Spacer(Modifier.height(7.dp))
     Text(
-      entry.category.title,
+      entry.title,
       fontSize = 11.sp,
       color = TextPrimary,
       textAlign = TextAlign.Center,

@@ -1331,11 +1331,6 @@ fun EditorScreen(
                 category = com.example.engine.effects.master.MasterEffectCategory.COLOR_FILM,
                 onClose = { viewModel.setActiveToolbarTab(null) }
               )
-              activeTab == EditorToolbarTab.EFFECTS_MOTION_3D -> com.example.ui.components.effects.EffectsLibraryPanel(
-                viewModel = viewModel,
-                category = com.example.engine.effects.master.MasterEffectCategory.MOTION_3D,
-                onClose = { viewModel.setActiveToolbarTab(null) }
-              )
               activeTab == EditorToolbarTab.EFFECTS_BODY -> com.example.ui.components.effects.EffectsLibraryPanel(
                 viewModel = viewModel,
                 category = com.example.engine.effects.master.MasterEffectCategory.BODY,

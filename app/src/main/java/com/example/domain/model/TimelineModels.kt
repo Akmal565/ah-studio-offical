@@ -978,16 +978,6 @@ enum class EffectType(val category: String, val displayName: String) {
   FILM_VINTAGE_STOCK("Color & Film", "Vintage Film Stock"),
   FILM_EKTACHROME("Color & Film", "Ektachrome Look"),
 
-  // 3D & Motion — genuine processing presets: perspective orbit is a real projection shader,
-  // parallax depth is a real GPU depth stage over the on-device subject mask, and the three
-  // tracking presets route into the real motion-tracking engine (LK optical flow + RANSAC
-  // homography). See Motion3DMath for the CPU reference of the shader maths.
-  M3D_ORBIT("3D & Motion", "3D Camera Orbit"),
-  M3D_PARALLAX("3D & Motion", "3D Parallax Depth"),
-  M3D_CAMERA_TRACK("3D & Motion", "3D Camera Tracking"),
-  M3D_PLANAR_TRACK("3D & Motion", "Planar Motion Tracking"),
-  M3D_OBJECT_TRACK("3D & Motion", "3D Object Tracking"),
-
   // Photo Effects
   POLAROID_VINTAGE("Photo Effects", "Polaroid 1984"),
   DOUBLE_EXPOSURE("Photo Effects", "Double Exposure Silhouette"),

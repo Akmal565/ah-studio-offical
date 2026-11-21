@@ -29,9 +29,6 @@ class MasterEffectRegistryTest {
   @Test
   fun everyGpuEntryMapsToARealShaderAndPassesThePostProcessGate() {
     val gpuEntries = MasterEffectRegistry.videoEffects + MasterEffectRegistry.filmEffects +
-      MasterEffectRegistry.motion3dEffects.filter {
-        it.processor == EffectProcessorKind.GPU_SHADER_POST_PROCESS
-      } +
       MasterEffectRegistry.photoEffects
       .filter { it.processor == EffectProcessorKind.GPU_SHADER_POST_PROCESS }
     assertTrue("registry must contain gpu entries", gpuEntries.isNotEmpty())
@@ -67,8 +64,8 @@ class MasterEffectRegistryTest {
   @Test
   fun idsAreUniqueAcrossTheWholeRegistry() {
     val all = MasterEffectRegistry.videoEffects + MasterEffectRegistry.filmEffects +
-      MasterEffectRegistry.motion3dEffects + MasterEffectRegistry.bodyEffects +
-      MasterEffectRegistry.photoEffects + MasterEffectRegistry.aiEffects
+      MasterEffectRegistry.bodyEffects + MasterEffectRegistry.photoEffects +
+      MasterEffectRegistry.aiEffects
     assertEquals(all.size, all.map { it.id }.toSet().size)
     for (def in all) {
       assertTrue("id must be stable and non-blank: ${def.id}", def.id.isNotBlank())
@@ -81,14 +78,10 @@ class MasterEffectRegistryTest {
   fun noEffectTypeIsRegisteredInTwoCategories() {
     val videoTypes = MasterEffectRegistry.videoEffects.mapNotNull { it.effectType }
     val filmTypes = MasterEffectRegistry.filmEffects.mapNotNull { it.effectType }
-    val motionTypes = MasterEffectRegistry.motion3dEffects.mapNotNull { it.effectType }
     val photoTypes = MasterEffectRegistry.photoEffects.mapNotNull { it.effectType }
     assertTrue(videoTypes.toSet().intersect(photoTypes.toSet()).isEmpty())
     assertTrue(videoTypes.toSet().intersect(filmTypes.toSet()).isEmpty())
     assertTrue(filmTypes.toSet().intersect(photoTypes.toSet()).isEmpty())
-    assertTrue(videoTypes.toSet().intersect(motionTypes.toSet()).isEmpty())
-    assertTrue(filmTypes.toSet().intersect(motionTypes.toSet()).isEmpty())
-    assertTrue(photoTypes.toSet().intersect(motionTypes.toSet()).isEmpty())
   }
 
   @Test

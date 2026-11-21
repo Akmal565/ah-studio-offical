@@ -151,64 +151,6 @@ object MasterEffectRegistry {
   )
 
   // ---------------------------------------------------------------------------------------------
-  // 3D & MOTION — genuine processing presets. Orbit = real perspective-projection post-process
-  // shader (Motion3DMath is the CPU reference). Parallax = dedicated GPU depth stage over the
-  // on-device subject mask (real fg/bg separation, never a fake zoom). The three tracking
-  // presets are ROUTES into the real motion-tracking engine (LK optical flow + RANSAC
-  // homography via PlaneTracker): Camera = full-frame camera path, Planar = homography corner
-  // tracking with occlusion hold, Object = object lock + layer attach. Each route honestly
-  // carries route3dMode so the panel preselects the right tracking mode.
-  // ---------------------------------------------------------------------------------------------
-  val motion3dEffects: List<MasterEffectDefinition> = listOf(
-    MasterEffectDefinition(
-      id = "m3d_camera_track", displayName = "3D Camera Tracking", category = MasterEffectCategory.MOTION_3D,
-      processor = EffectProcessorKind.TRACKING_PIPELINE_ROUTE,
-      worksOnVideo = true, worksOnImage = false,
-      description = "Tracks the camera movement of the footage with the real planar tracker (feature points + RANSAC homography), with tracking quality, occlusion handling and manual correction — attach text/graphics that stay locked to the scene.",
-      isRouteOnly = true, routeLabel = "Open 3D Camera Tracking", route3dMode = "camera"
-    ),
-    MasterEffectDefinition(
-      id = "m3d_planar_track", displayName = "Planar Motion Tracking", category = MasterEffectCategory.MOTION_3D,
-      processor = EffectProcessorKind.TRACKING_PIPELINE_ROUTE,
-      worksOnVideo = true, worksOnImage = false,
-      description = "Tracks flat surfaces (screens, walls, posters) with 4-corner homography tracking and attaches images, videos or text to the tracked surface — with smoothing, occlusion hold and correction controls.",
-      isRouteOnly = true, routeLabel = "Open Planar Tracking", route3dMode = "planar"
-    ),
-    MasterEffectDefinition(
-      id = "m3d_object_track", displayName = "3D Object Tracking", category = MasterEffectCategory.MOTION_3D,
-      processor = EffectProcessorKind.TRACKING_PIPELINE_ROUTE,
-      worksOnVideo = true, worksOnImage = false,
-      description = "Tracks the selected object's position, scale and rotation with the real object tracker and attaches graphics that follow it as it moves.",
-      isRouteOnly = true, routeLabel = "Open Object Tracking", route3dMode = "object"
-    ),
-    MasterEffectDefinition(
-      id = "m3d_orbit", displayName = "3D Camera Orbit", category = MasterEffectCategory.MOTION_3D,
-      processor = EffectProcessorKind.GPU_SHADER_POST_PROCESS, effectType = EffectType.M3D_ORBIT,
-      worksOnVideo = true, worksOnImage = true,
-      description = "Virtual camera orbiting around the frame with a real perspective projection (foreshortening + depth divide, not a plain zoom) — adjustable orbit angle, speed and camera distance.",
-      params = listOf(
-        EffectParamSpec("angle", "Orbit Angle", 0.5f),
-        EffectParamSpec("speed", "Orbit Speed", 0.5f),
-        EffectParamSpec("distance", "Camera Distance", 0.5f),
-        EffectParamSpec("tilt", "Vertical Tilt", 0.15f)
-      ),
-      defaultIntensity = 0.85f
-    ),
-    MasterEffectDefinition(
-      id = "m3d_parallax", displayName = "3D Parallax Depth", category = MasterEffectCategory.MOTION_3D,
-      processor = EffectProcessorKind.GPU_DEPTH_STAGE, effectType = EffectType.M3D_PARALLAX,
-      worksOnVideo = true, worksOnImage = true,
-      description = "Splits the frame into foreground/background depth layers with the on-device subject mask and drives genuine 2.5D parallax between them — adjustable depth strength, edge refinement and camera drift.",
-      params = listOf(
-        EffectParamSpec("depth", "Depth Strength", 0.5f),
-        EffectParamSpec("softness", "Edge Refinement", 0.35f),
-        EffectParamSpec("drift", "Camera Drift", 0.5f)
-      ),
-      defaultIntensity = 0.85f
-    )
-  )
-
-  // ---------------------------------------------------------------------------------------------
   // PHOTO EFFECTS — verified on image clips (GPU stylize shaders + canvas procedural overlays).
   // The compositor is texture-agnostic downstream of the texture source, and every entry below is
   // in the post-process gate or the procedural overlay set.
@@ -342,7 +284,6 @@ object MasterEffectRegistry {
   fun forCategory(category: MasterEffectCategory): List<MasterEffectDefinition> = when (category) {
     MasterEffectCategory.VIDEO -> videoEffects
     MasterEffectCategory.COLOR_FILM -> filmEffects
-    MasterEffectCategory.MOTION_3D -> motion3dEffects
     MasterEffectCategory.BODY -> bodyEffects
     MasterEffectCategory.PHOTO -> photoEffects
     MasterEffectCategory.AI -> aiEffects
@@ -351,7 +292,6 @@ object MasterEffectRegistry {
   fun findById(id: String): MasterEffectDefinition? =
     forCategory(MasterEffectCategory.VIDEO).find { it.id == id }
       ?: forCategory(MasterEffectCategory.COLOR_FILM).find { it.id == id }
-      ?: forCategory(MasterEffectCategory.MOTION_3D).find { it.id == id }
       ?: forCategory(MasterEffectCategory.BODY).find { it.id == id }
       ?: forCategory(MasterEffectCategory.PHOTO).find { it.id == id }
       ?: forCategory(MasterEffectCategory.AI).find { it.id == id }
@@ -372,7 +312,6 @@ object MasterEffectRegistry {
   fun categoryForType(type: EffectType): MasterEffectCategory? = when {
     videoEffects.any { it.effectType == type } -> MasterEffectCategory.VIDEO
     filmEffects.any { it.effectType == type } -> MasterEffectCategory.COLOR_FILM
-    motion3dEffects.any { it.effectType == type } -> MasterEffectCategory.MOTION_3D
     photoEffects.any { it.effectType == type } -> MasterEffectCategory.PHOTO
     bodyEffects.any { it.effectType == type } -> MasterEffectCategory.BODY
     aiEffects.any { it.effectType == type } -> MasterEffectCategory.AI
@@ -468,7 +407,6 @@ object MasterEffectRegistry {
 enum class MasterEffectCategory(val title: String) {
   VIDEO("Video Effects"),
   COLOR_FILM("Color & Film"),
-  MOTION_3D("3D & Motion"),
   BODY("Body Effects"),
   PHOTO("Photo Effects"),
   AI("AI Effects")
@@ -482,8 +420,7 @@ enum class EffectProcessorKind(val label: String) {
   BODY_SEGMENTATION_FX("On-device person-mask FX (BodyMaskFxStage over the ML Kit subject mask)"),
   POSE_CANVAS_OVERLAY("BlazePose landmark overlay (BodyPoseCanvasStage from real tracking)"),
   ML_SUBJECT_CUTOUT("ML Kit on-device subject segmentation (SubjectCutoutStage)"),
-  TRACKING_PIPELINE_ROUTE("Routes to the Motion Tracking pipeline (no rendering here)"),
-  GPU_DEPTH_STAGE("GPU depth stage (ParallaxDepthStage composites fg/bg depth layers over the on-device subject mask)")
+  TRACKING_PIPELINE_ROUTE("Routes to the Motion Tracking pipeline (no rendering here)")
 }
 
 /**
@@ -524,11 +461,5 @@ data class MasterEffectDefinition(
    * Rendered as sliders in the Effects panel; committed values persist on EffectClip.paramsJson
    * through [EffectParamsCodec] and reach the GPU shader as uEffectParams.
    */
-  val params: List<EffectParamSpec> = emptyList(),
-  /**
-   * For TRACKING_PIPELINE_ROUTE entries: which 3D tracking mode the Motion Tracking panel should
-   * preselect when the card routes there ("camera" = full-frame camera path, "planar" = homography
-   * corner tracking, "object" = object lock + attach). null = plain tracking panel entry.
-   */
-  val route3dMode: String? = null
+  val params: List<EffectParamSpec> = emptyList()
 )

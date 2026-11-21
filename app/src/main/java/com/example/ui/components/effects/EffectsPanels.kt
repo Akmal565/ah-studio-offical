@@ -63,12 +63,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Approval
 import androidx.compose.material.icons.filled.FilterVintage
-import androidx.compose.material.icons.filled.CenterFocusStrong
-import androidx.compose.material.icons.filled.CropFree
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Rotate90DegreesCw
-import androidx.compose.material.icons.filled.SwapHorizontalCircle
-import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material.icons.filled.Thermostat
 import androidx.compose.material.icons.filled.Timeline
 import androidx.compose.material.icons.filled.TrackChanges
@@ -167,7 +161,6 @@ private data class CategoryEntry(val category: MasterEffectCategory?, val title:
 private val CATEGORY_ENTRIES = listOf(
   CategoryEntry(MasterEffectCategory.VIDEO, MasterEffectCategory.VIDEO.title, Icons.Default.Movie, EditorToolbarTab.EFFECTS_VIDEO),
   CategoryEntry(MasterEffectCategory.COLOR_FILM, MasterEffectCategory.COLOR_FILM.title, Icons.Default.FilterVintage, EditorToolbarTab.EFFECTS_COLOR_FILM),
-  CategoryEntry(MasterEffectCategory.MOTION_3D, MasterEffectCategory.MOTION_3D.title, Icons.Default.ViewInAr, EditorToolbarTab.EFFECTS_MOTION_3D),
   CategoryEntry(MasterEffectCategory.BODY, MasterEffectCategory.BODY.title, Icons.Default.Accessibility, EditorToolbarTab.EFFECTS_BODY),
   CategoryEntry(MasterEffectCategory.PHOTO, MasterEffectCategory.PHOTO.title, Icons.Default.Photo, EditorToolbarTab.EFFECTS_PHOTO),
   CategoryEntry(MasterEffectCategory.AI, MasterEffectCategory.AI.title, Icons.Default.AutoAwesome, EditorToolbarTab.EFFECTS_AI),
@@ -301,9 +294,6 @@ fun EffectsLibraryPanel(
       // Color & Film looks ride the same clip-effect machinery as VIDEO: any selected video/photo
       // clip hosts them, rendered by the shared GPU post-process pass.
       MasterEffectCategory.COLOR_FILM -> viewModel.targetClipForEffects()
-      // 3D & Motion: orbit/parallax target the selected clip like VIDEO; the three tracking
-      // presets are route cards (RouteCard) that jump to the real Motion Tracking panel.
-      MasterEffectCategory.MOTION_3D -> viewModel.targetClipForEffects()
       MasterEffectCategory.PHOTO -> viewModel.targetClipForEffects()?.takeIf { !it.isVideo }
       // BODY falls back to the timeline's first video clip when nothing is selected: the cards
       // must preview on the user's OWN uploaded footage (the reference frames only apply when
@@ -361,8 +351,7 @@ fun EffectsLibraryPanel(
     onDispose {
       when (category) {
         MasterEffectCategory.BODY -> viewModel.cancelBodyDraft()
-        MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.MOTION_3D,
-        MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
+        MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
         else -> Unit
       }
     }
@@ -370,8 +359,7 @@ fun EffectsLibraryPanel(
   val closePanel = {
     when (category) {
       MasterEffectCategory.BODY -> viewModel.cancelBodyDraft()
-      MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.MOTION_3D,
-      MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
+      MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
       else -> Unit
     }
     onClose()
@@ -436,8 +424,7 @@ fun EffectsLibraryPanel(
               toast(context, message)
               when (category) {
                 MasterEffectCategory.BODY -> viewModel.cancelBodyDraft()
-                MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.MOTION_3D,
-                MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
+                MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
                 else -> Unit
               }
               viewModel.setActiveToolbarTab(null) // preview updates from the committed timeline
@@ -512,8 +499,7 @@ fun EffectsLibraryPanel(
             draftIntensity = engine.defaultIntensity()
             when (category) {
               MasterEffectCategory.BODY -> viewModel.cancelBodyDraft()
-              MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.MOTION_3D,
-              MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
+              MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
               else -> Unit
             }
           }
@@ -533,9 +519,6 @@ fun EffectsLibraryPanel(
         if (definition.isRouteOnly) {
           RouteCard(definition) {
             toast(context, definition.routeLabel ?: "Opening tracking")
-            // 3D & Motion route cards preselect the matching tracking mode (camera path /
-            // planar homography / object lock) so the tracking panel opens ready to go.
-            viewModel.route3dTracking(definition.route3dMode)
             viewModel.setActiveToolbarTab(EditorToolbarTab.MOTION_TRACKING)
           }
         } else {
@@ -706,14 +689,6 @@ private fun CategoryStatusBlock(
     MasterEffectCategory.COLOR_FILM -> {
       Text(
         "Film-emulation look on the selected clip's full duration — one look per clip; stacks with Video Effects. Adjust its parameters below the gallery.",
-        fontSize = 10.sp,
-        color = TextSecondary,
-        modifier = modifier
-      )
-    }
-    MasterEffectCategory.MOTION_3D -> {
-      Text(
-        "Orbit renders a real perspective camera move; Parallax splits fg/bg with the on-device subject mask. Tracking presets route to the Motion Tracking engine.",
         fontSize = 10.sp,
         color = TextSecondary,
         modifier = modifier
@@ -890,7 +865,6 @@ private fun EmptyTargetMessage(category: MasterEffectCategory, modifier: Modifie
   val message = when (category) {
     MasterEffectCategory.VIDEO -> "Add a video or photo clip to the timeline first, then open Effects."
     MasterEffectCategory.COLOR_FILM -> "Add a video or photo clip to the timeline first, then open Color & Film."
-    MasterEffectCategory.MOTION_3D -> "Add a video clip to the timeline first — 3D & Motion works on video footage."
     MasterEffectCategory.PHOTO -> "No photo clip found. Import a photo, then tap it on the timeline to apply photo effects."
     MasterEffectCategory.BODY -> "Select a video clip on the timeline — body effects work on video with a detectable person."
     MasterEffectCategory.AI -> "Select a video or photo clip on the timeline to use AI effects."
@@ -1149,12 +1123,6 @@ private fun iconFor(definition: MasterEffectDefinition): ImageVector = when (def
   "film_cineprint" -> Icons.Default.MovieFilter
   "film_vintage" -> Icons.Default.History
   "film_ektachrome" -> Icons.Default.WbSunny
-  // 3D & Motion.
-  "m3d_camera_track" -> Icons.Default.Videocam
-  "m3d_planar_track" -> Icons.Default.CropFree
-  "m3d_object_track" -> Icons.Default.CenterFocusStrong
-  "m3d_orbit" -> Icons.Default.Rotate90DegreesCw
-  "m3d_parallax" -> Icons.Default.Layers
   "video_glitch" -> Icons.Default.Bolt
   "video_rgb_split" -> Icons.Default.Palette
   "video_vhs" -> Icons.Default.Videocam

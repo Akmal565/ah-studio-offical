@@ -219,9 +219,6 @@ class GpuCompositionRenderer(private val context: Context) {
       EffectType.FILM_VINTAGE_STOCK -> GpuShaders.EFFECT_VINTAGE_STOCK
       EffectType.FILM_EKTACHROME -> GpuShaders.EFFECT_EKTACHROME
 
-      // 3D Camera Orbit — real perspective-projection shader (Motion3DMath.orbitProject contract).
-      EffectType.M3D_ORBIT -> GpuShaders.EFFECT_3D_ORBIT
-
       else -> -1
     }
 
@@ -272,8 +269,7 @@ class GpuCompositionRenderer(private val context: Context) {
         EffectType.POLAROID_VINTAGE, EffectType.OIL_PAINTING, EffectType.HALFTONE_DOT,
         EffectType.COMIC_SKETCH, EffectType.MIRROR,
         EffectType.FILM_KODAK, EffectType.FILM_FUJIFILM, EffectType.FILM_CINEPRINT,
-        EffectType.FILM_VINTAGE_STOCK, EffectType.FILM_EKTACHROME,
-        EffectType.M3D_ORBIT -> true
+        EffectType.FILM_VINTAGE_STOCK, EffectType.FILM_EKTACHROME -> true
         else -> type.name.startsWith("VFX_BLUR_") || type.name.startsWith("VFX_GLITCH_") ||
                 type.name.startsWith("VFX_LIGHT_") || type.name.startsWith("VFX_RETRO_") ||
                 type.name.startsWith("VFX_DISTORT_") || type.name.startsWith("VFX_COLOR_")
@@ -349,8 +345,6 @@ class GpuCompositionRenderer(private val context: Context) {
   private val faceBeautyStage = FaceBeautyStage()
   private val retouchStage = RetouchStage()
   private val overlayRetouchStage = RetouchStage()
-  /** 3D Parallax Depth depth-stage (M3D_PARALLAX) — main layer only, mask-driven 2.5D composite. */
-  private val parallaxDepthStage = ParallaxDepthStage()
   /** 1/s throttle for the SKIN_PREVIEW_RENDERED diagnostic (grep tag SkinRetouch). */
   @Volatile private var lastRetouchRenderLogAtMs = 0L
   /** Second instances so an overlay pass cannot release the main clip's textures mid-frame. */
@@ -850,33 +844,6 @@ class GpuCompositionRenderer(private val context: Context) {
       // "stopped having an effect" while the tools stayed applied (overlay path already fell
       // back to its post-retouch texture; this is the matching main-layer fix).
       val main2dTexId = if (cutoutTexId > 0) cutoutTexId else retouchTexId
-
-      // 3D Parallax Depth (M3D_PARALLAX): genuine 2.5D depth split over the on-device subject
-      // mask. Runs right after the cutout stage so the SAME mask texture (brush-refined by the
-      // user where chosen) separates the layers, and before overlays/text so they stay crisp.
-      // Params come from the SAME EffectClip.paramsJson the film looks use — committed clips
-      // on export, the synthetic draft clip while the panel previews. No mask (no subject /
-      // cutout unavailable) = honest pass-through, never a faked global warp.
-      val parallaxEffect = frame.activeEffects.lastOrNull {
-        it.effectType == com.example.domain.model.EffectType.M3D_PARALLAX &&
-          (it.clip.targetClipId == null || it.clip.targetClipId == frame.activeClip?.id)
-      }
-      val parallaxTexId = if (parallaxEffect != null && frame.activeClip != null) {
-        val maskTex = subjectCutoutStage.latestMaskTexture(frame.activeClip.id)
-        parallaxDepthStage.apply(
-          clip = frame.activeClip,
-          timeSec = parallaxEffect.timeInEffectMs / 1000f,
-          srcTex = main2dTexId,
-          maskTex = maskTex,
-          params = parallaxParamsFor(parallaxEffect),
-          intensity = parallaxEffect.intensity,
-          width = viewportWidth,
-          height = viewportHeight
-        )
-      } else {
-        main2dTexId
-      }
-
       // SKIN_PREVIEW_RENDERED: the retouch stage's output texture is what the display chain
       // presents (retouch changed the frame). Throttled to 1/s; grep tag SkinRetouch.
       if (retouchTexId != beautyTexId && retouchTexId > 0) {
@@ -901,10 +868,10 @@ class GpuCompositionRenderer(private val context: Context) {
         placementOverride = mainGeometry?.placement
       )
 
-      if (parallaxTexId > 0) {
+      if (main2dTexId > 0) {
         val baseLayer = NativeLayer(
           id = frame.activeClip?.id?.hashCode()?.toLong() ?: 1L,
-          textureId = parallaxTexId,
+          textureId = main2dTexId,
           type = NativeLayerType.BASE_VIDEO,
           isVisible = true,
           zOrder = frame.activeClip?.let { frame.visualZ(it.id) } ?: 0,
@@ -3011,7 +2978,6 @@ class GpuCompositionRenderer(private val context: Context) {
     faceBeautyStage.onContextLost()
     retouchStage.onContextLost()
     overlayRetouchStage.onContextLost()
-    parallaxDepthStage.onContextLost()
     overlayFaceWarpStage.onContextLost()
     overlayBodyWarpStage.onContextLost()
     overlayFaceBeautyStage.onContextLost()
@@ -3049,7 +3015,6 @@ class GpuCompositionRenderer(private val context: Context) {
     faceBeautyStage.release()
     retouchStage.release()
     overlayRetouchStage.release()
-    parallaxDepthStage.release()
     overlayFaceWarpStage.release()
     overlayBodyWarpStage.release()
     overlayFaceBeautyStage.release()
@@ -3287,13 +3252,6 @@ class GpuCompositionRenderer(private val context: Context) {
 
   /** Tiny memo for [effectParamsFor]: keyed by the raw paramsJson wire string. */
   private val effectParamsCache = HashMap<String, FloatArray>(8)
-
-  /**
-   * Spec-ordered [depth, softness, drift] params for the 3D Parallax Depth effect — the same
-   * EffectClip.paramsJson plumbing the film looks use; missing json = definition defaults.
-   */
-  private fun parallaxParamsFor(effect: com.example.engine.composition.ComposedEffect): FloatArray? =
-    effectParamsFor(effect)
 
   private fun applyEffect(
     effectType: EffectType,

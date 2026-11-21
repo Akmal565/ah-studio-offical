@@ -116,4 +116,38 @@ class EffectParamsCodecTest {
       assertEquals(def, MasterEffectRegistry.findById(def.id))
     }
   }
+
+  /**
+   * 3D & Motion contract: the two render presets carry their real params; the three tracking
+   * presets are honest route cards (no EffectType, no fake shader) that preselect a tracking
+   * mode the Motion Tracking panel actually implements.
+   */
+  @Test
+  fun motion3dPresetsDeclareTheirRealProcessors() {
+    val motion = MasterEffectRegistry.motion3dEffects
+    assertEquals(5, motion.size)
+
+    val orbit = motion.first { it.id == "m3d_orbit" }
+    assertEquals(EffectProcessorKind.GPU_SHADER_POST_PROCESS, orbit.processor)
+    assertEquals(4, orbit.params.size)
+
+    val parallax = motion.first { it.id == "m3d_parallax" }
+    assertEquals(EffectProcessorKind.GPU_DEPTH_STAGE, parallax.processor)
+    assertEquals(3, parallax.params.size)
+
+    val routes = motion.filter { it.isRouteOnly }
+    assertEquals(3, routes.size)
+    for (route in routes) {
+      assertNull("route card ${route.id} must not claim an EffectType", route.effectType)
+      assertEquals(EffectProcessorKind.TRACKING_PIPELINE_ROUTE, route.processor)
+      assertTrue(
+        "route card ${route.id} must preselect a real 3D tracking mode",
+        route.route3dMode in setOf("camera", "planar", "object")
+      )
+    }
+    assertEquals(
+      setOf("camera", "planar", "object"),
+      routes.mapNotNull { it.route3dMode }.toSet()
+    )
+  }
 }

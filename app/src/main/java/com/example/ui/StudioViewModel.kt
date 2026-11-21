@@ -124,6 +124,7 @@ enum class EditorToolbarTab {
   EFFECTS,
   EFFECTS_VIDEO,
   EFFECTS_COLOR_FILM,
+  EFFECTS_MOTION_3D,
   EFFECTS_BODY,
   EFFECTS_PHOTO,
   EFFECTS_AI,
@@ -3634,6 +3635,65 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   val isVideoEffectDraftActive: Boolean
     get() = com.example.engine.effects.master.VideoEffectsDraftRegistry.isActive
 
+  // --- 3D & Motion route preselection ---------------------------------------------------------
+
+  /**
+   * The 3D & Motion mode the Effects panel routed into the Motion Tracking panel with
+   * ("camera" | "planar" | "object" | null). The tracking panel reads this to preselect the
+   * matching real tracking mode: camera = full-frame plane track (camera path), planar =
+   * homography corner tracking, object = object lock. Cleared once consumed.
+   */
+  private var pendingMotion3dMode: String? = null
+
+  /** Called by the Effects panel's 3D & Motion route cards before switching to the tracking tab. */
+  fun route3dTracking(mode: String?) {
+    pendingMotion3dMode = mode
+  }
+
+  /**
+   * Consumes the routed 3D mode in the Motion Tracking panel: preselects the real tracking
+   * category/mode so Start immediately tracks the right thing. Returns the mode (or null).
+   */
+  fun consume3dTrackingRoute(): String? {
+    val mode = pendingMotion3dMode
+    pendingMotion3dMode = null
+    return mode
+  }
+
+  /**
+   * Preselects a 3D tracking mode in the tracking state:
+   *  - camera: MOTION category over a full-frame region — the real camera-path extraction the
+   *    stabilizer flow uses (feature points + RANSAC similarity over the whole picture).
+   *  - planar: MOTION category with the PLANAR feature mode — PlaneTracker HOMOGRAPHY with
+   *    4-corner pins, occlusion hold and smoothing.
+   *  - object: OBJECT category — ML Kit object lock + LK/SAD follow + attach.
+   */
+  fun select3dTrackingMode(mode: String) {
+    _motionTrackingState.update { current ->
+      when (mode) {
+        "camera" -> current.copy(
+          activeCategory = com.example.engine.ai.TrackingCategory.MOTION,
+          // NormalizedRect(left, top, right, bottom): an 84%-wide full-frame lock region.
+          targetRegion = com.example.engine.ai.NormalizedRect(0.08f, 0.08f, 0.92f, 0.92f),
+          lockWidth = 0.84f,
+          lockHeight = 0.84f,
+          settings = current.settings.copy(featureMode = com.example.engine.ai.MotionFeatureType.ROTATION_SCALE),
+          statusMessage = "Camera mode: tracks the full-frame camera path. Attach layers to lock them to the scene."
+        )
+        "planar" -> current.copy(
+          activeCategory = com.example.engine.ai.TrackingCategory.MOTION,
+          settings = current.settings.copy(featureMode = com.example.engine.ai.MotionFeatureType.PLANAR),
+          statusMessage = "Planar mode: tracks a flat surface with 4-corner homography. Attach layers to stick them to it."
+        )
+        "object" -> current.copy(
+          activeCategory = com.example.engine.ai.TrackingCategory.OBJECT,
+          statusMessage = "Object mode: tap or draw a box on the preview to lock the object, then Start."
+        )
+        else -> current
+      }
+    }
+  }
+
   // --- CapCut-style ~3s tap-preview playback + loading indicator ------------------------------
 
   /** Lightweight loading state while the compositor renders the FIRST tap-preview frame. */
@@ -3662,7 +3722,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         previewBodyDraft(definition, intensity, colorArgb)
       com.example.engine.effects.master.MasterEffectCategory.VIDEO,
       com.example.engine.effects.master.MasterEffectCategory.PHOTO,
-      com.example.engine.effects.master.MasterEffectCategory.COLOR_FILM ->
+      com.example.engine.effects.master.MasterEffectCategory.COLOR_FILM,
+      com.example.engine.effects.master.MasterEffectCategory.MOTION_3D ->
         previewVideoEffectDraft(definition, intensity, colorArgb, params)
       else -> return
     }

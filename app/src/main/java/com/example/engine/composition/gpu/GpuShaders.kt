@@ -638,6 +638,15 @@ object GpuShaders {
   const val EFFECT_VINTAGE_STOCK = 38
   const val EFFECT_EKTACHROME = 39
 
+  /**
+   * 3D Camera Orbit — a REAL perspective projection of the frame plane rotated about a virtual
+   * camera (x' = x·cosθ, z' = x·sinθ, u = x'/(z'+d) — foreshortening and depth divide, NOT a
+   * plain zoom; Motion3DMath.orbitProject is the CPU contract). The overscan pre-zoom keeps the
+   * rotated plane covering the frame so no fake borders appear.
+   * Params: 0 angle, 1 speed, 2 camera distance, 3 vertical tilt.
+   */
+  const val EFFECT_3D_ORBIT = 40
+
   val EFFECT_FRAGMENT_SHADER = """
     precision mediump float;
     varying vec2 vTextureCoord;
@@ -1265,6 +1274,33 @@ object GpuShaders {
         r += gr; g += gr * 0.9; b += gr * 0.8;
         vec3 outc = mix(base.rgb, vec3(r, g, b), intensity);
         gl_FragColor = vec4(clamp(outc, 0.0, 1.0), base.a);
+        return;
+      }
+
+      if (uEffectType == $EFFECT_3D_ORBIT) {
+        // 3D Camera Orbit: the frame plane rotates about the virtual camera with a real
+        // perspective divide (x' = x·cosθ, z' = x·sinθ, u = x'/(z'+d)) — genuine foreshortening,
+        // not a zoom. Overscan keeps the rotated plane covering the frame.
+        // Params: 0 angle, 1 speed, 2 camera distance, 3 vertical tilt.
+        float angleP = uEffectParams.x;
+        float speedP = uEffectParams.y;
+        float distP = uEffectParams.z;
+        float tiltP = uEffectParams.w;
+        vec4 base = texture2D(uTexture, uv);
+        float rate = 0.18 + speedP * 0.55;
+        float ang = uTime * rate * (0.4 + angleP * 0.85);
+        float camD = 2.8 - distP * 1.6;
+        float tilt = tiltP * 0.5;
+        float over = 1.0 + 0.32 * abs(sin(ang)) * (1.0 + (2.8 - camD) * 0.25);
+        vec2 rel = (uv - 0.5) * over;
+        float yt = rel.y * cos(tilt);
+        float zt = rel.y * sin(tilt);
+        float xp = rel.x * cos(ang);
+        float zp = rel.x * sin(ang) + zt;
+        float denom = max(zp + camD, 0.2);
+        vec2 src = vec2(xp / denom + 0.5, yt / denom + 0.5);
+        vec3 outc = texture2D(uTexture, clamp(src, vec2(0.0), vec2(1.0))).rgb;
+        gl_FragColor = vec4(clamp(mix(base.rgb, outc, intensity), 0.0, 1.0), base.a);
         return;
       }
       

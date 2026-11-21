@@ -58,7 +58,8 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
   fun committedDefinition(clipId: String, category: MasterEffectCategory): MasterEffectDefinition? {
     val clip = findClip(clipId) ?: return null
     return when (category) {
-      MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> {
+      MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.MOTION_3D,
+      MasterEffectCategory.PHOTO -> {
         val knownTypes = categoryEffectTypes(category)
         val latest = timelineEngine.timeline.value.effectClips
           .filter { it.targetClipId == clipId && it.effectType in knownTypes }
@@ -89,7 +90,8 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
   /** The committed intensity for [definition] on [clipId], or [DEFAULT_INTENSITY] when absent. */
   fun committedIntensity(clipId: String, definition: MasterEffectDefinition): Float {
     return when (definition.processor) {
-      EffectProcessorKind.GPU_SHADER_POST_PROCESS, EffectProcessorKind.CANVAS_PROCEDURAL_OVERLAY -> {
+      EffectProcessorKind.GPU_SHADER_POST_PROCESS, EffectProcessorKind.CANVAS_PROCEDURAL_OVERLAY,
+      EffectProcessorKind.GPU_DEPTH_STAGE -> {
         val knownType = definition.effectType ?: return DEFAULT_INTENSITY
         timelineEngine.timeline.value.effectClips
           .filter { it.targetClipId == clipId && it.effectType == knownType }
@@ -158,7 +160,8 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
 
     return runCatching {
       when (category) {
-        MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> {
+        MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.MOTION_3D,
+        MasterEffectCategory.PHOTO -> {
           if (definition == null) {
             removeAllCategoryEffectClips(clipId, category)
             "Effect removed"
@@ -326,6 +329,7 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
   private fun categoryOfEffectType(type: EffectType): MasterEffectCategory? = when {
     MasterEffectRegistry.videoEffects.any { it.effectType == type } -> MasterEffectCategory.VIDEO
     MasterEffectRegistry.filmEffects.any { it.effectType == type } -> MasterEffectCategory.COLOR_FILM
+    MasterEffectRegistry.motion3dEffects.any { it.effectType == type } -> MasterEffectCategory.MOTION_3D
     MasterEffectRegistry.photoEffects.any { it.effectType == type } -> MasterEffectCategory.PHOTO
     MasterEffectRegistry.bodyEffects.any { it.effectType == type } -> MasterEffectCategory.BODY
     else -> null
@@ -334,9 +338,10 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
   private fun definitionForEffectType(type: EffectType): MasterEffectDefinition? {
     val video = MasterEffectRegistry.videoEffects.find { it.effectType == type }?.id
     val film = MasterEffectRegistry.filmEffects.find { it.effectType == type }?.id
+    val motion3d = MasterEffectRegistry.motion3dEffects.find { it.effectType == type }?.id
     val photo = MasterEffectRegistry.photoEffects.find { it.effectType == type }?.id
     val body = MasterEffectRegistry.bodyEffects.find { it.effectType == type }?.id
-    return MasterEffectRegistry.findById(video ?: film ?: photo ?: body ?: return null)
+    return MasterEffectRegistry.findById(video ?: film ?: motion3d ?: photo ?: body ?: return null)
   }
 
   private fun findClip(clipId: String) =

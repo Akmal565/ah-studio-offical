@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CropFree
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.EditLocation
 import androidx.compose.material.icons.filled.EmojiEmotions
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -114,6 +116,12 @@ fun MotionTrackingPanel(
     val panelHeight = (screenHeightDp * 0.40f).dp
     var showSettings by remember { mutableStateOf(false) }
 
+    // Consume a 3D & Motion route (Camera / Planar / Object) from the Effects panel once on
+    // entry: preselects the matching REAL tracking mode so Start tracks the right thing.
+    LaunchedEffect(Unit) {
+        viewModel.consume3dTrackingRoute()?.let { mode -> viewModel.select3dTrackingMode(mode) }
+    }
+
     Surface(
         color = SheetBg,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
@@ -143,6 +151,35 @@ fun MotionTrackingPanel(
                 ) {
                     StepCaption(1, "SELECT TARGET")
                     TargetSelectorRow(uiState) { category -> viewModel.setTrackingCategory(category) }
+                    // 3D & Motion modes (from the Effects panel's 3D presets or re-selectable here):
+                    // camera = full-frame camera path, planar = homography corner tracking —
+                    // both run the REAL plane tracker (LK + RANSAC); object = object lock.
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(DeepBg)
+                            .border(1.dp, BorderColor, RoundedCornerShape(12.dp))
+                            .padding(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        TargetChip(
+                            icon = Icons.Filled.Videocam,
+                            label = "Camera",
+                            selected = uiState.activeCategory == TrackingCategory.MOTION &&
+                                uiState.settings.featureMode != com.example.engine.ai.MotionFeatureType.PLANAR,
+                            modifier = Modifier.weight(1f).testTag("motion_target_chip_camera"),
+                            onClick = { viewModel.select3dTrackingMode("camera") }
+                        )
+                        TargetChip(
+                            icon = Icons.Filled.CropFree,
+                            label = "Planar",
+                            selected = uiState.activeCategory == TrackingCategory.MOTION &&
+                                uiState.settings.featureMode == com.example.engine.ai.MotionFeatureType.PLANAR,
+                            modifier = Modifier.weight(1f).testTag("motion_target_chip_planar"),
+                            onClick = { viewModel.select3dTrackingMode("planar") }
+                        )
+                    }
                     LiveHintLine(uiState)
 
                     StepCaption(2, "TRACK MOTION")

@@ -288,13 +288,21 @@ object AudioEffectChainRunner {
     chain.prepare(sampleRate, ch)
     if (chain.isBypass) return pcm.copyOf()
     val out = FloatArray(frames * ch)
-    renderBlocks(chain, frames, ch, { false }, { index -> pcm[index] }) { index, sample -> out[index] = sample }
+    renderBlocks(chain, frames, ch, { false }, {}, { index -> pcm[index] }) { index, sample -> out[index] = sample }
     return out
   }
 
-  /** Render PCM16 with only a block of float workspace, not two full-size float clip buffers. */
+  /**
+   * Render PCM16 with only a block of float workspace, not two full-size float clip buffers.
+   *
+   * @param onProgress `(0..1)` of this bake, reported after every processed block. The export runs
+   *   this over a whole clip **before the muxer can start** (the muxer waits for the audio track), so
+   *   without it a long clip spends minutes inside a stage that reports nothing at all - the "export
+   *   stops at 5 %" symptom when the clip carries an Audio Effects preset.
+   */
   fun renderShorts(
     parameters: AudioEffectParameters, pcm: ShortArray, channels: Int, sampleRate: Int,
+    onProgress: (Float) -> Unit = {},
     isCancelled: () -> Boolean = { false }
   ): ShortArray {
     val ch = channels.coerceAtLeast(1)
@@ -304,7 +312,7 @@ object AudioEffectChainRunner {
     if (chain.isBypass) return pcm.copyOf()
     chain.prepare(sampleRate, ch)
     val out = ShortArray(pcm.size)
-    renderBlocks(chain, frames, ch, isCancelled, { index -> pcm[index] / 32768f }) { index, sample ->
+    renderBlocks(chain, frames, ch, isCancelled, onProgress, { index -> pcm[index] / 32768f }) { index, sample ->
       out[index] = (sample.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
     }
     return out
@@ -315,6 +323,7 @@ object AudioEffectChainRunner {
     frames: Int,
     channels: Int,
     isCancelled: () -> Boolean,
+    onProgress: (Float) -> Unit,
     read: (Int) -> Float,
     write: (Int, Float) -> Unit
   ) {
@@ -340,6 +349,7 @@ object AudioEffectChainRunner {
         }
       }
       pos += n
+      onProgress((pos.toFloat() / totalIn.toFloat()).coerceIn(0f, 1f))
     }
   }
 }

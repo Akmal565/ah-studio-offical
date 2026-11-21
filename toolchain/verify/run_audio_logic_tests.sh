@@ -69,6 +69,8 @@ SOURCES=(
   "$MAIN/com/example/engine/export/AudioMixMath.kt"
   "$MAIN/com/example/engine/export/AudioMixPlan.kt"
   "$MAIN/com/example/engine/export/TimelineAudioMixer.kt"
+  "$TEST/com/example/engine/export/ExportProgressModelTest.kt"
+  "$TEST/com/example/engine/export/ExportStallWatchdogTest.kt"
   "$TEST/com/example/engine/export/AudioMixPlanTest.kt"
   "$TEST/com/example/engine/export/TimelineAudioMixerTest.kt"
   "$TEST/com/example/engine/export/AudioMixMathTest.kt"
@@ -80,6 +82,8 @@ SOURCES=(
 KOTLINC_LIB="$(dirname "$(dirname "$(command -v "$KOTLINC_BIN" || echo /tmp/kotlinc/bin/kotlinc)")")/lib"
 "$JAVA_BIN" -cp "$OUT/classes:$KOTLINC_LIB/kotlin-stdlib.jar" com.example.toolchain.TestRunner \
   com.example.engine.export.AudioMixMathTest \
+  com.example.engine.export.ExportProgressModelTest \
+  com.example.engine.export.ExportStallWatchdogTest \
   com.example.engine.export.AudioMixPlanTest \
   com.example.engine.export.AudioExportWindowTest \
   com.example.engine.controller.PreviewMixPolicyTest \

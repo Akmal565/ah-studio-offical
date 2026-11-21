@@ -180,6 +180,10 @@ class AudioExportProcessor(
      *   during the mix, and the stall watchdog can see that the mix is still moving.
      * @param isCancelled checked before every chunk (and inside every decode), so cancelling a long
      *   project's mix returns in milliseconds instead of minutes.
+     * @param onWindowProcessed called with `(windowEndMs, totalDurationMs)` for every decoded window
+     *   of every track, before the chunk progress above: a single effect-carrying clip is decoded as
+     *   ONE window (see [AudioMixPlan.isStreamable]), so without this heartbeat a long clip's bake is
+     *   one indivisible stretch of silence in the panel. Used for the "still working", not "progress".
      * @param decodeDeadlineMs per-window decode deadline. 0 disables it (used by analysis callers).
      * @throws ExportPipelineException when a track the user added cannot be decoded at all - the
      *   export never silently replaces a track with silence. Gaps past the end of a shorter source
@@ -192,6 +196,7 @@ class AudioExportProcessor(
         targetChannelCount: Int = 2,
         isCancelled: () -> Boolean = { false },
         onProgress: (Float) -> Unit = {},
+        onWindowProcessed: (Long, Long) -> Unit = { _, _ -> },
         decodeDeadlineMs: Long = DEFAULT_DECODE_DEADLINE_MS
     ): ShortArray = withContext(Dispatchers.IO) {
         this@AudioExportProcessor.sampleRate = targetSampleRate
@@ -249,7 +254,10 @@ class AudioExportProcessor(
                     val decoded = if (isCancelled()) {
                         null
                     } else {
-                        decodeWindowFor(tracks[request.trackIndex], request, isCancelled, decodeDeadlineMs, decodedUntilMs)
+                        decodeWindowFor(
+                            tracks[request.trackIndex], request, isCancelled, decodeDeadlineMs,
+                            decodedUntilMs, onWindowProcessed, totalDurationMs
+                        )
                     }
                     if (decoded == null && isCancelled()) {
                         MixPcmWindow(
@@ -316,20 +324,47 @@ class AudioExportProcessor(
      * that carry processing are decoded once for their trim window with exactly the previous
      * pipeline (decode -> reverse -> DSP -> pitch-safe speed), because those steps are
      * whole-buffer operations and a chunked version would change the sound.
+     *
+     * A whole-window track is expensive in a way that is invisible to the caller: the decode and the
+     * full-length Audio Effects bake happen **inside** this one call, they run before the muxer can
+     * start (the muxer waits for the audio track), and progress is only reported once per completed
+     * mix chunk - i.e. not at all until the whole clip is done. A three minute clip through a
+     * pitch/formant preset is minutes of DSP on a phone; that is the window in which the export
+     * panel showed the frame floor and nothing else. [onWindowProcessed] is the heartbeat that makes
+     * that stretch visible, and the mix's own progress is what [ExportPhase.MIXING_AUDIO] reports.
      */
     private fun decodeWindowFor(
         track: AudioTrackDescriptor,
         request: AudioMixWindowRequest,
         isCancelled: () -> Boolean,
         deadlineMs: Long,
-        decodedUntilMs: HashMap<Int, Long>
+        decodedUntilMs: HashMap<Int, Long>,
+        onWindowProcessed: (Long, Long) -> Unit = { _, _ -> },
+        totalDurationMs: Long = 0L
     ): MixPcmWindow? {
         if (request.fullWindow) {
-            val decoded = runCatching { decodeTrackOrFail(track, deadlineMs, isCancelled) }
+            val trackEndMs = track.timelineStartMs + track.durationMs
+            val totalMs = totalDurationMs.coerceAtLeast(trackEndMs).coerceAtLeast(1L)
+            val decoded = runCatching {
+                // The effect bake of this clip is the longest single step of the mix, and it happens
+                // before the muxer can start. Its own progress is forwarded as a heartbeat so the
+                // panel (and the stall watchdog) can tell "baking a long clip" from "stuck".
+                decodeTrackOrFail(track, deadlineMs, isCancelled) { fraction ->
+                    onWindowProcessed(
+                        track.timelineStartMs + (track.durationMs * fraction.toDouble()).toLong(),
+                        totalMs
+                    )
+                }
+            }
                 .onFailure { if (!isCancelled()) Log.e(TAG, "Audio decode failed for '${track.title}': ${it.message}", it) }
-                .getOrNull() ?: return null
-            if (decoded.samples.isEmpty()) return null
-            return MixPcmWindow(decoded.samples, decoded.sampleRate, decoded.channels, request.startMs, 0)
+                .getOrNull()
+            val window = if (decoded == null || decoded.samples.isEmpty()) {
+                null
+            } else {
+                onWindowProcessed(trackEndMs, totalMs)
+                MixPcmWindow(decoded.samples, decoded.sampleRate, decoded.channels, request.startMs, 0)
+            }
+            return window
         }
         val decoded = decodePcmFromMedia(track.uri, request.startMs, request.endMs, deadlineMs, isCancelled)
         if (decoded == null || decoded.samples.isEmpty()) {
@@ -503,7 +538,8 @@ class AudioExportProcessor(
     private fun decodeTrackOrFail(
         track: AudioTrackDescriptor,
         deadlineMs: Long,
-        isCancelled: () -> Boolean
+        isCancelled: () -> Boolean,
+        onBakeProgress: (Float) -> Unit = {}
     ): DecodedPcm {
         val fx = track.audioEffects
         val window = sourceWindowFor(track)
@@ -570,8 +606,17 @@ class AudioExportProcessor(
         if (decoded.samples.isNotEmpty() && toolParams != null &&
             toolParams != com.ahstudio.audio.master.effects.AudioEffectParameters.NEUTRAL
         ) {
+            // Reporting the bake's own progress matters because this runs BEFORE the muxer can start
+            // (the muxer waits for the audio track), i.e. during the pre-roll window in which the
+            // panel has no frame to count. A two-minute clip through a pitch/formant preset is
+            // seconds of DSP on a phone; without a heartbeat it is indistinguishable from a hang.
             decoded = decoded.copy(samples = com.ahstudio.audio.master.effects.AudioEffectChainRunner.renderShorts(
-                toolParams, decoded.samples, decoded.channels, decoded.sampleRate, isCancelled
+                parameters = toolParams,
+                pcm = decoded.samples,
+                channels = decoded.channels,
+                sampleRate = decoded.sampleRate,
+                onProgress = onBakeProgress,
+                isCancelled = isCancelled
             ))
         }
 

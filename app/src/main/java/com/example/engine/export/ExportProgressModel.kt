@@ -155,6 +155,34 @@ object ExportProgressModel {
   }
 
   /**
+   * Ring position while the **audio mix is the thing the export is waiting for**.
+   *
+   * The pre-roll bar caps at [PRE_ROLL_CEILING] (5 %) on the assumption that preparation is a short
+   * prefix to the frame work. That assumption breaks exactly when the report happens: the muxer cannot
+   * start before the audio track exists, so while a long project's PCM is still being decoded, mixed
+   * and (for a clip with an Audio Effects preset) DSP-baked whole-buffer, the video encoder fills its
+   * queue, `eglSwapBuffers` blocks and **no frame is encoded** - for as long as the mix takes. The ring
+   * then sits on the 5 % ceiling with `encoded 0 / N` beside it: the "video 5 % se aage nahi jati"
+   * report.
+   *
+   * When the mix is what the export waits for, its own progress is the honest progress, so it is
+   * mapped across the encoding band instead of the 5 % pre-roll slice. The caller keeps the ring
+   * monotonic (it never walks back when frames start arriving), so this only ever replaces a frozen
+   * floor with real movement.
+   */
+  fun mixBoundFraction(mixFraction: Float): Float =
+    PRE_ROLL_CEILING + mixFraction.coerceIn(0f, 1f) * (MIX_CEILING - PRE_ROLL_CEILING)
+
+  /**
+   * Highest ring position the audio mix may claim ([mixBoundFraction]). Deliberately well below the
+   * frame band's own ceiling: the mix is a *pre-roll* stage, so it gets its own slice of the ring
+   * (5 %..40 %) and the frames keep the rest. Mapping it across the entire band would park the ring
+   * near the top for the whole encode once a slow mix finished, which is a different way of showing a
+   * number that is not the frame progress.
+   */
+  const val MIX_CEILING = 0.40f
+
+  /**
    * Frame-phase mapping, unchanged from the previous release: 0 frames reports [PRE_ROLL_CEILING],
    * the last frame reports `0.05 + 0.95 * 0.90` (= 0.905), so the ring tops out just below the
    * verification step. Both bounds are asserted by existing tests.

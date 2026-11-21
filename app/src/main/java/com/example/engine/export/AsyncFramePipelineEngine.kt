@@ -328,6 +328,39 @@ class AsyncFramePipelineEngine(private val context: Context) {
     private set
 
   /**
+   * True while the background PCM mix (decode + Audio Effects bake + sum) has not finished. Until it
+   * does, the export cannot reach its muxer, so this - not the stage the setup thread happens to be
+   * in - is the stage the panel and the watchdog must describe. See [reportedPhase].
+   */
+  @Volatile private var audioMixPending: Boolean = false
+  @Volatile private var audioMixStartedMs: Long = 0L
+
+  /** True while the timeline audio mix is still running (the export cannot finish before it). */
+  val isAudioMixPending: Boolean get() = audioMixPending
+
+  /**
+   * The stage an observer should show. While the audio mix is still running and no frame has been
+   * submitted yet, that is [ExportPhase.MIXING_AUDIO] - the export really is waiting for audio, and
+   * reporting the setup stage that happens to be running beside it is what made a long mix (e.g. a
+   * clip with an Audio Effects preset, baked whole-buffer) look like a frozen 5 % ring. Once frames
+   * flow, the real current phase wins.
+   */
+  val reportedPhase: ExportPhase
+    get() {
+      val phase = currentPhase
+      if (!audioMixPending || phase.isFrameStage) return phase
+      return ExportPhase.MIXING_AUDIO
+    }
+
+  /** Milliseconds spent in [reportedPhase]; for [ExportPhase.MIXING_AUDIO] this is the mix's age. */
+  private fun reportedPhaseElapsedMs(now: Long): Long = when {
+    reportedPhase == ExportPhase.MIXING_AUDIO && audioMixPending && audioMixStartedMs > 0L ->
+      now - audioMixStartedMs
+    phaseStartedMs > 0L -> now - phaseStartedMs
+    else -> 0L
+  }
+
+  /**
    * Set when the stall watchdog abandoned the attempt. The export thread reads it and fails with
    * this exact message (rather than spinning on a worker that will never return).
    */
@@ -347,6 +380,23 @@ class AsyncFramePipelineEngine(private val context: Context) {
   /** Reports internal progress of the current phase (the PCM mix calls this once per chunk). */
   private fun reportPhaseFraction(fraction: Float) {
     phaseFraction = fraction.coerceIn(0f, 1f)
+    lastHeartbeatMs = System.currentTimeMillis()
+  }
+
+  /**
+   * Progress of the timeline audio mix alone (`0..1`). Kept apart from [phaseFraction], which
+   * belongs to whatever stage the setup thread is in: the two run concurrently, so writing the mix's
+   * fraction into the setup stage's slot made the panel jump around and made the mix's own progress
+   * unreadable exactly when it mattered (a long project's bake).
+   */
+  @Volatile private var audioMixFraction: Float = 0f
+
+  /** Fraction to show for [reportedPhase]. */
+  val reportedPhaseFraction: Float
+    get() = if (reportedPhase == ExportPhase.MIXING_AUDIO) audioMixFraction else phaseFraction
+
+  private fun reportAudioMixFraction(fraction: Float) {
+    audioMixFraction = fraction.coerceIn(0f, 1f)
     lastHeartbeatMs = System.currentTimeMillis()
   }
 
@@ -394,6 +444,11 @@ class AsyncFramePipelineEngine(private val context: Context) {
       stallFailure = null
       lastFrameSubmittedMs = 0L
       lastEncodedSampleMs = 0L
+      // The audio mix is per-export (it is started below and awaited by the audio path), so its
+      // reported state belongs to this export, not to a previous one.
+      audioMixPending = false
+      audioMixStartedMs = 0L
+      audioMixFraction = 0f
       enterPhase(ExportPhase.DEVICE_CHECK)
       val requestedFps = config.frameRate.fps.coerceIn(15, 120)
       val (requestedWidth, requestedHeight) = sizeOverride
@@ -414,6 +469,20 @@ class AsyncFramePipelineEngine(private val context: Context) {
       val mixError = AtomicReference<Throwable?>(null)
       val mixLatch = CountDownLatch(1)
       if (hasAudio) {
+        // The mix is a real stage of the export and is reported as one.
+        //
+        // Before this, the mix never entered [ExportPhase.MIXING_AUDIO]: its progress callback only
+        // moved `phaseFraction`, which the panel and the watchdog read *for the phase the attempt is
+        // actually in* (LOADING_ASSETS / OPENING_ENCODER / ...). So the audio path could report a
+        // perfectly healthy mix while the ring sat on the 5 % pre-roll floor with no frame to count -
+        // and a clip whose Audio Effects bake takes minutes (whole-buffer DSP, see
+        // `AudioExportProcessor.decodeWindowFor`) was completely invisible. Now the panel names the
+        // stage, the fraction it shows is the mix's own progress, and the watchdog judges the mix by
+        // `MIXING_AUDIO`'s budget (30 min hard / 60 s without progress) instead of a stage that is
+        // waiting for it.
+        audioMixStartedMs = System.currentTimeMillis()
+        audioMixPending = true
+        enterPhase(ExportPhase.MIXING_AUDIO)
         Thread({
           try {
             mixResult.set(
@@ -426,7 +495,16 @@ class AsyncFramePipelineEngine(private val context: Context) {
                     // Liveness of the background audio path (read by the audio-feed await and the
                     // watchdog's backpressure rule), as well as the phase fraction.
                     lastAudioPipelineProgressMs = System.currentTimeMillis()
-                    reportPhaseFraction(fraction)
+                    reportAudioMixFraction(fraction)
+                  },
+                  onWindowProcessed = { doneMs, totalMs ->
+                    // Heartbeat for every decoded window (and for every step of a long Audio Effects
+                    // bake). The export's own pre-roll stages that overlap the mix keep the panel
+                    // describing the mix, so a project that is still baking audio never looks stuck.
+                    lastAudioPipelineProgressMs = System.currentTimeMillis()
+                    if (totalMs > 0L) {
+                      reportAudioMixFraction(doneMs.toFloat() / totalMs.toFloat())
+                    }
                   }
                 )
               }
@@ -434,6 +512,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
           } catch (t: Throwable) {
             mixError.set(t)
           } finally {
+            audioMixPending = false
             mixLatch.countDown()
           }
         }, "AH-AudioMix").apply {
@@ -831,12 +910,13 @@ class AsyncFramePipelineEngine(private val context: Context) {
     swapPending: AtomicBoolean
   ): ExportStallWatchdog.Heartbeat {
     val now = System.currentTimeMillis()
+    val phase = reportedPhase
     return ExportStallWatchdog.Heartbeat(
-      phase = currentPhase,
+      phase = phase,
       attemptElapsedMs = if (attemptStartedMs > 0L) now - attemptStartedMs else 0L,
-      phaseElapsedMs = if (phaseStartedMs > 0L) now - phaseStartedMs else 0L,
+      phaseElapsedMs = reportedPhaseElapsedMs(now),
       phaseProgressAgoMs = now - lastHeartbeatMs,
-      hasPhaseProgress = ExportStallWatchdog.budgetFor(currentPhase).noProgressMs > 0L,
+      hasPhaseProgress = ExportStallWatchdog.budgetFor(phase).noProgressMs > 0L,
       framesSubmitted = metrics.gpuFrames.get(),
       framesEncoded = metrics.encodedFrames.get(),
       sinceLastFrameSubmittedMs = if (lastFrameSubmittedMs > 0L) now - lastFrameSubmittedMs else -1L,

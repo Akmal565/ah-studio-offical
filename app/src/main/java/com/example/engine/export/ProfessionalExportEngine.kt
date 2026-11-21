@@ -473,11 +473,28 @@ class ProfessionalExportEngine(private val context: Context) {
             // Which stage the pipeline is in right now. Without this the panel could only ever show
             // the frame formula, so every pre-roll stage was indistinguishable from "rendering but no
             // frame yet" - all of them read 5 % (see [ExportPhase]).
-            val phase = pipeline.currentPhase
-            val phaseFraction = pipeline.phaseFraction
-            val mappedRaw = ExportProgressModel.overall(phase, phaseFraction, done, total)
-            val mapped = max(mappedRaw, reportedMax)
-            reportedMax = mapped
+            // [AsyncFramePipelineEngine.reportedPhase], not [AsyncFramePipelineEngine.currentPhase]:
+            // while the PCM mix is still running the export is genuinely waiting for audio, and
+            // showing the setup stage that runs beside the mix is what made a long mix read as a
+            // frozen 5 % ring with no stage name.
+            val phase = pipeline.reportedPhase
+            val phaseFraction = pipeline.reportedPhaseFraction
+            // While the mix is what the export is waiting for, its own progress is the honest
+            // progress - otherwise the ring is pinned to the 5 % pre-roll ceiling for as long as the
+            // audio takes, which is exactly the reported "stuck at 5 %". It owns a bounded slice
+            // ([ExportProgressModel.MIX_CEILING]), so it can never claim the band the frame counter
+            // owns; the monotonic clamp below keeps the ring from walking back once frames arrive.
+            val mappedRaw = if (phase == ExportPhase.MIXING_AUDIO) {
+              ExportProgressModel.mixBoundFraction(phaseFraction)
+            } else {
+              ExportProgressModel.overall(phase, phaseFraction, done, total)
+            }
+            // The clamp is only for the band that really can move backwards (a retry attempt resets
+            // the frame counters, so the frame formula walks back); the mix's slice is a pre-roll
+            // value the frame band already exceeds, so it must not raise the reported maximum or the
+            // ring would stay at the mix's ceiling for the whole encode.
+            val mapped = if (phase.isFrameStage) max(mappedRaw, reportedMax) else mappedRaw
+            if (phase.isFrameStage) reportedMax = max(reportedMax, mapped)
             val fps = pipeline.activePlan?.fps ?: plan.frameRate
             val renderedMs = ((done.toDouble() / max(1, fps)) * 1000L).toLong()
             val wallMs = (System.currentTimeMillis() - renderStartMs).coerceAtLeast(1L)

@@ -744,6 +744,35 @@ class VideoExporter(private val context: Context) {
     _exportState.value = ExportState.Idle
   }
 
+  /**
+   * The user dismissed a TERMINAL export result (Success or Error) by leaving the Export screen
+   * (back arrow, "Return to Home", "View in App Library", system back press, etc.).
+   *
+   * Without this, the in-memory [ExportState.Success] / [ExportState.Error] lived forever: a user
+   * who exported video A, went back to the editor, edited video B and tapped Export again would
+   * land on the Export screen with A's "Export Complete" / "Export Failed" page still showing,
+   * with no visible Start button — the panel was a stale snapshot of the previous run, not the
+   * fresh configuration form the user expected. Reported as "pehli vedio ka complete export page
+   * ajata ha" (the first video's complete export page reappears).
+   *
+   * This method clears the terminal UI state back to [ExportState.Idle] so the next Export-screen
+   * entry shows the configuration form. It deliberately does NOT touch [ExportState.Rendering]:
+   * a render still running in the background (user navigated away mid-export via the Close
+   * button on the process page) must keep its state so the user can come back and observe it.
+   * The actual exported file on disk and the [com.example.data.repository.NotificationRepository]
+   * / project-history records are untouched — this only clears the in-memory UI snapshot.
+   *
+   * Idempotent: a no-op when the state is already non-terminal (Idle/Rendering), so it is safe to
+   * call from any navigation path without first checking the current state.
+   */
+  fun dismissTerminalExportResult() {
+    val s = _exportState.value
+    if (s is ExportState.Success || s is ExportState.Error) {
+      isPaused = false
+      _exportState.value = ExportState.Idle
+    }
+  }
+
 
   /**
    * Evaluates if any asset in the project has a native resolution significantly below 1080p

@@ -610,6 +610,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         } catch (_: Throwable) {}
       }
     }
+    // Leaving the Export screen dismisses any terminal result (Success / Error). Without this
+    // the previous video's "Export Complete" / "Export Failed" page stayed in memory forever:
+    // a user who exported video A, went back to the editor, edited video B and tapped Export
+    // again would land on A's completed export page (with no visible Start button) instead of
+    // the fresh configuration form. Idempotent + safe during a still-running render.
+    if (_currentScreen.value == AppScreen.EXPORT && screen != AppScreen.EXPORT) {
+      try {
+        videoExporter.dismissTerminalExportResult()
+      } catch (t: Throwable) {
+        android.util.Log.w("StudioViewModel", "dismissTerminalExportResult failed", t)
+      }
+    }
     _currentScreen.value = screen
     if (screen == AppScreen.EDITOR) {
       // Initialize the media pipeline immediately when the editor is opened.

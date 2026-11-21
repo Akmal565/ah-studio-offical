@@ -92,7 +92,7 @@ class FilmLookMathTest {
   fun allLooks_keepOutputInGamut() {
     val samples = listOf(0f to 0f, 0.5f to 0.5f, 1f to 1f, 0.2f to 0.9f, 0.83f to 0.11f)
     val looks = listOf(
-      FilmLookMath::kodak, FilmLookMath::fujifilm, FilmLookMath::cinePrint,
+      FilmLookMath::kodak, FilmLookMath::fujifilm, FilmLookMath::cineprint,
       FilmLookMath::vintage, FilmLookMath::ektachrome
     )
     for (look in looks) {
@@ -111,7 +111,7 @@ class FilmLookMathTest {
   @Test
   fun allLooks_areIdentityAtZeroIntensity() {
     val looks = listOf(
-      FilmLookMath::kodak, FilmLookMath::fujifilm, FilmLookMath::cinePrint,
+      FilmLookMath::kodak, FilmLookMath::fujifilm, FilmLookMath::cineprint,
       FilmLookMath::vintage, FilmLookMath::ektachrome
     )
     for (look in looks) {
@@ -124,7 +124,7 @@ class FilmLookMathTest {
   @Test
   fun allLooks_changeTheImageAtFullIntensity() {
     val looks = listOf(
-      FilmLookMath::kodak, FilmLookMath::fujifilm, FilmLookMath::cinePrint,
+      FilmLookMath::kodak, FilmLookMath::fujifilm, FilmLookMath::cineprint,
       FilmLookMath::vintage, FilmLookMath::ektachrome
     )
     for (look in looks) {
@@ -194,7 +194,7 @@ class FilmLookMathTest {
   @Test
   fun allLooks_areDeterministic() {
     val looks = listOf(
-      FilmLookMath::kodak, FilmLookMath::fujifilm, FilmLookMath::cinePrint,
+      FilmLookMath::kodak, FilmLookMath::fujifilm, FilmLookMath::cineprint,
       FilmLookMath::vintage, FilmLookMath::ektachrome
     )
     for (look in looks) {

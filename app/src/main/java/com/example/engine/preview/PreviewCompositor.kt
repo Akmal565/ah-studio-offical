@@ -442,6 +442,14 @@ class PreviewCompositor(
     val draft = com.example.engine.effects.master.VideoEffectsDraftRegistry.draftFor(clip.id, blocking = false)
       ?: return frame
     val effectType = draft.definition.effectType ?: return frame
+    val paramsJson = if (draft.definition.params.isEmpty()) {
+      null
+    } else {
+      com.example.engine.effects.master.EffectParamsCodec.encodeFromValues(
+        draft.definition.params,
+        draft.params.ifEmpty { draft.definition.params.map { it.default } }
+      )
+    }
     val synthetic = com.example.domain.model.EffectClip(
       id = "draft_${draft.definition.id}",
       effectType = effectType,
@@ -451,7 +459,8 @@ class PreviewCompositor(
       customName = draft.definition.displayName,
       effectCategory = draft.definition.category.name,
       targetClipId = clip.id,
-      colorArgb = draft.colorArgb
+      colorArgb = draft.colorArgb,
+      paramsJson = paramsJson
     )
     val relTime = (frame.timelinePosMs - clip.timelineStartMs).coerceAtLeast(0L)
     val draftEffect = com.example.engine.composition.ComposedEffect(

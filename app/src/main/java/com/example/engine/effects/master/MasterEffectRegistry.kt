@@ -92,6 +92,65 @@ object MasterEffectRegistry {
   )
 
   // ---------------------------------------------------------------------------------------------
+  // COLOR & FILM — professional film-emulation looks. Real GPU shader branches (film RGB
+  // curves, highlight roll-off, faded blacks, halation, grain, vignette) executed by the shared
+  // preview/export compositor pass. Each look exposes its own parameter set through [params]
+  // (color depth / highlights / shadows / grain …), persisted on EffectClip.paramsJson.
+  // ---------------------------------------------------------------------------------------------
+  val filmEffects: List<MasterEffectDefinition> = listOf(
+    film(
+      "film_kodak", "Kodak Film", EffectType.FILM_KODAK,
+      "Kodak-inspired cinematic response: warm highlights, natural skin tones, soft roll-off, rich shadows, halation and organic grain.",
+      listOf(
+        EffectParamSpec("depth", "Color Depth", 0.55f),
+        EffectParamSpec("highlights", "Highlights", 0.55f),
+        EffectParamSpec("shadows", "Shadows", 0.5f),
+        EffectParamSpec("grain", "Grain", 0.35f)
+      )
+    ),
+    film(
+      "film_fujifilm", "Fujifilm Film", EffectType.FILM_FUJIFILM,
+      "Fujifilm-inspired colour science: natural green-cyan rendering, soft highlights, rich colour separation, fine grain.",
+      listOf(
+        EffectParamSpec("saturation", "Saturation", 0.5f),
+        EffectParamSpec("shadow_tint", "Shadow Tint", 0.4f),
+        EffectParamSpec("softness", "Highlight Softness", 0.5f),
+        EffectParamSpec("grain", "Grain", 0.3f)
+      )
+    ),
+    film(
+      "film_cineprint", "CinePrint Look", EffectType.FILM_CINEPRINT,
+      "Professional film-print appearance: rich contrast, deep cinematic shadows, smooth highlight compression, film halation.",
+      listOf(
+        EffectParamSpec("print", "Print Intensity", 0.55f),
+        EffectParamSpec("halation", "Halation", 0.55f),
+        EffectParamSpec("shadows", "Shadows", 0.5f),
+        EffectParamSpec("grain", "Grain", 0.35f)
+      )
+    ),
+    film(
+      "film_vintage", "Vintage Film Stock", EffectType.FILM_VINTAGE_STOCK,
+      "Classic analog film: faded blacks, warm vintage colours, reduced saturation, organic grain and vintage vignette.",
+      listOf(
+        EffectParamSpec("fading", "Fading", 0.45f),
+        EffectParamSpec("warmth", "Warmth", 0.5f),
+        EffectParamSpec("saturation", "Saturation", 0.35f),
+        EffectParamSpec("grain", "Grain", 0.45f)
+      )
+    ),
+    film(
+      "film_ektachrome", "Ektachrome Look", EffectType.FILM_EKTACHROME,
+      "Vibrant slide-film look: rich saturation, strong colour separation, crisp contrast, detailed highlights, deep shadows.",
+      listOf(
+        EffectParamSpec("vibrance", "Vibrance", 0.55f),
+        EffectParamSpec("contrast", "Contrast", 0.5f),
+        EffectParamSpec("shadows", "Shadows", 0.5f),
+        EffectParamSpec("grain", "Grain", 0.25f)
+      )
+    )
+  )
+
+  // ---------------------------------------------------------------------------------------------
   // PHOTO EFFECTS — verified on image clips (GPU stylize shaders + canvas procedural overlays).
   // The compositor is texture-agnostic downstream of the texture source, and every entry below is
   // in the post-process gate or the procedural overlay set.
@@ -224,6 +283,7 @@ object MasterEffectRegistry {
 
   fun forCategory(category: MasterEffectCategory): List<MasterEffectDefinition> = when (category) {
     MasterEffectCategory.VIDEO -> videoEffects
+    MasterEffectCategory.COLOR_FILM -> filmEffects
     MasterEffectCategory.BODY -> bodyEffects
     MasterEffectCategory.PHOTO -> photoEffects
     MasterEffectCategory.AI -> aiEffects
@@ -231,6 +291,7 @@ object MasterEffectRegistry {
 
   fun findById(id: String): MasterEffectDefinition? =
     forCategory(MasterEffectCategory.VIDEO).find { it.id == id }
+      ?: forCategory(MasterEffectCategory.COLOR_FILM).find { it.id == id }
       ?: forCategory(MasterEffectCategory.BODY).find { it.id == id }
       ?: forCategory(MasterEffectCategory.PHOTO).find { it.id == id }
       ?: forCategory(MasterEffectCategory.AI).find { it.id == id }
@@ -250,6 +311,7 @@ object MasterEffectRegistry {
   /** The registry category [type] belongs to, or null when it is outside the active catalogue. */
   fun categoryForType(type: EffectType): MasterEffectCategory? = when {
     videoEffects.any { it.effectType == type } -> MasterEffectCategory.VIDEO
+    filmEffects.any { it.effectType == type } -> MasterEffectCategory.COLOR_FILM
     photoEffects.any { it.effectType == type } -> MasterEffectCategory.PHOTO
     bodyEffects.any { it.effectType == type } -> MasterEffectCategory.BODY
     aiEffects.any { it.effectType == type } -> MasterEffectCategory.AI
@@ -271,6 +333,21 @@ object MasterEffectRegistry {
       processor = EffectProcessorKind.GPU_SHADER_POST_PROCESS, effectType = type,
       worksOnVideo = true, worksOnImage = true, description = description
     )
+
+  /** A Color & Film look: GPU post-process shader + its own parameter set (EffectParamSpec list). */
+  private fun film(
+    id: String,
+    name: String,
+    type: EffectType,
+    description: String,
+    params: List<EffectParamSpec>
+  ) = MasterEffectDefinition(
+    id = id, displayName = name, category = MasterEffectCategory.COLOR_FILM,
+    processor = EffectProcessorKind.GPU_SHADER_POST_PROCESS, effectType = type,
+    worksOnVideo = true, worksOnImage = true, description = description,
+    params = params,
+    defaultIntensity = 0.85f
+  )
 
   private fun gpuImage(id: String, name: String, type: EffectType, description: String) =
     MasterEffectDefinition(
@@ -326,9 +403,10 @@ object MasterEffectRegistry {
   )
 }
 
-/** The four categories exposed by the Effects feature, in navigation order. */
+/** The categories exposed by the Effects feature, in navigation order. */
 enum class MasterEffectCategory(val title: String) {
   VIDEO("Video Effects"),
+  COLOR_FILM("Color & Film"),
   BODY("Body Effects"),
   PHOTO("Photo Effects"),
   AI("AI Effects")
@@ -377,5 +455,11 @@ data class MasterEffectDefinition(
   /** True when the Effects panel shows colour swatches for this effect. */
   val supportsColor: Boolean = false,
   /** Default strength (0..1) a newly committed effect starts at when the definition tunes one. */
-  val defaultIntensity: Float? = null
+  val defaultIntensity: Float? = null,
+  /**
+   * Per-preset adjustment parameters (Color & Film: color depth / highlights / shadows / grain …).
+   * Rendered as sliders in the Effects panel; committed values persist on EffectClip.paramsJson
+   * through [EffectParamsCodec] and reach the GPU shader as uEffectParams.
+   */
+  val params: List<EffectParamSpec> = emptyList()
 )

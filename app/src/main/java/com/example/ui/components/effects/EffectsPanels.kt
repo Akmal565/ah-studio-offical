@@ -160,6 +160,7 @@ private data class CategoryEntry(val category: MasterEffectCategory, val icon: I
 
 private val CATEGORY_ENTRIES = listOf(
   CategoryEntry(MasterEffectCategory.VIDEO, Icons.Default.Movie, EditorToolbarTab.EFFECTS_VIDEO),
+  CategoryEntry(MasterEffectCategory.COLOR_FILM, Icons.Default.FilterVintage, EditorToolbarTab.EFFECTS_COLOR_FILM),
   CategoryEntry(MasterEffectCategory.BODY, Icons.Default.Accessibility, EditorToolbarTab.EFFECTS_BODY),
   CategoryEntry(MasterEffectCategory.PHOTO, Icons.Default.Photo, EditorToolbarTab.EFFECTS_PHOTO),
   CategoryEntry(MasterEffectCategory.AI, Icons.Default.AutoAwesome, EditorToolbarTab.EFFECTS_AI)
@@ -287,6 +288,9 @@ fun EffectsLibraryPanel(
   val target = remember(timeline, selectedElement, category) {
     when (category) {
       MasterEffectCategory.VIDEO -> viewModel.targetClipForEffects()
+      // Color & Film looks ride the same clip-effect machinery as VIDEO: any selected video/photo
+      // clip hosts them, rendered by the shared GPU post-process pass.
+      MasterEffectCategory.COLOR_FILM -> viewModel.targetClipForEffects()
       MasterEffectCategory.PHOTO -> viewModel.targetClipForEffects()?.takeIf { !it.isVideo }
       // BODY falls back to the timeline's first video clip when nothing is selected: the cards
       // must preview on the user's OWN uploaded footage (the reference frames only apply when
@@ -319,12 +323,21 @@ fun EffectsLibraryPanel(
   var draftColor by remember(clipId, category) {
     mutableStateOf(clipId?.let { id -> committed?.let { c -> engine.committedColor(id, c) } })
   }
+  // Per-preset adjustment parameters (Color & Film): seeded from the committed clip so reopening
+  // the panel shows the user's values, reset when a different preset is drafted.
+  var draftParams by remember(clipId, category) {
+    mutableStateOf(
+      if (clipId != null && committed != null) engine.committedParams(clipId, committed) else emptyList()
+    )
+  }
   val dirty = run {
     val d = draft
     val intensityChanged = d != null && clipId != null && draftIntensity != engine.committedIntensity(clipId, d)
     val colorChanged = d != null && clipId != null && d.supportsColor &&
       draftColor != engine.committedColor(clipId, d)
-    d != committed || intensityChanged || colorChanged
+    val paramsChanged = d != null && clipId != null && d.params.isNotEmpty() &&
+      draftParams != engine.committedParams(clipId, d)
+    d != committed || intensityChanged || colorChanged || paramsChanged
   }
 
   // Effects tap-preview: the panel owns the draft lifecycle — tap previews immediately through
@@ -335,7 +348,7 @@ fun EffectsLibraryPanel(
     onDispose {
       when (category) {
         MasterEffectCategory.BODY -> viewModel.cancelBodyDraft()
-        MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
+        MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
         else -> Unit
       }
     }
@@ -343,7 +356,7 @@ fun EffectsLibraryPanel(
   val closePanel = {
     when (category) {
       MasterEffectCategory.BODY -> viewModel.cancelBodyDraft()
-      MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
+      MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
       else -> Unit
     }
     onClose()
@@ -403,12 +416,12 @@ fun EffectsLibraryPanel(
           .size(26.dp)
           .clickable(enabled = commitEnabled) {
             val id = clipId ?: return@clickable
-            val result = engine.commit(id, category, draft, draftIntensity, draftColor)
+            val result = engine.commit(id, category, draft, draftIntensity, draftColor, draftParams.takeIf { draft?.params?.isNotEmpty() == true })
             result.onSuccess { message ->
               toast(context, message)
               when (category) {
                 MasterEffectCategory.BODY -> viewModel.cancelBodyDraft()
-                MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
+                MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
                 else -> Unit
               }
               viewModel.setActiveToolbarTab(null) // preview updates from the committed timeline
@@ -479,10 +492,11 @@ fun EffectsLibraryPanel(
           onClick = {
             draft = null
             draftColor = null
+            draftParams = emptyList()
             draftIntensity = engine.defaultIntensity()
             when (category) {
               MasterEffectCategory.BODY -> viewModel.cancelBodyDraft()
-              MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
+              MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
               else -> Unit
             }
           }
@@ -518,10 +532,17 @@ fun EffectsLibraryPanel(
                 engine.committedIntensity(clipId, definition)
               } else engine.panelDefaultIntensity(definition)
               draftColor = if (clipId != null) engine.committedColor(clipId, definition) else null
+              draftParams = if (definition.params.isEmpty()) {
+                emptyList()
+              } else if (clipId != null && definition.id == committed?.id) {
+                engine.committedParams(clipId, definition)
+              } else {
+                definition.params.map { it.default }
+              }
               // EVERY category tap-previews immediately (spec: no checkmark needed to preview):
               // the real engines render the drafted effect on the current frame, then a bounded
               // ~3-second preview plays so the animation is visible.
-              viewModel.beginEffectTapPreview(definition, draftIntensity, draftColor)
+              viewModel.beginEffectTapPreview(definition, draftIntensity, draftColor, draftParams)
             }
           )
         }
@@ -542,11 +563,25 @@ fun EffectsLibraryPanel(
     )
     }
 
-    // ---- Strength slider for the drafted effect (VIDEO / PHOTO / AI categories) -------------
+    // ---- Strength + per-preset adjustment sliders for the drafted effect --------------------
     // The Body Effects panel intentionally has NO adjustment row: the gallery and the live
     // preview own the whole sheet. Strength / colour configuration stays internal (the engine
     // keeps the committed values; defaults apply to new drafts).
+    //
+    // LIVE-PREVIEW CONTRACT (spec: "Update the preview continuously when sliders and controls
+    // change"): every slider tick re-publishes the draft through the real draft registry, so the
+    // paused preview re-renders immediately — dragging never waits for the checkmark or a
+    // playback frame. (This was the historic gap: the slider wrote only local state.)
     if (draft != null && category != MasterEffectCategory.BODY) {
+      val definition = draft
+      // Slider republish is deliberately the LIGHTWEIGHT draft publish (no ~3s auto playback —
+      // beginEffectTapPreview would restart the preview ride-along on every tick). The draft
+      // registry set + invalidation alone re-render the paused frame immediately.
+      val republishDraft: () -> Unit = {
+        definition?.let { def ->
+          viewModel.previewVideoEffectDraft(def, draftIntensity, draftColor, draftParams)
+        }
+      }
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -556,7 +591,10 @@ fun EffectsLibraryPanel(
         Text("Strength", fontSize = 11.sp, color = TextSecondary)
         Slider(
           value = draftIntensity,
-          onValueChange = { value -> draftIntensity = value.coerceIn(0f, 1f) },
+          onValueChange = { value ->
+            draftIntensity = value.coerceIn(0f, 1f)
+            republishDraft()
+          },
           colors = androidx.compose.material3.SliderDefaults.colors(
             thumbColor = EffectsBlue, activeTrackColor = EffectsGreen, inactiveTrackColor = EffectsBorder
           ),
@@ -566,6 +604,37 @@ fun EffectsLibraryPanel(
             .semantics { contentDescription = "Effect strength" }
         )
         Text("${(draftIntensity * 100).toInt()}%", fontSize = 11.sp, color = TextPrimary)
+      }
+      // Per-preset adjustment sliders (Color & Film: color depth / highlights / shadows / grain …).
+      definition?.params?.takeIf { it.isNotEmpty() }?.forEachIndexed { index, spec ->
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 0.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text(spec.label, fontSize = 11.sp, color = TextSecondary)
+          val value = draftParams.getOrNull(index) ?: spec.default
+          Slider(
+            value = value.coerceIn(spec.range.start, spec.range.endInclusive),
+            onValueChange = { v ->
+              val clamped = v.coerceIn(spec.range.start, spec.range.endInclusive)
+              val next = draftParams.toMutableList()
+              while (next.size < definition.params.size) next.add(definition.params[next.size].default)
+              next[index] = clamped
+              draftParams = next
+              republishDraft()
+            },
+            colors = androidx.compose.material3.SliderDefaults.colors(
+              thumbColor = EffectsBlue, activeTrackColor = EffectsGreen, inactiveTrackColor = EffectsBorder
+            ),
+            modifier = Modifier
+              .weight(1f)
+              .padding(horizontal = 10.dp)
+              .semantics { contentDescription = spec.label }
+          )
+          Text("${(value * 100).toInt()}%", fontSize = 11.sp, color = TextPrimary)
+        }
       }
     }
   }
@@ -609,6 +678,14 @@ private fun CategoryStatusBlock(
     MasterEffectCategory.VIDEO -> {
       Text(
         "Applied on the selected clip's full duration; rendered identically in preview and export.",
+        fontSize = 10.sp,
+        color = TextSecondary,
+        modifier = modifier
+      )
+    }
+    MasterEffectCategory.COLOR_FILM -> {
+      Text(
+        "Film-emulation look on the selected clip's full duration — one look per clip; stacks with Video Effects. Adjust its parameters below the gallery.",
         fontSize = 10.sp,
         color = TextSecondary,
         modifier = modifier
@@ -784,6 +861,7 @@ private fun StatusChip(
 private fun EmptyTargetMessage(category: MasterEffectCategory, modifier: Modifier = Modifier) {
   val message = when (category) {
     MasterEffectCategory.VIDEO -> "Add a video or photo clip to the timeline first, then open Effects."
+    MasterEffectCategory.COLOR_FILM -> "Add a video or photo clip to the timeline first, then open Color & Film."
     MasterEffectCategory.PHOTO -> "No photo clip found. Import a photo, then tap it on the timeline to apply photo effects."
     MasterEffectCategory.BODY -> "Select a video clip on the timeline — body effects work on video with a detectable person."
     MasterEffectCategory.AI -> "Select a video or photo clip on the timeline to use AI effects."
@@ -1036,6 +1114,12 @@ private fun thumbnailFor(definition: MasterEffectDefinition): Int? = when (defin
 }
 
 private fun iconFor(definition: MasterEffectDefinition): ImageVector = when (definition.id) {
+  // Color & Film — film-stock glyphs.
+  "film_kodak" -> Icons.Default.FilterVintage
+  "film_fujifilm" -> Icons.Default.Palette
+  "film_cineprint" -> Icons.Default.MovieFilter
+  "film_vintage" -> Icons.Default.History
+  "film_ektachrome" -> Icons.Default.WbSunny
   "video_glitch" -> Icons.Default.Bolt
   "video_rgb_split" -> Icons.Default.Palette
   "video_vhs" -> Icons.Default.Videocam

@@ -58,7 +58,7 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
   fun committedDefinition(clipId: String, category: MasterEffectCategory): MasterEffectDefinition? {
     val clip = findClip(clipId) ?: return null
     return when (category) {
-      MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> {
+      MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> {
         val knownTypes = categoryEffectTypes(category)
         val latest = timelineEngine.timeline.value.effectClips
           .filter { it.targetClipId == clipId && it.effectType in knownTypes }
@@ -114,6 +114,19 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
     }
   }
 
+  /**
+   * The committed per-preset parameter values for [definition] on [clipId], defaults filled in.
+   * Empty list when the definition declares no parameters (all other categories).
+   */
+  fun committedParams(clipId: String, definition: MasterEffectDefinition): List<Float> {
+    if (definition.params.isEmpty()) return emptyList()
+    val knownType = definition.effectType ?: return definition.params.map { it.default }
+    val clip = timelineEngine.timeline.value.effectClips
+      .filter { it.targetClipId == clipId && it.effectType == knownType }
+      .maxByOrNull { it.timelineStartMs }
+    return EffectParamsCodec.resolveForClip(definition.params, clip)
+  }
+
   // -----------------------------------------------------------------------------------------
   // Writes — transactional commit / remove.
   // -----------------------------------------------------------------------------------------
@@ -133,7 +146,9 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
     category: MasterEffectCategory,
     definition: MasterEffectDefinition?,
     intensity: Float = DEFAULT_INTENSITY,
-    colorArgb: Long? = null
+    colorArgb: Long? = null,
+    /** Per-preset parameter values (spec order); null keeps the definition defaults. */
+    params: List<Float>? = null
   ): Result<String> {
     if (definition != null && definition.category != category) {
       return Result.failure(IllegalArgumentException("${definition.id} does not belong to $category"))
@@ -143,14 +158,20 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
 
     return runCatching {
       when (category) {
-        MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> {
+        MasterEffectCategory.VIDEO, MasterEffectCategory.COLOR_FILM, MasterEffectCategory.PHOTO -> {
           if (definition == null) {
             removeAllCategoryEffectClips(clipId, category)
             "Effect removed"
           } else {
             val type = definition.effectType
               ?: return@runCatching failure(definition)
-            commitClipEffect(clipId, type, intensity.coerceIn(0f, 1f))
+            val paramsJson = if (definition.params.isEmpty()) {
+              null
+            } else {
+              val specOrdered = params ?: definition.params.map { it.default }
+              EffectParamsCodec.encodeFromValues(definition.params, specOrdered)
+            }
+            commitClipEffect(clipId, type, intensity.coerceIn(0f, 1f), colorArgb, paramsJson)
             "${definition.displayName} applied"
           }
         }
@@ -224,7 +245,13 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
   private fun failure(definition: MasterEffectDefinition): String =
     error("${definition.id} has no executable processor")
 
-  private fun commitClipEffect(clipId: String, type: EffectType, intensity: Float, colorArgb: Long? = null) {
+  private fun commitClipEffect(
+    clipId: String,
+    type: EffectType,
+    intensity: Float,
+    colorArgb: Long? = null,
+    paramsJson: String? = null
+  ) {
     val category = categoryOfEffectType(type) ?: error("EffectType $type is not registered")
     // Replace any other effect of the SAME category on this clip, then create/update the wanted
     // one. Two undo steps for a cross-effect replace is acceptable; same-type updates are a
@@ -234,8 +261,16 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
       .filter { it.targetClipId == clipId && (it.effectType in categoryEffectTypes(category) || it.effectType in MasterEffectRegistry.legacyBodyEffectTypes) }
     val sameType = existing.firstOrNull { it.effectType == type }
     if (sameType != null) {
-      if (sameType.intensity != intensity) {
-        timelineEngine.updateEffectClip(sameType.copy(intensity = intensity))
+      val changed = sameType.intensity != intensity || sameType.paramsJson != paramsJson ||
+        (colorArgb != null && sameType.colorArgb != colorArgb)
+      if (changed) {
+        timelineEngine.updateEffectClip(
+          sameType.copy(
+            intensity = intensity,
+            paramsJson = paramsJson,
+            colorArgb = colorArgb ?: sameType.colorArgb
+          )
+        )
       }
       existing.filter { it.id != sameType.id }.forEach { stale ->
         timelineEngine.deleteEffectClip(stale.id)
@@ -263,6 +298,7 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
         targetClipId = clipId,
         intensity = intensity,
         colorArgb = colorArgb,
+        paramsJson = paramsJson,
         customName = created.customName.ifBlank { type.displayName }
       )
     )
@@ -289,6 +325,7 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
 
   private fun categoryOfEffectType(type: EffectType): MasterEffectCategory? = when {
     MasterEffectRegistry.videoEffects.any { it.effectType == type } -> MasterEffectCategory.VIDEO
+    MasterEffectRegistry.filmEffects.any { it.effectType == type } -> MasterEffectCategory.COLOR_FILM
     MasterEffectRegistry.photoEffects.any { it.effectType == type } -> MasterEffectCategory.PHOTO
     MasterEffectRegistry.bodyEffects.any { it.effectType == type } -> MasterEffectCategory.BODY
     else -> null
@@ -296,9 +333,10 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
 
   private fun definitionForEffectType(type: EffectType): MasterEffectDefinition? {
     val video = MasterEffectRegistry.videoEffects.find { it.effectType == type }?.id
+    val film = MasterEffectRegistry.filmEffects.find { it.effectType == type }?.id
     val photo = MasterEffectRegistry.photoEffects.find { it.effectType == type }?.id
     val body = MasterEffectRegistry.bodyEffects.find { it.effectType == type }?.id
-    return MasterEffectRegistry.findById(video ?: photo ?: body ?: return null)
+    return MasterEffectRegistry.findById(video ?: film ?: photo ?: body ?: return null)
   }
 
   private fun findClip(clipId: String) =

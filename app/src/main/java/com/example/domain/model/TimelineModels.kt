@@ -970,6 +970,14 @@ enum class EffectType(val category: String, val displayName: String) {
   BODY_ELECTRIC_BURN("Body Effects", "Electric Burn"),
   BODY_FLASH_GLASSING("Body Effects", "Flash Glassing"),
 
+  // Color & Film — professional film-emulation looks (real GPU shader branches, shared
+  // preview/export compositor pass; see FilmLookMath for the CPU reference of the same maths).
+  FILM_KODAK("Color & Film", "Kodak Film"),
+  FILM_FUJIFILM("Color & Film", "Fujifilm Film"),
+  FILM_CINEPRINT("Color & Film", "CinePrint Look"),
+  FILM_VINTAGE_STOCK("Color & Film", "Vintage Film Stock"),
+  FILM_EKTACHROME("Color & Film", "Ektachrome Look"),
+
   // Photo Effects
   POLAROID_VINTAGE("Photo Effects", "Polaroid 1984"),
   DOUBLE_EXPOSURE("Photo Effects", "Double Exposure Silhouette"),
@@ -1236,7 +1244,15 @@ data class EffectClip(
    *  null = the effect's own default. Missing field in older projects decodes to null. */
   val colorArgb: Long? = null,
   /** Independent overlay-to-track binding (OverlayTrackCodec) for tracked blur / mosaic regions. */
-  val trackBindJson: String? = null
+  val trackBindJson: String? = null,
+  /**
+   * Per-preset adjustment parameters for effects that expose their own controls beyond the
+   * strength slider (Color & Film: color depth / highlights / shadows / grain …).
+   * Encoded by [com.example.engine.effects.master.EffectParamsCodec] as `id=value;id=value`;
+   * null = every parameter at its definition default. Missing field in older projects decodes
+   * to null — fully backward compatible (Moshi reflection).
+   */
+  val paramsJson: String? = null
 ) : TimelineClip {
   override val clipId: String get() = id
   override val trackId: String get() = "track_effect_$trackIndex"

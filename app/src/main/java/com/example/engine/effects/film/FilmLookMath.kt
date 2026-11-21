@@ -23,9 +23,14 @@ object FilmLookMath {
   // Shared building blocks (mirrored 1:1 in GLSL — keep both sides in lockstep)
   // -----------------------------------------------------------------------------------------
 
-  /** Same hash as the compositor's grain `rand()` (fract(sin(dot)) * 43758.5453). */
+  /**
+   * Same hash as the compositor's grain `filmHash()` — fract(sin(dot(p, (12.9898, 78.233)))
+   * * 43758.5453). The sin term is LOAD-BEARING: without it the hash is a linear function of
+   * its inputs, and at grain's input magnitudes (~7e4) the Float32 scaled product has an ulp
+   * of ~256, so fract() collapses to a constant (the grain would freeze to a single value).
+   */
   fun hash(x: Float, y: Float): Float {
-    val s = x * 12.9898f + y * 78.233f
+    val s = kotlin.math.sin(x * 12.9898f + y * 78.233f)
     val scaled = s * 43758.5453f
     return scaled - kotlin.math.floor(scaled)
   }

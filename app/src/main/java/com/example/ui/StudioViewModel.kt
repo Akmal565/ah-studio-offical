@@ -123,7 +123,6 @@ enum class EditorToolbarTab {
   // Master Effects feature: one navigation panel + one panel per category (single-open state machine).
   EFFECTS,
   EFFECTS_VIDEO,
-  EFFECTS_COLOR_FILM,
   EFFECTS_BODY,
   EFFECTS_PHOTO,
   EFFECTS_AI,
@@ -3606,12 +3605,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     definition: com.example.engine.effects.master.MasterEffectDefinition,
     intensity: Float,
     colorArgb: Long? = null,
-    params: List<Float> = emptyList(),
   ) {
     val clip = targetClipForEffects() ?: return
     if (definition.effectType == null) return
     com.example.engine.effects.master.VideoEffectsDraftRegistry.set(
-      com.example.engine.effects.master.VideoEffectsDraft(clip.id, definition, intensity.coerceIn(0f, 1f), colorArgb, params)
+      com.example.engine.effects.master.VideoEffectsDraft(clip.id, definition, intensity.coerceIn(0f, 1f), colorArgb)
     )
     bodyDraftClipId = null
     val engine = playbackEngine
@@ -3660,15 +3658,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     definition: com.example.engine.effects.master.MasterEffectDefinition,
     intensity: Float,
     colorArgb: Long? = null,
-    params: List<Float> = emptyList(),
   ) {
     when (definition.category) {
       com.example.engine.effects.master.MasterEffectCategory.BODY ->
         previewBodyDraft(definition, intensity, colorArgb)
       com.example.engine.effects.master.MasterEffectCategory.VIDEO,
-      com.example.engine.effects.master.MasterEffectCategory.PHOTO,
-      com.example.engine.effects.master.MasterEffectCategory.COLOR_FILM ->
-        previewVideoEffectDraft(definition, intensity, colorArgb, params)
+      com.example.engine.effects.master.MasterEffectCategory.PHOTO ->
+        previewVideoEffectDraft(definition, intensity, colorArgb)
       else -> return
     }
     val clip = targetClipForEffects() ?: run {

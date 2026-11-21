@@ -20,7 +20,6 @@ data class EditorToolItem(
       "TOOL_FILTERS", "TOOL_LUT_PRESETS" -> EditorToolbarTab.FILTERS
       "TOOL_EFFECTS" -> EditorToolbarTab.EFFECTS
       "TOOL_VIDEO_EFFECTS" -> EditorToolbarTab.EFFECTS_VIDEO
-      "TOOL_COLOR_FILM_EFFECTS" -> EditorToolbarTab.EFFECTS_COLOR_FILM
       "TOOL_BODY_EFFECTS" -> EditorToolbarTab.EFFECTS_BODY
       "TOOL_PHOTO_EFFECTS" -> EditorToolbarTab.EFFECTS_PHOTO
       "TOOL_AI_FX" -> EditorToolbarTab.EFFECTS_AI

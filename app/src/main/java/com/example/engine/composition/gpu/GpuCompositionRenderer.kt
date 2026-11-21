@@ -212,13 +212,6 @@ class GpuCompositionRenderer(private val context: Context) {
       // neither the post-process set nor the shader mapping (uEffectType = -1 identity).
       EffectType.MOSAIC -> GpuShaders.EFFECT_PIXELATE
 
-      // Color & Film — each look is its OWN shader branch (see GpuShaders EFFECT_KODAK..EFFECT_EKTACHROME).
-      EffectType.FILM_KODAK -> GpuShaders.EFFECT_KODAK
-      EffectType.FILM_FUJIFILM -> GpuShaders.EFFECT_FUJIFILM
-      EffectType.FILM_CINEPRINT -> GpuShaders.EFFECT_CINEPRINT
-      EffectType.FILM_VINTAGE_STOCK -> GpuShaders.EFFECT_VINTAGE_STOCK
-      EffectType.FILM_EKTACHROME -> GpuShaders.EFFECT_EKTACHROME
-
       else -> -1
     }
 
@@ -267,9 +260,7 @@ class GpuCompositionRenderer(private val context: Context) {
         EffectType.VIGNETTE, EffectType.NOISE, EffectType.THERMAL_CAMERA,
         EffectType.BLUEPRINT_CAD, EffectType.POP_ART_POSTER, EffectType.SEPIA_VINTAGE,
         EffectType.POLAROID_VINTAGE, EffectType.OIL_PAINTING, EffectType.HALFTONE_DOT,
-        EffectType.COMIC_SKETCH, EffectType.MIRROR,
-        EffectType.FILM_KODAK, EffectType.FILM_FUJIFILM, EffectType.FILM_CINEPRINT,
-        EffectType.FILM_VINTAGE_STOCK, EffectType.FILM_EKTACHROME -> true
+        EffectType.COMIC_SKETCH, EffectType.MIRROR -> true
         else -> type.name.startsWith("VFX_BLUR_") || type.name.startsWith("VFX_GLITCH_") ||
                 type.name.startsWith("VFX_LIGHT_") || type.name.startsWith("VFX_RETRO_") ||
                 type.name.startsWith("VFX_DISTORT_") || type.name.startsWith("VFX_COLOR_")
@@ -1257,8 +1248,7 @@ class GpuCompositionRenderer(private val context: Context) {
           timeSec = effect.timeInEffectMs / 1000f,
           inputTexId = currentInputTex,
           viewportWidth = viewportWidth,
-          viewportHeight = viewportHeight,
-          effectParams = effectParamsFor(effect)
+          viewportHeight = viewportHeight
         )
         currentOutputFbo.unbind()
         currentInputTex = currentOutputFbo.getTextureId()
@@ -3223,45 +3213,13 @@ class GpuCompositionRenderer(private val context: Context) {
     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
   }
 
-  /**
-   * Spec-ordered per-preset parameters for [effect], from the EffectClip's paramsJson
-   * (Color & Film looks). Memoized on the raw json string — decode is pure string work, and
-   * the same string repeats every frame for the whole clip window.
-   */
-  private fun effectParamsFor(effect: com.example.engine.composition.ComposedEffect): FloatArray? {
-    val specs = com.example.engine.effects.master.MasterEffectRegistry
-      .categoryForType(effect.effectType)
-      ?.let { cat -> com.example.engine.effects.master.MasterEffectRegistry.forCategory(cat) }
-      ?.firstOrNull { it.effectType == effect.effectType }
-      ?.params
-      ?: return null
-    if (specs.isEmpty()) return null
-    // Missing paramsJson (legacy clips, thumbnail renders) = the definition's spec defaults,
-    // never zeros: a committed film look must grade identically whether or not the user moved
-    // a parameter slider before committing.
-    val json = effect.clip.paramsJson
-    val cacheKey = json ?: "<defaults:${effect.effectType.name}>"
-    effectParamsCache[cacheKey]?.let { return it }
-    val resolved = com.example.engine.effects.master.EffectParamsCodec
-      .resolveForClip(specs, effect.clip)
-      .toFloatArray()
-    if (effectParamsCache.size > 64) effectParamsCache.clear()
-    effectParamsCache[cacheKey] = resolved
-    return resolved
-  }
-
-  /** Tiny memo for [effectParamsFor]: keyed by the raw paramsJson wire string. */
-  private val effectParamsCache = HashMap<String, FloatArray>(8)
-
   private fun applyEffect(
     effectType: EffectType,
     intensity: Float,
     timeSec: Float,
     inputTexId: Int,
     viewportWidth: Int,
-    viewportHeight: Int,
-    /** Per-preset adjustments (up to 4, spec order); defaults when null — Color & Film uses these. */
-    effectParams: FloatArray? = null
+    viewportHeight: Int
   ) {
     if (programEffect == 0) return
     GLES20.glUseProgram(programEffect)
@@ -3274,7 +3232,6 @@ class GpuCompositionRenderer(private val context: Context) {
     val uIntensityHandle = uniforms.location("uIntensity")
     val uTimeHandle = uniforms.location("uTime")
     val uTexelSizeHandle = uniforms.location("uTexelSize")
-    val uEffectParamsHandle = uniforms.location("uEffectParams")
 
     val identity = FloatArray(16)
     Matrix.setIdentityM(identity, 0)
@@ -3287,17 +3244,6 @@ class GpuCompositionRenderer(private val context: Context) {
     if (uIntensityHandle >= 0) GLES20.glUniform1f(uIntensityHandle, intensity)
     if (uTimeHandle >= 0) GLES20.glUniform1f(uTimeHandle, timeSec)
     if (uTexelSizeHandle >= 0) GLES20.glUniform2f(uTexelSizeHandle, 1.0f / max(1, viewportWidth), 1.0f / max(1, viewportHeight))
-    if (uEffectParamsHandle >= 0) {
-      // Defaults when the caller passes nothing: film looks then run on their spec defaults.
-      val p = effectParams ?: FloatArray(4)
-      GLES20.glUniform4f(
-        uEffectParamsHandle,
-        if (p.isNotEmpty()) p[0] else 0f,
-        if (p.size > 1) p[1] else 0f,
-        if (p.size > 2) p[2] else 0f,
-        if (p.size > 3) p[3] else 0f
-      )
-    }
 
     GLES20.glDisable(GLES20.GL_BLEND)
     GLES20.glActiveTexture(GLES20.GL_TEXTURE0)

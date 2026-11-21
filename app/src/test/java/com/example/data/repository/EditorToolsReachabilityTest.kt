@@ -70,9 +70,8 @@ class EditorToolsReachabilityTest {
       "TOOL_KEYFRAME", "TOOL_BACKGROUND", "TOOL_VIDEO_QUALITY", "TOOL_ANIMATIONS", "TOOL_MASKS",
       "TOOL_AI_EFFECTS", "TOOL_TRENDING_PACKS", "TOOL_MOTION_TRACKING", "TOOL_ADVANCED_ANIMATION",
       "TOOL_AR_EFFECTS", "TOOL_SMART",
-      // Master Effects: navigation + the category panels (incl. Color & Film).
-      "TOOL_EFFECTS", "TOOL_VIDEO_EFFECTS", "TOOL_COLOR_FILM_EFFECTS", "TOOL_BODY_EFFECTS",
-      "TOOL_PHOTO_EFFECTS", "TOOL_AI_FX",
+      // Master Effects: navigation + the four category panels.
+      "TOOL_EFFECTS", "TOOL_VIDEO_EFFECTS", "TOOL_BODY_EFFECTS", "TOOL_PHOTO_EFFECTS", "TOOL_AI_FX",
       // Master Retouch panel.
       "TOOL_MASTER_RETOUCH",
       // Frame-level reverse tool panel (dedicated nav button + registry key).

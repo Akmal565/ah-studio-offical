@@ -20,8 +20,6 @@ data class VideoEffectsDraft(
   val intensity: Float,
   /** ARGB tint for colour-capable effects; null = the definition's default colour. */
   val colorArgb: Long? = null,
-  /** Per-preset adjustment values (spec order); empty = definition defaults. */
-  val params: List<Float> = emptyList(),
 )
 
 object VideoEffectsDraftRegistry {

@@ -80,3 +80,58 @@ enum class ExportQuality(
   }
 }
 
+/**
+ * Bitrate preset for the minimal Export Settings page.
+ *
+ * Each preset maps to a concrete Mbps value PER [Resolution] — the table below mirrors the
+ * encoder's base bitrate ladder in [com.example.engine.export.ExportEncoderPlanner.bitrateFor]
+ * (480p=2.5, 720p=5, 1080p=10, 2K=18, 4K=35 Mbps) scaled by the multiplier the legacy
+ * ExportQuality ladder used (0.5 / 1.0 / 1.6 / 2.4), so the new preset chips produce the same
+ * real encoder bitrate the old quality chips produced at the same (resolution × quality)
+ * combination — just with a clear Mbps label instead of an abstract quality word. The page
+ * writes [mbpsToKbps] into [ExportConfig.customBitrateKbps] with [ExportQuality.CUSTOM], which
+ * [bitrateFor] then takes verbatim — no engine math changes, no duplicate path.
+ *
+ * Only the five horizontal resolutions the page exposes are tabled; the vertical / square
+ * variants keep the same horizontal bitrate (the encoder sizes the picture to the chosen
+ * Resolution's width/height, so the preset value applies at export time without a special case).
+ */
+enum class BitratePreset(
+  val label: String,
+  /** Multiplier applied to each resolution's base Mbps (matches the legacy ExportQuality ladder). */
+  private val multiplier: Float
+) {
+  LOW("Low", 0.5f),
+  MEDIUM("Medium", 1.0f),
+  HIGH("High", 1.6f),
+  ULTRA("Ultra", 2.4f);
+
+  /** Real Mbps for a given [Resolution] at this preset — what the chip displays and what is written
+   *  into [ExportConfig.customBitrateKbps] (multiplied by 1000). */
+  fun mbpsFor(resolution: Resolution): Int {
+    val baseMbps = when (resolution) {
+      Resolution.RES_480P -> 2.5f
+      Resolution.RES_720P -> 5.0f
+      Resolution.RES_1080P -> 10.0f
+      Resolution.RES_2K, Resolution.RES_VERTICAL_2K -> 18.0f
+      Resolution.RES_4K, Resolution.RES_VERTICAL_4K -> 35.0f
+      Resolution.RES_SQUARE_2K -> 22.0f
+    }
+    // Round to nearest integer Mbps for a clean chip label; the encoder still receives a clean
+    // Kbps value (e.g. 16 Mbps -> 16000 Kbps) and bitrateFor() clamps to the encoder's range.
+    return (baseMbps * multiplier).let { Math.round(it) }.coerceAtLeast(1)
+  }
+
+  /** Kbps value written into [ExportConfig.customBitrateKbps]. */
+  fun kbpsFor(resolution: Resolution): Int = mbpsFor(resolution) * 1000
+
+  /** Display label for the chip including the concrete Mbps value, e.g. "High · 16 Mbps". */
+  fun chipLabel(resolution: Resolution): String = "$label · ${mbpsFor(resolution)} Mbps"
+
+  companion object {
+    /** Sensible default for a freshly-opened page: matches the legacy "High" quality at the
+     *  project's resolution, so the initial selection mirrors today's pre-redesign behaviour. */
+    val DEFAULT get() = HIGH
+  }
+}
+

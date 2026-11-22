@@ -15,8 +15,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -46,12 +44,12 @@ import com.example.R
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.example.diagnostics.CrashReport
+import com.example.domain.model.BitratePreset
 import com.example.domain.model.ExportQuality
 import com.example.domain.model.FrameRate
 import com.example.domain.model.Resolution
 import com.example.engine.export.CodecProfile
 import com.example.engine.export.ExportConfig
-import com.example.engine.export.ExportPreset
 import com.example.engine.export.ExportState
 import com.example.engine.export.ExportThermalPolicy
 import com.example.engine.export.ThermalStatus
@@ -79,48 +77,33 @@ fun ExportScreen(
 
   var selectedResolution by remember { mutableStateOf(defaultRes) }
   var selectedFps by remember { mutableStateOf(defaultFps) }
-  var selectedQuality by remember { mutableStateOf(ExportQuality.HIGH) }
-  var selectedCodec by remember { mutableStateOf(CodecProfile.AUTO) }
-  var customBitrateKbps by remember { mutableIntStateOf(12000) }
+  // Minimal page: only Resolution / Bitrate / Frame Rate. Bitrate is expressed through the new
+  // BitratePreset enum, which writes a concrete Mbps value into ExportConfig.customBitrateKbps
+  // with quality = CUSTOM so the existing encoder path consumes it verbatim (no engine math
+  // change, no duplicate path). Codec stays at AUTO (the planner picks HEVC for 4K, H.264 below).
+  var selectedBitrate by remember { mutableStateOf(BitratePreset.DEFAULT) }
+  var customBitrateKbps by remember { mutableIntStateOf(BitratePreset.DEFAULT.kbpsFor(defaultRes)) }
   var showSaveAsTemplateDialog by remember { mutableStateOf(false) }
-  // Preset selection is seeded from the initial settings so an untouched 1080p/30 project shows
-  // "Recommended" selected; anything else starts as Custom (today's manual behaviour).
-  var selectedPreset by remember {
-    mutableStateOf(
-      ExportPreset.detect(
-        ExportConfig(
-          resolution = defaultRes,
-          frameRate = defaultFps,
-          quality = ExportQuality.HIGH,
-          customBitrateKbps = 12000,
-          codecProfile = CodecProfile.AUTO
-        ),
-        defaultRes,
-        defaultFps
-      )
+
+  /** The five horizontal resolutions the page exposes (vertical/square variants stay reachable
+   *  through the project's aspect-ratio setting, not this minimal page). */
+  val resolutionChoices = remember {
+    listOf(
+      Resolution.RES_480P,
+      Resolution.RES_720P,
+      Resolution.RES_1080P,
+      Resolution.RES_2K,
+      Resolution.RES_4K
     )
   }
 
-  /** Applies a preset's resolved settings to the visible chips; Custom keeps the manual values. */
-  val applyPreset: (ExportPreset) -> Unit = { preset ->
-    selectedPreset = preset
-    if (preset != ExportPreset.CUSTOM) {
-      val presetConfig = preset.configFor(defaultRes, defaultFps)
-      selectedResolution = presetConfig.resolution
-      selectedFps = presetConfig.frameRate
-      selectedQuality = presetConfig.quality
-      selectedCodec = presetConfig.codecProfile
-      customBitrateKbps = presetConfig.customBitrateKbps
-    }
-  }
-
-  val config = remember(selectedResolution, selectedFps, selectedQuality, customBitrateKbps, selectedCodec) {
+  val config = remember(selectedResolution, selectedFps, customBitrateKbps) {
     ExportConfig(
       resolution = selectedResolution,
       frameRate = selectedFps,
-      quality = selectedQuality,
+      quality = ExportQuality.CUSTOM,
       customBitrateKbps = customBitrateKbps,
-      codecProfile = selectedCodec
+      codecProfile = CodecProfile.AUTO
     )
   }
 
@@ -204,7 +187,13 @@ fun ExportScreen(
     ) {
       when (val state = exportState) {
         is ExportState.Idle -> {
-          // Export Configuration Options in Light White Theme
+          // Minimal Export Settings card — only Resolution, Bitrate and Frame Rate are exposed,
+          // per the Export Settings redesign spec. Codec selection, the Fast/Recommended/High
+          // Quality preset row, the custom-bitrate slider and the engine banner are removed; the
+          // underlying ExportConfig still carries the full plumbing (codec defaults to AUTO, the
+          // bitrate chip writes the real Mbps value into customBitrateKbps with quality = CUSTOM
+          // so the existing encoder path takes it verbatim). The Rendering/Success/Error states
+          // below are unchanged.
           Card(
             modifier = Modifier
               .fillMaxWidth()
@@ -219,223 +208,113 @@ fun ExportScreen(
                 .verticalScroll(rememberScrollState()),
               verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-              // Engine banner
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-              ) {
-                Surface(
-                  shape = RoundedCornerShape(8.dp),
-                  color = Color(0xFFEFF6FF)
-                ) {
-                  Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                  ) {
-                    Icon(Icons.Default.Speed, contentDescription = null, tint = Color(0xFF2563EB), modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                      text = "Hardware-first Export Engine",
-                      style = MaterialTheme.typography.labelMedium.copy(
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF1E40AF)
-                      )
-                    )
-                  }
-                }
-              }
-
-              // Export Presets (Fast / Recommended / High Quality / Custom)
+              // ---- 1. Resolution ----------------------------------------------------------------
               Column {
-                Text("Export Preset", style = MaterialTheme.typography.labelMedium.copy(color = Color(0xFF475569), fontWeight = FontWeight.Bold))
-                Spacer(modifier = Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  items(ExportPreset.values()) { preset ->
-                    FilterChip(
-                      selected = selectedPreset == preset,
-                      onClick = { applyPreset(preset) },
-                      label = { Text(preset.label) },
-                      colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF059669),
-                        selectedLabelColor = Color.White,
-                        containerColor = Color(0xFFF1F5F9),
-                        labelColor = Color(0xFF334155)
-                      )
-                    )
-                  }
-                }
-                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                  text = if (selectedPreset == ExportPreset.CUSTOM) {
-                    "Manual: ${selectedResolution.label} · ${selectedFps.fps} FPS · ${selectedQuality.label}"
-                  } else {
-                    selectedPreset.description
-                  },
-                  style = MaterialTheme.typography.labelSmall.copy(color = Color(0xFF64748B))
+                  "Resolution",
+                  style = MaterialTheme.typography.labelMedium.copy(
+                    color = Color(0xFF475569),
+                    fontWeight = FontWeight.Bold
+                  )
                 )
-              }
-
-              // Resolution
-              Column {
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                   modifier = Modifier.fillMaxWidth(),
-                  horizontalArrangement = Arrangement.SpaceBetween,
-                  verticalAlignment = Alignment.CenterVertically
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                  Text("Resolution", style = MaterialTheme.typography.labelMedium.copy(color = Color(0xFF475569), fontWeight = FontWeight.Bold))
-                  if (selectedResolution == Resolution.RES_4K || selectedResolution == Resolution.RES_2K) {
-                    Surface(
-                      shape = RoundedCornerShape(4.dp),
-                      color = Color(0xFFFEF3C7)
-                    ) {
-                      Text(
-                        text = "ULTRA HD",
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                        style = MaterialTheme.typography.labelSmall.copy(color = Color(0xFF92400E), fontWeight = FontWeight.Bold, fontSize = 9.sp)
-                      )
-                    }
-                  }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  items(Resolution.values()) { res ->
+                  resolutionChoices.forEach { res ->
                     FilterChip(
                       selected = selectedResolution == res,
-                      onClick = { selectedPreset = ExportPreset.CUSTOM; selectedResolution = res },
-                      label = { Text(res.label) },
-                      colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF2563EB),
-                        selectedLabelColor = Color.White,
-                        containerColor = Color(0xFFF1F5F9),
-                        labelColor = Color(0xFF334155)
-                      )
+                      onClick = {
+                        selectedResolution = res
+                        // Re-sync the bitrate chip to the new resolution's Mbps value at the
+                        // current preset so the displayed Mbps always matches the chosen size.
+                        customBitrateKbps = selectedBitrate.kbpsFor(res)
+                      },
+                      label = { Text(res.shortLabel) },
+                      colors = chipColors(
+                        selected = selectedResolution == res,
+                        selectedContainer = Color(0xFF2563EB),
+                        container = Color(0xFFF1F5F9),
+                        label = Color(0xFF334155),
+                        selectedLabel = Color.White
+                      ),
+                      modifier = Modifier.testTag("export_resolution_${res.name}_btn")
                     )
                   }
                 }
               }
 
-              // Codec Selection
+              // ---- 2. Bitrate -------------------------------------------------------------------
               Column {
-                Text("Video Codec", style = MaterialTheme.typography.labelMedium.copy(color = Color(0xFF475569), fontWeight = FontWeight.Bold))
+                Text(
+                  "Bitrate",
+                  style = MaterialTheme.typography.labelMedium.copy(
+                    color = Color(0xFF475569),
+                    fontWeight = FontWeight.Bold
+                  )
+                )
                 Spacer(modifier = Modifier.height(8.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                  CodecProfile.values().forEach { codec ->
-                    val isSelected = selectedCodec == codec
-                    Surface(
-                      onClick = { selectedPreset = ExportPreset.CUSTOM; selectedCodec = codec },
-                      shape = RoundedCornerShape(8.dp),
-                      color = if (isSelected) Color(0xFFEFF6FF) else Color(0xFFF8FAFC),
-                      border = BorderStroke(1.dp, if (isSelected) Color(0xFF2563EB) else Color(0xFFE2E8F0)),
-                      modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                    ) {
-                      Box(contentAlignment = Alignment.Center) {
-                        Text(
-                          text = when (codec) {
-                            CodecProfile.AUTO -> "Auto"
-                            CodecProfile.H264_AVC -> "H.264"
-                            CodecProfile.H265_HEVC -> "H.265 (4K)"
-                            // Fix #3 (defect P3): VP9 in WebM is the alpha-preserving path. The label
-                            // surfaces it to the user; the planner/muxer/audio switch based on the
-                            // chosen plan's mime, falling back to H.264/MP4 silently when the device
-                            // lacks a VP9 surface encoder.
-                            CodecProfile.VP9_WEBM -> "VP9"
-                          },
-                          style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                            color = if (isSelected) Color(0xFF2563EB) else Color(0xFF334155)
-                          )
-                        )
-                      }
-                    }
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  BitratePreset.values().forEach { preset ->
+                    FilterChip(
+                      selected = selectedBitrate == preset,
+                      onClick = {
+                        selectedBitrate = preset
+                        customBitrateKbps = preset.kbpsFor(selectedResolution)
+                      },
+                      label = { Text(preset.chipLabel(selectedResolution)) },
+                      colors = chipColors(
+                        selected = selectedBitrate == preset,
+                        selectedContainer = Color(0xFF059669),
+                        container = Color(0xFFF1F5F9),
+                        label = Color(0xFF334155),
+                        selectedLabel = Color.White
+                      ),
+                      modifier = Modifier.testTag("export_bitrate_${preset.name}_btn")
+                    )
                   }
                 }
               }
 
-              // Frame Rate
+              // ---- 3. Frame Rate ----------------------------------------------------------------
               Column {
-                Text("Frame Rate", style = MaterialTheme.typography.labelMedium.copy(color = Color(0xFF475569), fontWeight = FontWeight.Bold))
+                Text(
+                  "Frame Rate",
+                  style = MaterialTheme.typography.labelMedium.copy(
+                    color = Color(0xFF475569),
+                    fontWeight = FontWeight.Bold
+                  )
+                )
                 Spacer(modifier = Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  items(FrameRate.values()) { fps ->
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                  FrameRate.values().forEach { fps ->
                     FilterChip(
                       selected = selectedFps == fps,
-                      onClick = { selectedPreset = ExportPreset.CUSTOM; selectedFps = fps },
+                      onClick = { selectedFps = fps },
                       label = { Text("${fps.fps} FPS") },
-                      colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF7C3AED),
-                        selectedLabelColor = Color.White,
-                        containerColor = Color(0xFFF1F5F9),
-                        labelColor = Color(0xFF334155)
-                      )
+                      colors = chipColors(
+                        selected = selectedFps == fps,
+                        selectedContainer = Color(0xFF7C3AED),
+                        container = Color(0xFFF1F5F9),
+                        label = Color(0xFF334155),
+                        selectedLabel = Color.White
+                      ),
+                      modifier = Modifier.testTag("export_fps_${fps.name}_btn")
                     )
-                  }
-                }
-              }
-
-              // Quality
-              Column {
-                Text("Export Quality / Bitrate", style = MaterialTheme.typography.labelMedium.copy(color = Color(0xFF475569), fontWeight = FontWeight.Bold))
-                Spacer(modifier = Modifier.height(8.dp))
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                  items(ExportQuality.values()) { q ->
-                    FilterChip(
-                      selected = selectedQuality == q,
-                      onClick = { selectedPreset = ExportPreset.CUSTOM; selectedQuality = q },
-                      label = { Text(q.label) },
-                      colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Color(0xFF2563EB),
-                        selectedLabelColor = Color.White,
-                        containerColor = Color(0xFFF1F5F9),
-                        labelColor = Color(0xFF334155)
-                      )
-                    )
-                  }
-                }
-
-                if (selectedQuality == ExportQuality.CUSTOM) {
-                  Spacer(modifier = Modifier.height(10.dp))
-                  Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    color = Color(0xFFF8FAFC),
-                    border = BorderStroke(1.dp, Color(0xFFE2E8F0))
-                  ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                      Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                      ) {
-                        Text(
-                          text = "Custom Bitrate",
-                          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold, color = Color(0xFF64748B))
-                        )
-                        Text(
-                          text = "${customBitrateKbps / 1000} Mbps (${customBitrateKbps} Kbps)",
-                          style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, color = Color(0xFF2563EB))
-                        )
-                      }
-                      Slider(
-                        value = customBitrateKbps.toFloat(),
-                        onValueChange = { selectedPreset = ExportPreset.CUSTOM; customBitrateKbps = it.toInt() },
-                        valueRange = 1000f..50000f,
-                        steps = 97,
-                        colors = SliderDefaults.colors(
-                          thumbColor = Color(0xFF2563EB),
-                          activeTrackColor = Color(0xFF2563EB),
-                          inactiveTrackColor = Color(0xFFCBD5E1)
-                        )
-                      )
-                    }
                   }
                 }
               }
 
               HorizontalDivider(color = Color(0xFFE2E8F0))
 
-              // Summary
+              // ---- Summary (single row, no extra cards) -----------------------------------------
               Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -457,9 +336,11 @@ fun ExportScreen(
 
           Button(
             onClick = {
-              Log.i(EXPORT_UI_TAG, "EXPORT_BUTTON_CLICKED source=settings_page preset=${selectedPreset.label} ${config.resolution.label} @ ${config.frameRate.fps}fps")
+              Log.i(EXPORT_UI_TAG, "EXPORT_BUTTON_CLICKED source=settings_page ${config.resolution.label} @ ${config.frameRate.fps}fps bitrate=${config.customBitrateKbps}kbps")
               CrashReport.breadcrumb("export_ui: export button clicked (settings page)")
-              viewModel.activeExportPresetLabel = selectedPreset.label
+              // Diagnostic-only label; the minimal page no longer exposes Fast/Recommended/High Quality,
+              // so the label always reflects the real (resolution × bitrate × fps) selection.
+              viewModel.activeExportPresetLabel = "${config.resolution.shortLabel} · ${selectedBitrate.label} · ${config.frameRate.fps} FPS"
               viewModel.startExport(config)
             },
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB), contentColor = Color.White),
@@ -743,7 +624,7 @@ fun ExportScreen(
               onClick = {
                 Log.i(EXPORT_UI_TAG, "EXPORT_BUTTON_CLICKED source=retry_after_failure")
                 CrashReport.breadcrumb("export_ui: export retry clicked")
-                viewModel.activeExportPresetLabel = selectedPreset.label; viewModel.startExport(config)
+                viewModel.activeExportPresetLabel = "${config.resolution.shortLabel} · ${selectedBitrate.label} · ${config.frameRate.fps} FPS"; viewModel.startExport(config)
               },
               colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2563EB), contentColor = Color.White),
               shape = RoundedCornerShape(12.dp)
@@ -777,6 +658,41 @@ fun ExportScreen(
 
 /** Structured log tag for the export UI layer (engine side uses its own tags). */
 private const val EXPORT_UI_TAG = "ExportUI"
+
+/**
+ * Compact label for the five horizontal [Resolution]s the page exposes — the full [Resolution.label]
+ * (e.g. "Full HD (1080p)") is too long for a chip row. Vertical / square variants keep their full
+ * label since they are not on the minimal page.
+ */
+private val Resolution.shortLabel: String
+  get() = when (this) {
+    Resolution.RES_480P -> "480p"
+    Resolution.RES_720P -> "720p HD"
+    Resolution.RES_1080P -> "1080p FHD"
+    Resolution.RES_2K -> "1440p 2K"
+    Resolution.RES_4K -> "2160p 4K"
+    Resolution.RES_VERTICAL_2K -> "Vertical 2K"
+    Resolution.RES_VERTICAL_4K -> "Vertical 4K"
+    Resolution.RES_SQUARE_2K -> "Square 2K"
+  }
+
+/**
+ * Local FilterChip color helper so each section keeps its own accent (blue / green / purple) —
+ * matches the legacy page's per-section colour coding without pulling in any new dependency.
+ */
+@Composable
+private fun chipColors(
+  selected: Boolean,
+  selectedContainer: Color,
+  container: Color,
+  label: Color,
+  selectedLabel: Color
+) = FilterChipDefaults.filterChipColors(
+  selectedContainerColor = selectedContainer,
+  selectedLabelColor = selectedLabel,
+  containerColor = container,
+  labelColor = label
+)
 
 /**
  * Rasterizes the launcher icon WITHOUT Compose's painterResource.

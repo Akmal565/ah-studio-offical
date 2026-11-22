@@ -132,7 +132,12 @@ enum class EditorToolbarTab {
    * Audio Effects tool (Audio Filters / Character Voice). Its own tab, so it can never be reached
    * through, or replace, the existing Audio / Volume panels.
    */
-  AUDIO_EFFECTS
+  AUDIO_EFFECTS,
+  /**
+   * Flip Tools (flip horizontal / vertical, rotate left / right / 180, reset transform). Its own
+   * tab and panel; never shares or replaces the Edit (Transform) panel's buttons.
+   */
+  FLIP
 }
 
 data class StabilizeAnalysisState(

@@ -56,6 +56,8 @@ data class EditorToolItem(
       "TOOL_VOLUME" -> EditorToolbarTab.VOLUME
       // Audio Effects tool: its own panel; never shares the Audio or Volume tab.
       "TOOL_AUDIO_EFFECTS" -> EditorToolbarTab.AUDIO_EFFECTS
+      // Flip Tools: its own panel; never shares the Edit (Transform) panel.
+      "TOOL_FLIP" -> EditorToolbarTab.FLIP
       "TOOL_MEDIA" -> EditorToolbarTab.MEDIA
       "TOOL_SMART", "TOOL_SMART_TOOLS" -> EditorToolbarTab.SMART
       "TOOL_TRENDING_PACKS", "TOOL_EFFECT_PACKS", "TOOL_ASSET_PACKS", "TOOL_VIDEO_TEMPLATES" -> EditorToolbarTab.ASSET_STORE
@@ -81,6 +83,8 @@ data class EditorToolItem(
     get() = when (actionKey.uppercase()) {
       // Audio Effects: the professional equalizer glyph (material Icons.Default.GraphicEq).
       "TOOL_AUDIO_EFFECTS" -> Icons.Default.GraphicEq
+      // Flip Tools: the horizontal/vertical mirror glyph (same family as the panel's controls).
+      "TOOL_FLIP" -> Icons.Default.Flip
       "TOOL_FILTERS" -> Icons.Default.ColorLens
       "TOOL_EFFECTS" -> Icons.Default.MovieFilter
       "TOOL_ANIMATIONS" -> Icons.Default.Animation
@@ -156,6 +160,9 @@ data class EditorToolItem(
       "layers" -> NavItemThemes.Overlay
       "ai" -> NavItemThemes.AI
       "graphics" -> NavItemThemes.Elements
+      // Flip Tools joins the Edit (transform) visual family; a NEW category key, so no existing
+      // tool's theme is touched.
+      "transform" -> NavItemThemes.Edit
       else -> NavItemThemes.DefaultSlate
     }
 }

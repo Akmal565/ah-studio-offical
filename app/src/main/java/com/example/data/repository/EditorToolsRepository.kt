@@ -19,7 +19,10 @@ class EditorToolsRepository {
     EditorToolItem("tool_master_retouch", "Retouch", "TOOL_MASTER_RETOUCH", "retouch", 104, true),
     // Audio Effects: brand-new tool with its own panel. Appended last, so the existing order of
     // every other navigation item is untouched.
-    EditorToolItem("tool_audio_effects", "Audio Effects", "TOOL_AUDIO_EFFECTS", "audio", 105, true)
+    EditorToolItem("tool_audio_effects", "Audio Effects", "TOOL_AUDIO_EFFECTS", "audio", 105, true),
+    // Flip Tools: brand-new dedicated transform panel (flip H/V + rotate left/right/180 + reset).
+    // Appended last, so the existing order of every other navigation item is untouched.
+    EditorToolItem("tool_flip", "Flip", "TOOL_FLIP", "transform", 106, true)
   )
 
   /**

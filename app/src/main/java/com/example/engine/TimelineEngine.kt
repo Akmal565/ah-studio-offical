@@ -2480,6 +2480,124 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     }
   }
 
+  // --- Flip Tools: rotate-left / rotate-180 / reset-transform -------------------------------
+  // The dedicated Flip tool's controls. flipSelectedClip above and rotateSelectedClip (+90° CW)
+  // are the existing shared transform ops; these three complete the panel's control set with the
+  // SAME targeting order (selection → clip under playhead), the SAME recordHistory undo wiring
+  // and the SAME normalized rotation domain (0..359, always additive, never negative), so preview
+  // (GpuCompositionRenderer) and export (VideoCompositionEngine / ExportOrientationPolicy) render
+  // the exact same state with zero new transform math.
+
+  /** The visual clip the Flip tool controls will target: the explicit video/overlay selection if
+   *  any, else the clip under the playhead — the same resolution order the flip/rotate/reset ops
+   *  use, so what this returns is exactly what the next operation will transform. Null when no
+   *  visual clip is targeted (audio/text selection or an empty timeline). */
+  fun transformTargetClip(): VideoClip? {
+    val selected = _selectedElement.value.takeIf { it != SelectedTrackElement.None }
+      ?: findClipUnderPlayhead()?.let { findTrackElementForClip(it) }
+      ?: SelectedTrackElement.None
+    return when (selected) {
+      is SelectedTrackElement.Video -> _timeline.value.videoClips.find { it.id == selected.clipId }
+      is SelectedTrackElement.Overlay -> _timeline.value.overlayClips.find { it.id == selected.clipId }
+      else -> null
+    }
+  }
+
+  /** Rotates the selected visual clip 90° COUNTER-CLOCKWISE (adds 270°, normalized 0..359).
+   *  Undoable via the existing history; no-op when no visual clip is targeted. */
+  fun rotateSelectedClipLeft() {
+    withStateLock {
+      val selected = _selectedElement.value.takeIf { it != SelectedTrackElement.None }
+        ?: findClipUnderPlayhead()?.let { findTrackElementForClip(it) }
+        ?: SelectedTrackElement.None
+      if (selected is SelectedTrackElement.Video) {
+        recordHistory()
+        val list = _timeline.value.videoClips.map { clip ->
+          if (clip.id == selected.clipId) clip.copy(rotationDegrees = (clip.rotationDegrees + 270) % 360)
+          else clip
+        }
+        _timeline.value = _timeline.value.copy(videoClips = list)
+      } else if (selected is SelectedTrackElement.Overlay) {
+        recordHistory()
+        val list = _timeline.value.overlayClips.map { clip ->
+          if (clip.id == selected.clipId) clip.copy(rotationDegrees = (clip.rotationDegrees + 270) % 360)
+          else clip
+        }
+        _timeline.value = _timeline.value.copy(overlayClips = list)
+      }
+    }
+  }
+
+  /** Rotates the selected visual clip by an ADDITIONAL 180° (normalized 0..359); flip states are
+   *  preserved. Undoable via the existing history; no-op when no visual clip is targeted. */
+  fun rotateSelectedClip180() {
+    withStateLock {
+      val selected = _selectedElement.value.takeIf { it != SelectedTrackElement.None }
+        ?: findClipUnderPlayhead()?.let { findTrackElementForClip(it) }
+        ?: SelectedTrackElement.None
+      if (selected is SelectedTrackElement.Video) {
+        recordHistory()
+        val list = _timeline.value.videoClips.map { clip ->
+          if (clip.id == selected.clipId) clip.copy(rotationDegrees = (clip.rotationDegrees + 180) % 360)
+          else clip
+        }
+        _timeline.value = _timeline.value.copy(videoClips = list)
+      } else if (selected is SelectedTrackElement.Overlay) {
+        recordHistory()
+        val list = _timeline.value.overlayClips.map { clip ->
+          if (clip.id == selected.clipId) clip.copy(rotationDegrees = (clip.rotationDegrees + 180) % 360)
+          else clip
+        }
+        _timeline.value = _timeline.value.copy(overlayClips = list)
+      }
+    }
+  }
+
+  /**
+   * Reset Transform (the Flip tool's reset): restores rotationDegrees = 0, flipHorizontal = false
+   * and flipVertical = false on the selected visual clip. ONLY these three fields change — crop,
+   * position, scale, opacity, adjustments, filters, effects, keyframes, animation, audio and the
+   * timeline placement are untouched. Returns false when there is no visual clip to target; a clip
+   * already at identity is a no-op that records NO history entry (nothing changed, so the undo
+   * history never fills with empty reset steps).
+   */
+  fun resetSelectedClipTransform(): Boolean {
+    withStateLock {
+      val selected = _selectedElement.value.takeIf { it != SelectedTrackElement.None }
+        ?: findClipUnderPlayhead()?.let { findTrackElementForClip(it) }
+        ?: SelectedTrackElement.None
+      return when (selected) {
+        is SelectedTrackElement.Video -> {
+          val clip = _timeline.value.videoClips.find { it.id == selected.clipId } ?: return false
+          if (clip.rotationDegrees == 0 && !clip.flipHorizontal && !clip.flipVertical) return true
+          recordHistory()
+          _timeline.value = _timeline.value.copy(
+            videoClips = _timeline.value.videoClips.map {
+              if (it.id == selected.clipId) {
+                it.copy(rotationDegrees = 0, flipHorizontal = false, flipVertical = false)
+              } else it
+            }
+          )
+          true
+        }
+        is SelectedTrackElement.Overlay -> {
+          val clip = _timeline.value.overlayClips.find { it.id == selected.clipId } ?: return false
+          if (clip.rotationDegrees == 0 && !clip.flipHorizontal && !clip.flipVertical) return true
+          recordHistory()
+          _timeline.value = _timeline.value.copy(
+            overlayClips = _timeline.value.overlayClips.map {
+              if (it.id == selected.clipId) {
+                it.copy(rotationDegrees = 0, flipHorizontal = false, flipVertical = false)
+              } else it
+            }
+          )
+          true
+        }
+        else -> false
+      }
+    }
+  }
+
   // --- Adjustments & Filters ---
 
   fun updateAdjustments(adjustments: VideoAdjustments) {

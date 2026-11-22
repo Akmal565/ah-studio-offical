@@ -23,6 +23,28 @@ class EditorToolsReachabilityTest {
   }
 
   @Test
+  fun flipToolIsRegisteredReachableAndLastInTheRequiredSet() {
+    val flip = repo.getDefaultEditorTools().first { it.actionKey == "TOOL_FLIP" }
+    assertEquals("Flip", flip.name)
+    assertEquals(EditorToolbarTab.FLIP, flip.mappedTab)
+    assertTrue("Flip tool must be navigable", !flip.isHiddenFromNavigation)
+    assertEquals(
+      com.example.domain.model.EditorToolRoute.Panel(EditorToolbarTab.FLIP),
+      flip.resolveRoute()
+    )
+    // Appended after every pre-existing tool: the existing navigation order is untouched.
+    val orders = repo.getDefaultEditorTools().map { it.order }
+    assertEquals(orders.maxOrNull(), flip.order)
+  }
+
+  @Test
+  fun requiredToolsIncludeFlipForLegacyRemoteLists() {
+    val remote = listOf(EditorToolItem("tool_text", "Text", "TOOL_TEXT", "text", 1, true))
+    val merged = repo.withRequiredTools(remote)
+    assertTrue(merged.any { it.actionKey == "TOOL_FLIP" && it.mappedTab == EditorToolbarTab.FLIP })
+  }
+
+  @Test
   fun remoteListMissingToolsStillGetsRequiredTools() {
     val remote = listOf(EditorToolItem("tool_text", "Text", "TOOL_TEXT", "text", 1, true))
     val merged = repo.withRequiredTools(remote)
@@ -77,7 +99,9 @@ class EditorToolsReachabilityTest {
       // Frame-level reverse tool panel (dedicated nav button + registry key).
       "TOOL_REVERSE",
       // Audio Effects tool: its own tab + its own panel.
-      "TOOL_AUDIO_EFFECTS"
+      "TOOL_AUDIO_EFFECTS",
+      // Flip Tools: its own tab + its own panel.
+      "TOOL_FLIP"
     )
     val reached = keys.mapNotNull { tool(it).mappedTab }.toSet()
     assertEquals(EditorToolbarTab.values().toSet(), reached)

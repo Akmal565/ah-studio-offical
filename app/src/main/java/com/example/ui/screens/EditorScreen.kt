@@ -1291,6 +1291,11 @@ fun EditorScreen(
                 onDismiss = { viewModel.setActiveToolbarTab(null) }
               )
               activeTab == EditorToolbarTab.EDIT -> EditToolPanel(viewModel)
+              activeTab == EditorToolbarTab.FLIP -> com.example.ui.components.flip.FlipToolPanel(
+                viewModel = viewModel,
+                modifier = Modifier.fillMaxWidth().height(maxToolPanelHeight),
+                onClose = { viewModel.setActiveToolbarTab(null) }
+              )
               activeTab == EditorToolbarTab.TRIM -> VideoTrimmingToolPanel(
                 viewModel = viewModel,
                 onDismiss = { viewModel.setActiveToolbarTab(null) }

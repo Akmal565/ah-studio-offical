@@ -290,4 +290,89 @@ class FlipToolsTest {
     assertFalse(out.flipHorizontal)
     assertFalse(out.flipVertical)
   }
+
+  // ---- Preview-renderer contracts (regression: flip did nothing on images / overlays) ----------
+  //
+  // The Flip Tool's committed state lives on the clip. The GPU compositor
+  // (GpuCompositionRenderer.overlayDrawMatrix / main-clip matrix) reads those fields, but the
+  // non-compositor preview path (Compose graphicsLayer in EditorScreen /
+  // InteractiveTransformOverlay) and the canvas fallback (VideoCompositionEngine.drawOverlay)
+  // ALSO have to read them, otherwise a flip / rotate on an image or an overlay did nothing
+  // visibly until some other effect switched the compositor on. These tests pin the contracts
+  // those renderers rely on so a future refactor cannot silently drop the read again.
+
+  @Test fun flipChangeIsNotALookOnlyChangeSoThePreviewIsRebuilt() {
+    // PreviewLookPolicy.isLookOnlyChange decides whether the player path is rebuilt (false)
+    // or only its look is replaced (true). A flip changes clip geometry, so it must NOT be
+    // treated as look-only — otherwise the AsyncImage / TextureView would keep its old
+    // matrix and the flip would not appear in the non-compositor preview path.
+    val before = Timeline(videoClips = listOf(video("a", 0, 5_000)))
+    val after = before.copy(
+      videoClips = before.videoClips.map { it.copy(flipHorizontal = true) }
+    )
+    assertFalse(
+      com.example.engine.effects.media3.PreviewLookPolicy.isLookOnlyChange(before, after)
+    )
+  }
+
+  @Test fun rotationChangeIsNotALookOnlyChangeSoThePreviewIsRebuilt() {
+    val before = Timeline(videoClips = listOf(video("a", 0, 5_000)))
+    val after = before.copy(
+      videoClips = before.videoClips.map { it.copy(rotationDegrees = 90) }
+    )
+    assertFalse(
+      com.example.engine.effects.media3.PreviewLookPolicy.isLookOnlyChange(before, after)
+    )
+  }
+
+  @Test fun overlayFlipChangeIsNotALookOnlyChange() {
+    // Same contract for overlay clips: a flip on an overlay must rebuild the preview, not be
+    // silently swallowed as a look-only change.
+    val overlay = video("o", 0, 5_000)
+    val before = Timeline(overlayClips = listOf(overlay))
+    val after = before.copy(
+      overlayClips = before.overlayClips.map { it.copy(flipVertical = true) }
+    )
+    assertFalse(
+      com.example.engine.effects.media3.PreviewLookPolicy.isLookOnlyChange(before, after)
+    )
+  }
+
+  @Test fun composedOverlayRetainsClipFlipAndRotationForRenderers() {
+    // The GPU compositor, the Compose preview overlay Box and the canvas fallback all read
+    // flipHorizontal / flipVertical / rotationDegrees off ComposedOverlay.clip. The evaluator
+    // stores the live clip reference, so the committed transform travels with the composed
+    // frame; this test pins that contract so a future evaluator change cannot break the link.
+    val overlay = video("o", 0, 5_000).copy(
+      flipHorizontal = true, flipVertical = true, rotationDegrees = 90
+    )
+    val tl = Timeline(overlayClips = listOf(overlay))
+    val frame = com.example.engine.timeline.TimelineEvaluator().evaluate(tl, 0L)
+    val composed = frame.activeOverlays.single()
+    assertEquals("o", composed.clip.id)
+    assertTrue(composed.clip.flipHorizontal)
+    assertTrue(composed.clip.flipVertical)
+    assertEquals(90, composed.clip.rotationDegrees)
+  }
+
+  @Test fun imageClipRetainsFlipAndRotationForNonCompositorPreview() {
+    // The Compose preview's AsyncImage branch (EditorScreen) reads flipHorizontal /
+    // flipVertical / rotationDegrees off the activeClip (an image = VideoClip with
+    // isVideo = false). The engine must keep those fields on the clip instance the preview
+    // resolves — selecting, flipping and rotating an image must leave all three fields
+    // visible on the clip the preview reads.
+    val image = video("img", 0, 5_000).copy(isVideo = false)
+    val e = engine(Timeline(videoClips = listOf(image)))
+    e.selectElement(SelectedTrackElement.Video("img"))
+
+    e.flipSelectedClip(horizontal = true)
+    e.flipSelectedClip(horizontal = false)
+    e.rotateSelectedClip()
+
+    val out = e.timeline.value.videoClips.single()
+    assertFalse(out.isVideo) // still an image
+    assertTrue(out.flipHorizontal)
+    assertTrue(out.flipVertical)
+    assertEquals(90, out.rotationDegrees)
+  }
 }

@@ -253,9 +253,19 @@ class VideoCompositionEngine(private val context: Context) {
 
         val overlayMatrix = Matrix()
         overlayMatrix.postTranslate(-overlayBitmap.width / 2f, -overlayBitmap.height / 2f)
-        overlayMatrix.postRotate(composedOverlay.rotation)
-        val overlayScaleX = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleX * 0.5f
-        val overlayScaleY = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleY * 0.5f
+        // Match the GPU compositor's overlay matrix (GpuCompositionRenderer.overlayDrawMatrix):
+        // the Flip Tool / Rotate ops commit rotationDegrees + flipHorizontal / flipVertical on
+        // the clip itself, NOT on its keyframes. The keyframe rotation (composedOverlay.rotation)
+        // is composed with the clip's committed rotationDegrees, and the flip sign rides on the
+        // scale (matching the GPU's translate -> rotate -> scale matrix order). Without this the
+        // canvas fallback's overlay drew an un-flipped / un-rotated picture while the GPU path
+        // drew the committed transform, breaking preview/export parity for overlays.
+        val overlayClip = composedOverlay.clip
+        val overlayFlipX = if (overlayClip.flipHorizontal) -1f else 1f
+        val overlayFlipY = if (overlayClip.flipVertical) -1f else 1f
+        overlayMatrix.postRotate((composedOverlay.rotation + overlayClip.rotationDegrees) % 360f)
+        val overlayScaleX = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleX * 0.5f * overlayFlipX
+        val overlayScaleY = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleY * 0.5f * overlayFlipY
         overlayMatrix.postScale(overlayScaleX, overlayScaleY)
 
         val targetX = (canvasWidth / 2f) + (composedOverlay.posX * canvasWidth / 2f)

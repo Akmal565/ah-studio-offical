@@ -317,23 +317,33 @@ fun InteractiveTransformOverlay(
             y = centerYDp - (baseHeightDp / 2f)
           )
           .size(baseWidthDp, baseHeightDp)
-          .scale(kf.scale)
-          .rotate(kf.rotation)
-          // Opacity + real 3D (perspective rotate/depth) parity with the export renderer: the
-          // same InterpolatedClipTransform fields the GPU pipeline consumes, approximated with
-          // the Compose camera (same model, see Perspective3D docs).
+          // Flip Tool / Rotate ops commit flipHorizontal / flipVertical / rotationDegrees on
+          // the overlay clip itself (NOT on its keyframes). The GPU compositor reads those same
+          // three fields when it is active, but the Compose preview path below (TextureView for
+          // video overlays, AsyncImage for image overlays) did not honour them — a flip or
+          // rotate on an overlay did nothing visibly until some other effect switched the
+          // compositor on. Merging scale + rotate + 3D + flip into ONE graphicsLayer keeps the
+          // GPU's matrix order (translate -> rotate -> scale, scale carries the flip sign) so
+          // the non-compositor preview matches the compositor exactly: the flip rides on scale
+          // (applied first), the combined rotation (kf.rotation + clip.rotationDegrees) is
+          // applied after, identical to the export renderer's `R * S * P` maths.
           .graphicsLayer {
             alpha = kf.opacity.coerceIn(0f, 1f)
+            val flipScaleX = if (overlay.flipHorizontal) -1f else 1f
+            val flipScaleY = if (overlay.flipVertical) -1f else 1f
+            val clipRotationDegrees = overlay.rotationDegrees.toFloat()
+            var depthScale = 1f
             if (kf.has3D) {
               rotationX = kf.rotationX
               rotationY = kf.rotationY
               cameraDistance = (kf.perspective.coerceAtLeast(0.5f) * parentHeightPx * 0.5f) / this.density
               if (kf.depthZ != 0f) {
-                val depthScale = kf.perspective / (kf.perspective - kf.depthZ).coerceAtLeast(0.1f)
-                scaleX = depthScale
-                scaleY = depthScale
+                depthScale = kf.perspective / (kf.perspective - kf.depthZ).coerceAtLeast(0.1f)
               }
             }
+            scaleX = kf.scale * depthScale * flipScaleX
+            scaleY = kf.scale * depthScale * flipScaleY
+            rotationZ = kf.rotation + clipRotationDegrees
           }
           .clip(RoundedCornerShape(8.dp))
           .background(if (renderOverlayMedia) Color(0xFF1E293B) else Color.Transparent)

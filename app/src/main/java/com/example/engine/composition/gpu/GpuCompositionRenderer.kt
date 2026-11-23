@@ -2155,7 +2155,14 @@ class GpuCompositionRenderer(private val context: Context) {
     val flipX = if (clip.flipHorizontal) -clip.cropScale else clip.cropScale
     val flipY = if (clip.flipVertical) -clip.cropScale else clip.cropScale
 
-    val totalRot = ((naturalRot.toFloat() + overlay.rotation) % 360f + 360f) % 360f
+    // The Flip Tool / Rotate ops commit rotationDegrees on the clip itself, NOT on its
+    // keyframes. The main-clip path above already composes `clip.rotationDegrees + kf.rotation`
+    // (line ~1860); the overlay path used `overlay.rotation` (keyframe rotation) ONLY, so a
+    // Flip-Tool rotate on an overlay was silently dropped whenever the compositor drew it.
+    // Adding `clip.rotationDegrees` here makes the overlay matrix match the main-clip matrix
+    // (naturalRot + clip.rotationDegrees + kf.rotation), so preview/export agree and the
+    // Flip Tool's rotate left/right/180/reset work for overlays as well as for the main clip.
+    val totalRot = ((naturalRot.toFloat() + clip.rotationDegrees.toFloat() + overlay.rotation) % 360f + 360f) % 360f
     val isTransposed = (totalRot == 90f || totalRot == 270f)
 
     val baseScaleX = screenFitX * overlay.scaleX * 0.5f * flipX

@@ -2327,9 +2327,23 @@ fun VideoPreviewSurface(
                   }
                 }
 
-                scaleX = baseScaleX * depthScale * effectMotion.scaleX * (pose?.scale ?: 1f)
-                scaleY = baseScaleY * depthScale * effectMotion.scaleY * (pose?.scale ?: 1f)
-                rotationZ = baseRot + effectMotion.rotation + (pose?.rotationDeg ?: 0f)
+                // Flip Tool / Rotate ops commit flipHorizontal / flipVertical / rotationDegrees
+                // on the clip itself (NOT on keyframes). The GPU compositor reads those same
+                // three fields when it is active, but when no effect switches the compositor on
+                // the preview is drawn by the player path / AsyncImage / SyntheticClipPreview
+                // below this graphicsLayer — and they did not honour the clip's transform, so a
+                // flip or rotate on an image (or a plain video with no effects) did nothing
+                // visibly. Composing them into this layer (negative scale for flips, additive
+                // degrees for rotation) makes the non-compositor preview match the compositor's
+                // matrix (translate -> rotate -> scale, scale carries the flip sign) exactly, so
+                // flip/rotate changes are visible the very next frame in BOTH render paths.
+                val flipScaleX = if (activeClip?.flipHorizontal == true) -1f else 1f
+                val flipScaleY = if (activeClip?.flipVertical == true) -1f else 1f
+                val clipRotationDegrees = activeClip?.rotationDegrees?.toFloat() ?: 0f
+
+                scaleX = baseScaleX * depthScale * effectMotion.scaleX * (pose?.scale ?: 1f) * flipScaleX
+                scaleY = baseScaleY * depthScale * effectMotion.scaleY * (pose?.scale ?: 1f) * flipScaleY
+                rotationZ = baseRot + effectMotion.rotation + (pose?.rotationDeg ?: 0f) + clipRotationDegrees
                 translationX = baseTransX + effectMotion.translationX * size.width + (pose?.translateX ?: 0f) * size.width
                 translationY = baseTransY + effectMotion.translationY * size.height + (pose?.translateY ?: 0f) * size.height
                 alpha = (baseAlpha * effectMotion.alpha * (pose?.opacity ?: 1f)).coerceIn(0f, 1f)

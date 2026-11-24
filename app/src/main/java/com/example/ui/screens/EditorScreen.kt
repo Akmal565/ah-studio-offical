@@ -46,11 +46,13 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -760,9 +762,10 @@ fun EditorScreen(
                   radius = cutoutBrushTool.radius,
                 )
               },
+              // Must sit on EXACTLY the preview canvas rect: same contain-size rule as the canvas
+              // (previewCanvasSize), otherwise the brush lands off the pixels it paints.
               modifier = Modifier
-                .fillMaxHeight(0.98f)
-                .aspectRatio(aspectRatio.ratio)
+                .previewCanvasSize(aspectRatio.ratio)
                 .testTag("cutout_brush_overlay")
             )
           }
@@ -783,9 +786,9 @@ fun EditorScreen(
             onUpdateRegion = { viewModel.updateTrackingRegion(it) },
             onSelectDetection = { viewModel.selectLiveDetection(it) },
             onAttach = { viewModel.attachTrackingToLayer(it) },
+            // Same contain-size rule as the preview canvas, for the same reason as the brush.
             modifier = Modifier
-              .fillMaxHeight(0.98f)
-              .aspectRatio(aspectRatio.ratio, matchHeightConstraintsFirst = true)
+              .previewCanvasSize(aspectRatio.ratio)
               .testTag("motion_tracking_preview_overlay")
           )
         }
@@ -2238,7 +2241,12 @@ fun VideoPreviewSurface(
 
   Card(
     modifier = modifier
-      .aspectRatio(aspectRatio.ratio, matchHeightConstraintsFirst = true)
+      // Contain-size the project canvas in whatever area the editor gives it (see
+      // previewCanvasSize): the canvas is the whole frame, never a centre-cropped part of it.
+      // `Modifier.aspectRatio(..., matchHeightConstraintsFirst = true)` was used here and sized a
+      // 16:9 canvas to the full available HEIGHT, i.e. ~2x the available width - the overflow was
+      // clipped, so the first clip appeared zoomed out / smaller than its correct display size.
+      .previewCanvasSize(aspectRatio.ratio)
       .clip(RoundedCornerShape(12.dp))
       .border(1.dp, StudioBorder, RoundedCornerShape(12.dp)),
     colors = CardDefaults.cardColors(containerColor = Color(timeline.canvasBackgroundColor))
@@ -3736,23 +3744,75 @@ private fun applyTextureViewAspectFit(
   val viewH = tv.height.toFloat()
   if (viewW <= 0f || viewH <= 0f || videoWidth <= 0 || videoHeight <= 0) return
 
-  val viewRatio = viewW / viewH
-  val videoRatio = videoWidth.toFloat() / videoHeight.toFloat()
-
-  var scaleX = 1f
-  var scaleY = 1f
-
-  if (videoRatio > viewRatio) {
-    // Video is wider than canvas -> letterbox top & bottom
-    scaleY = viewRatio / videoRatio
-  } else {
-    // Video is taller than canvas -> pillarbox left & right
-    scaleX = videoRatio / viewRatio
-  }
+  // Contain fit (FIT), from the ONE shared rule: the picture is shown completely and centred, the
+  // axis with room to spare letters. It is the same maths the GPU compositor applies to the main
+  // layer (`screenFitX/Y` in GpuCompositionRenderer), so the player path and the compositor put the
+  // first clip at the same size in the same canvas - no preview/export scaling drift.
+  val (scaleX, scaleY) = com.example.domain.model.PreviewFit.fitAxes(
+    contentWidth = videoWidth.toFloat(),
+    contentHeight = videoHeight.toFloat(),
+    boxWidth = viewW,
+    boxHeight = viewH
+  )
 
   val matrix = Matrix()
   matrix.setScale(scaleX, scaleY, viewW / 2f, viewH / 2f)
   tv.setTransform(matrix)
+}
+
+/**
+ * Sizes this node to the largest box of [aspectRatio] that fits the incoming constraints, i.e. the
+ * contain layout, instead of asking `Modifier.aspectRatio()` to guess which incoming constraint is
+ * the meaningful one.
+ *
+ * `Modifier.aspectRatio(ratio, matchHeightConstraintsFirst = true)` matches the HEIGHT first and
+ * derives the width from the ratio. In a portrait editor that width is wider than the screen, so
+ * for a 16:9 project the node was laid out at ~811x456 dp inside a 393 dp wide preview area: the
+ * parent centres it and the left/right thirds are simply clipped away, which is the reported
+ * "first clip looks zoomed out / smaller than normal". This modifier cannot overflow: it takes the
+ * smaller of (area width, area height x ratio) and derives the other axis from it, which is exactly
+ * [com.example.domain.model.PreviewFit.containSize].
+ *
+ * If the parent gives no size on one axis (an unbounded axis cannot contain anything, or a first
+ * measurement pass reports zero), the ratio is resolved against the axis that IS bounded so no state
+ * can collapse the preview to nothing. That is the same base rule `aspectRatio()` would have used,
+ * not a second sizing policy.
+ */
+private fun Modifier.previewCanvasSize(aspectRatio: Float): Modifier {
+  val safeAspect = if (aspectRatio.isFinite() && aspectRatio > 0f) aspectRatio else 1f
+  return this.then(
+    Modifier.layout { measurable, constraints ->
+      val areaIsBounded =
+        constraints.maxWidth != Constraints.Infinity && constraints.maxHeight != Constraints.Infinity
+      val (fitWidth, fitHeight) = if (areaIsBounded) {
+        com.example.domain.model.PreviewFit.containSize(
+          areaWidth = constraints.maxWidth.toFloat(),
+          areaHeight = constraints.maxHeight.toFloat(),
+          aspect = safeAspect
+        )
+      } else {
+        // An unbounded axis cannot contain anything: resolve the ratio against the real one instead
+        // of inventing a size (this is the `aspectRatio()` fallback, not a second layout rule).
+        0f to 0f
+      }
+      val width: Int
+      val height: Int
+      if (fitWidth >= 1f && fitHeight >= 1f) {
+        width = kotlin.math.round(fitWidth).toInt()
+        height = kotlin.math.round(fitHeight).toInt()
+      } else if (constraints.maxWidth != Constraints.Infinity) {
+        width = constraints.maxWidth
+        height = kotlin.math.round(constraints.maxWidth / safeAspect).toInt().coerceAtLeast(0)
+      } else {
+        width = kotlin.math.round(constraints.maxHeight * safeAspect).toInt().coerceAtLeast(0)
+        height = constraints.maxHeight
+      }
+      val placeable = measurable.measure(
+        Constraints.fixed(width.coerceAtLeast(0), height.coerceAtLeast(0))
+      )
+      layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+    }
+  )
 }
 
 @Composable

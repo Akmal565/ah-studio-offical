@@ -34,6 +34,9 @@ SOURCES=(
   # production: pure Kotlin only (no android.* / androidx.* imports)
   "$MAIN/com/example/domain/model/TimelineModels.kt"
   "$MAIN/com/example/domain/model/ProjectSettings.kt"
+  # Preview canvas / clip FIT geometry: the rule that sizes the editor preview and the first clip
+  # inside it (pure Kotlin - the bug it pins was a Compose layout overflow, see PreviewFitTest).
+  "$MAIN/com/example/domain/model/PreviewFit.kt"
   "$MAIN/com/example/domain/model/ClipMotion.kt"
   "$MAIN/com/example/domain/model/AudioEffectsToolState.kt"
   "$MAIN/com/ahstudio/animation/math/AnimMath.kt"
@@ -133,6 +136,7 @@ SOURCES=(
   "$TEST/com/example/engine/composition/ChromaKeyMathTest.kt"
   "$TEST/com/example/engine/composition/ChromaKeyResolverTest.kt"
   "$TEST/com/example/engine/composition/CompositionLookResolverTest.kt"
+  "$TEST/com/example/domain/model/PreviewFitTest.kt"
   "$TEST/com/ahstudio/color/LutAtlasLayoutTest.kt"
   "$TEST/com/example/engine/effects/media3/PreviewGraphDecisionTest.kt"
   "$TEST/com/example/engine/ai/cutout/MaskDecodingTest.kt"
@@ -224,6 +228,7 @@ echo "== running tests"
   com.example.engine.composition.ChromaKeyMathTest \
   com.example.engine.composition.ChromaKeyResolverTest \
   com.example.engine.composition.CompositionLookResolverTest \
+  com.example.domain.model.PreviewFitTest \
   com.ahstudio.color.LutAtlasLayoutTest \
   com.example.engine.effects.media3.PreviewGraphDecisionTest \
   com.example.engine.ai.cutout.MaskDecodingTest \

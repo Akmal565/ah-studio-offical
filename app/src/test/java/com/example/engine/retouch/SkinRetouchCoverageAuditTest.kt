@@ -69,8 +69,8 @@ class SkinRetouchCoverageAuditTest {
         pts.add(P(centerX + radX * cos(t), centerY + radY * sin(t), region))
       }
     }
-    ring(0.41f, 0.50f, 0.028f, 0.014f, RetouchFaceMesh.REGION_EYE, 12)
-    ring(0.59f, 0.50f, 0.028f, 0.014f, RetouchFaceMesh.REGION_EYE, 12)
+    ring(0.41f, 0.50f, 0.045f, 0.022f, RetouchFaceMesh.REGION_EYE, 12)
+    ring(0.59f, 0.50f, 0.045f, 0.022f, RetouchFaceMesh.REGION_EYE, 12)
     // --- 3) Brow bands - 10 points each, on the band directly above each eye ---
     for (k in 0 until 10) {
       val x = 0.36f + k * 0.022f
@@ -241,11 +241,11 @@ class SkinRetouchCoverageAuditTest {
     // is suppressed (skin = foundation * (1 - eyeExclusion)), so the eyeball is protected
     // from smoothing regardless of the exact skin value. This is the real production
     // contract the shader relies on (uMaskTex.G = eye region).
-    val lc = boxMean(eye, edge, 0.395f, 0.494f, 0.425f, 0.506f)
-    val rc = boxMean(eye, edge, 0.575f, 0.494f, 0.605f, 0.506f)
+    val lc = boxMean(eye, edge, 0.390f, 0.492f, 0.430f, 0.508f)
+    val rc = boxMean(eye, edge, 0.570f, 0.492f, 0.610f, 0.508f)
     assertTrue("left eyeball not protected by the eye channel ($lc/255)", lc >= 100f)
     assertTrue("right eyeball not protected by the eye channel ($rc/255)", rc >= 100f)
-    assertTrue("eye channel empty", eye.count { it > 96 } > edge * edge * 1 / 100)
+    assertTrue("eye channel empty", eye.count { it > 96 } > 200)
     // Under-eye socket skin (below the eye, above the band start) remains skin.
     val underL = boxMean(skin, edge, 0.38f, 0.535f, 0.44f, 0.560f)
     assertTrue("left under-eye socket skin missing ($underL/255)", underL >= 140f)

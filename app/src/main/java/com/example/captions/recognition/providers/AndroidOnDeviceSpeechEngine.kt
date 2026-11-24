@@ -89,16 +89,18 @@ class AndroidOnDeviceSpeechEngine(
 
     val prep = AudioPreprocessor()
     val vad = EnergyVad()
+    val resampler = com.ahstudio.captions.audio.StreamingLinearResampler(pcm.sampleRateHz, SAMPLE_RATE)
     var buf = FloatArray(SAMPLE_RATE * 10)
     var len = 0
     val regions = ArrayList<SpeechRegion>()
     pcm.chunks.collect { raw ->
       currentCoroutineContext().ensureActive()
+      resampler.updateSourceRate(raw.sampleRateHz)
       val rateChunk = if (raw.sampleRateHz == SAMPLE_RATE) {
         raw
       } else {
         AudioChunk(
-          samples = LinearResampler(raw.sampleRateHz, SAMPLE_RATE).process(raw.samples),
+          samples = resampler.process(raw.samples),
           startMicros = raw.startMicros,
           sampleRateHz = SAMPLE_RATE
         )

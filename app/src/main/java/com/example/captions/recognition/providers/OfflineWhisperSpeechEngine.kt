@@ -206,17 +206,19 @@ class OfflineWhisperSpeechEngine(
     val prepFeed = AudioPreprocessor(maxGain = 2.0f)
     val prep = AudioPreprocessor()
     val vad = EnergyVad()
+    val resampler = com.ahstudio.captions.audio.StreamingLinearResampler(pcm.sampleRateHz, WHISPER_RATE)
     var buf = FloatArray(WHISPER_RATE * 10)
     var totalSamples = 0
     val regions = ArrayList<SpeechRegion>()
 
     pcm.chunks.collect { raw ->
       currentCoroutineContext().ensureActive()
+      resampler.updateSourceRate(raw.sampleRateHz)
       val rateAdjusted = if (raw.sampleRateHz == WHISPER_RATE) {
         raw
       } else {
         AudioChunk(
-          samples = LinearResampler(raw.sampleRateHz, WHISPER_RATE).process(raw.samples),
+          samples = resampler.process(raw.samples),
           startMicros = raw.startMicros,
           sampleRateHz = WHISPER_RATE
         )

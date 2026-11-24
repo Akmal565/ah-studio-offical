@@ -115,6 +115,26 @@ class OfflineAutoCaptionsLogicTest {
   }
 
   @Test
+  fun streamingResamplerProcessRetainsPhaseAcrossIrregularBlocks() {
+    val rateIn = 48_000
+    val rateOut = 16_000
+    val input = FloatArray(rateIn * 4) { i ->
+      (0.7 * sin(2.0 * PI * 330.0 * i / rateIn)).toFloat()
+    }
+    val resampler = StreamingLinearResampler(rateIn, rateOut)
+    val blockSizes = intArrayOf(1_001, 2_047, 521, 3_333, 97)
+    var cursor = 0
+    var block = 0
+    var count = 0
+    while (cursor < input.size) {
+      val end = (cursor + blockSizes[block++ % blockSizes.size]).coerceAtMost(input.size)
+      count += resampler.process(input.copyOfRange(cursor, end)).size
+      cursor = end
+    }
+    assertTrue("Chunked API must retain streaming phase (got $count samples)", abs(count - rateOut * 4) <= 2)
+  }
+
+  @Test
   fun vadSpeechChunkerStripsDeadAirAndSplitsLongMonologuesCleanly() {
     val rate = 16_000
     val samples = FloatArray(40 * rate)

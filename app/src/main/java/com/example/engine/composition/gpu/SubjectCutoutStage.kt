@@ -123,6 +123,13 @@ class SubjectCutoutStage {
     /** Reusable scratch buffer for the viewport-resolution mask (never allocated per frame). */
     var clipMaskScratch: ByteArray? = null
 
+    /**
+     * A 1x1 fully-opaque texture for the COLOUR-KEY path. The shader never samples it (the matte
+     * comes from the picture's own colours) but the sampler still has to be COMPLETE, or the driver
+     * is free to return undefined values for the whole draw.
+     */
+    var keyMaskTex = 0
+
     var lastRequestNs = 0L
     /** Last time an external consumer (subject effects) asked for this clip's mask. */
     var lastEnsureNs = 0L
@@ -197,6 +204,11 @@ class SubjectCutoutStage {
   private var uBrush = 0
   private var uBrushOn = 0
   private var uMaskShift = 0
+  // Colour-key uniforms (see CUT_FS): the matte is computed from the picture's own colours.
+  private var uKeyEnabled = 0
+  private var uKeyColor = 0
+  private var uKeyTolerance = 0
+  private var uKeySoftness = 0
 
   // brush rasterisation program
   private var brushProgram = 0
@@ -248,9 +260,14 @@ class SubjectCutoutStage {
     clipPlacement: FloatArray? = null,
   ): Int {
     if (disabled || clipId == null || params == null || srcTex <= 0 || width <= 0 || height <= 0) return srcTex
+    // The colour-key path needs no model at all, so an unavailable segmenter must not switch it off.
+    val modelUnavailable =
+      SubjectCutoutRegistry.status.value == CutoutStatus.UNAVAILABLE && !SubjectMaskWorker.isAvailable
+    val keyThisFrame = params.usesColorKey ||
+      (params.method == BgRemoveParams.METHOD_AUTO && modelUnavailable)
     // Same bundled-model relaxation as ensureMask(): the stage's UNAVAILABLE latch must not
     // permanently disable background removal when the bundled offline model still works.
-    if (SubjectCutoutRegistry.status.value == CutoutStatus.UNAVAILABLE && !SubjectMaskWorker.isAvailable) return srcTex
+    if (modelUnavailable && !keyThisFrame) return srcTex
 
     val prevFbo = IntArray(1); GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0)
     val prevViewport = IntArray(4); GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, prevViewport, 0)
@@ -290,6 +307,24 @@ class SubjectCutoutStage {
       val slot = slots.getOrPut(clipId) { Slot() }
       maintainSlotEpoch(slot, epoch, clipId)
       notePlaybackStep(slot, frameKeyUs)
+
+      // ---- COLOUR-KEY path (no model, no stored matte) ---------------------------------------
+      // The matte is a pure function of the picture's own pixels and the clip's key settings, both of
+      // which are part of the clip. That makes it the same in the preview and the export, valid at
+      // every timeline position, and instant to re-evaluate when a tolerance slider moves.
+      if (keyThisFrame) {
+        return applyColorKey(
+          slot = slot,
+          params = params,
+          srcTex = srcTex,
+          width = width,
+          height = height,
+          isBaseLayer = isBaseLayer,
+          bgTextureId = bgTextureId,
+          bgWidth = bgWidth,
+          bgHeight = bgHeight,
+        )
+      }
 
       // ---- CLIP-LEVEL (still image) path ------------------------------------------------------
       // Nothing below this branch is position dependent: one stored matte is applied to the same
@@ -390,6 +425,100 @@ class SubjectCutoutStage {
   // ---------------------------------------------------------------------------------------------
   // CLIP-LEVEL matte (persistent still-image background removal)
   // ---------------------------------------------------------------------------------------------
+
+  /**
+   * Applies the COLOUR-KEY matte to this frame.
+   *
+   * No model and no stored matte are involved: `CUT_FS` computes the matte from the picture's own
+   * colours (`keyConfidence`), then runs exactly the same refinement (cut point, feather, expand,
+   * hair, decontaminate, brush) and the same background compositing as the model path. That is what
+   * keeps a logo, a line of type or a plain-white product photo inside the SAME pass, with the SAME
+   * preview/export parity, instead of a second, divergent implementation.
+   *
+   * The mask texture is the 1x1 opaque placeholder because the shader does not sample it in key
+   * mode - but the sampler must be complete. `slot.maskWidth/Height` are set to the frame size so
+   * `uMaskTexel` (the expand/contract ring radius) is expressed in FRAME pixels, which is what the
+   * ring needs when the matte is computed per pixel.
+   */
+  private fun applyColorKey(
+    slot: Slot,
+    params: BgRemoveParams,
+    srcTex: Int,
+    width: Int,
+    height: Int,
+    isBaseLayer: Boolean,
+    bgTextureId: Int,
+    bgWidth: Int,
+    bgHeight: Int,
+  ): Int {
+    ensureGl()
+    val keyTex = ensureKeyMaskTexture(slot)
+    if (keyTex == 0) return srcTex
+    val savedMaskTex = slot.maskTex
+    val savedW = slot.maskWidth
+    val savedH = slot.maskHeight
+    val savedHas = slot.hasMask
+    val savedBucket = slot.maskBucket
+    val savedKey = slot.maskKeyUs
+    val savedAlpha = slot.lastAlpha
+    return try {
+      slot.maskTex = keyTex
+      slot.maskWidth = width
+      slot.maskHeight = height
+      slot.hasMask = true
+      // The clip-level bucket disables motion compensation on the mask (there is no mask to move).
+      slot.maskBucket = CLIP_LEVEL_BUCKET
+      slot.maskKeyUs = CLIP_LEVEL_KEY_US
+      slot.lastAlpha = null
+      cut(
+        slot = slot,
+        p = params,
+        srcTex = srcTex,
+        width = width,
+        height = height,
+        isBaseLayer = isBaseLayer,
+        bgTextureId = bgTextureId,
+        bgWidth = bgWidth,
+        bgHeight = bgHeight,
+        frameKeyUs = CLIP_LEVEL_KEY_US,
+        propagateMotion = false,
+      )
+      slot.out.getTextureId()
+    } finally {
+      slot.maskTex = savedMaskTex
+      slot.maskWidth = savedW
+      slot.maskHeight = savedH
+      slot.hasMask = savedHas
+      slot.maskBucket = savedBucket
+      slot.maskKeyUs = savedKey
+      slot.lastAlpha = savedAlpha
+    }
+  }
+
+  /** Creates the 1x1 opaque placeholder once per slot (see [applyColorKey]). */
+  private fun ensureKeyMaskTexture(slot: Slot): Int {
+    if (slot.keyMaskTex != 0) return slot.keyMaskTex
+    val ids = IntArray(1)
+    GLES20.glGenTextures(1, ids, 0)
+    slot.keyMaskTex = ids[0]
+    if (slot.keyMaskTex == 0) return 0
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, slot.keyMaskTex)
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+    GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+    val buffer = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+    buffer.put(byteArrayOf(-1, -1, -1, -1)) // 255,255,255,255
+    buffer.position(0)
+    GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+    GLES20.glTexImage2D(
+      GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0,
+      GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buffer
+    )
+    GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+    return slot.keyMaskTex
+  }
 
   /**
    * Applies the clip's STORED matte to this frame.
@@ -1111,6 +1240,24 @@ class SubjectCutoutStage {
     GLES20.glUniform2f(uBgBlur, blurUv * height.toFloat() / max(1, width), blurUv)
     GLES20.glUniform1f(uPremul, if (isBaseLayer) 1f else 0f)
 
+    // Colour-key segmentation. `uKeyEnabled` is decided per frame (never left at the value of the
+    // previous clip - the classic "the key colour of clip A shows on clip B"), and the colour is
+    // converted from the ARGB the model stores to the shader's 0..1 RGB.
+    val keyOn = p.usesColorKey
+    GLES20.glUniform1f(uKeyEnabled, if (keyOn) 1f else 0f)
+    if (keyOn) {
+      val k = p.keyColor
+      // 0 means "auto": the detector found nothing usable, so the key falls back to white - the
+      // single most common plain background - instead of keying against black and eating shadows.
+      val safe = if (k == 0) 0xFFFFFFFF.toInt() else k
+      GLES20.glUniform3f(
+        uKeyColor,
+        ((safe shr 16) and 0xFF) / 255f, ((safe shr 8) and 0xFF) / 255f, (safe and 0xFF) / 255f
+      )
+      GLES20.glUniform1f(uKeyTolerance, p.keyTolerance.coerceIn(0f, 1f))
+      GLES20.glUniform1f(uKeySoftness, p.keySoftness.coerceIn(0f, 1f))
+    }
+
     quad.draw(aPos)
 
     GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
@@ -1153,6 +1300,10 @@ class SubjectCutoutStage {
     uBrush = GLES20.glGetUniformLocation(cutProgram, "uBrush")
     uBrushOn = GLES20.glGetUniformLocation(cutProgram, "uBrushOn")
     uMaskShift = GLES20.glGetUniformLocation(cutProgram, "uMaskShift")
+    uKeyEnabled = GLES20.glGetUniformLocation(cutProgram, "uKeyEnabled")
+    uKeyColor = GLES20.glGetUniformLocation(cutProgram, "uKeyColor")
+    uKeyTolerance = GLES20.glGetUniformLocation(cutProgram, "uKeyTolerance")
+    uKeySoftness = GLES20.glGetUniformLocation(cutProgram, "uKeySoftness")
 
     brushProgram = GlUtil.createProgram(VS, BRUSH_FS)
     bAPos = GLES20.glGetAttribLocation(brushProgram, "aPos")
@@ -1266,6 +1417,8 @@ class SubjectCutoutStage {
   private fun releaseSlot(slot: Slot, deleteGl: Boolean) {
     if (deleteGl && slot.clipMaskTex != 0) GLES20.glDeleteTextures(1, intArrayOf(slot.clipMaskTex), 0)
     slot.clipMaskTex = 0
+    if (deleteGl && slot.keyMaskTex != 0) GLES20.glDeleteTextures(1, intArrayOf(slot.keyMaskTex), 0)
+    slot.keyMaskTex = 0
     slot.hasClipMask = false
     slot.clipMaskKey = ""
     slot.clipMaskAlpha = null
@@ -1496,9 +1649,43 @@ class SubjectCutoutStage {
       // Extrapolated subject displacement (uv) since the mask was computed: the preview slides the
       // mask with the subject between segmentations instead of freezing it.
       uniform vec2 uMaskShift;
+      // COLOUR-KEY segmentation (plain backgrounds, graphics, text, logos, icons). When uKeyEnabled
+      // the matte is a function of the picture's own pixels instead of the subject model's mask, so
+      // a line of type or a logo can be kept without any person being present in the picture.
+      uniform float uKeyEnabled;
+      uniform vec3 uKeyColor;
+      uniform float uKeyTolerance;
+      uniform float uKeySoftness;
 
       float maskAt(vec2 uv) { return texture2D(uMask, clamp(uv - uMaskShift, 0.0, 1.0)).r; }
       vec3 srcAt(vec2 uv) { return texture2D(uTex, clamp(uv, 0.0, 1.0)).rgb; }
+
+      /**
+       * 0 = exactly the key colour, 1 = as far from it as the cube allows. The channel weights make
+       * the distance behave like a removal tolerance: near-white paper is close to a white key, and a
+       * saturated subject is far from it, whatever its luminance happens to be.
+       */
+      float keyDistance(vec3 c) {
+        vec3 d = (c - uKeyColor) * vec3(0.90, 1.20, 0.75);
+        return clamp(length(d) / 1.56, 0.0, 1.0);
+      }
+
+      /** 1 = keep (far from the key colour), 0 = remove (the background itself). */
+      float keyConfidence(vec3 c) {
+        float d = keyDistance(c);
+        float half = uKeySoftness * 0.225;
+        float lo = max(uKeyTolerance - half, 0.0);
+        float hi = min(uKeyTolerance + half, 1.0);
+        // smoothstep(x, x, d) is undefined in GLSL ES, and a zero-width ramp is exactly what
+        // softness 0 asks for: keep the ramp at least one texel wide so the cut stays well defined.
+        return smoothstep(lo, max(hi, lo + 1e-4), d);
+      }
+
+      /** The RAW foreground confidence before any refinement, from whichever source is active. */
+      float rawMatte(vec2 uv) {
+        if (uKeyEnabled > 0.5) return keyConfidence(srcAt(uv));
+        return maskAt(uv);
+      }
 
       /**
        * Confidence -> continuous matte (cut point, feather, expand/contract, hair recovery),
@@ -1506,19 +1693,19 @@ class SubjectCutoutStage {
        * applied last, so an erase stroke always wins where the two overlap.
        */
       float matte(vec2 uv) {
-        float m = maskAt(uv);
+        float m = rawMatte(uv);
         if (abs(uExpand) > 0.001) {
           vec2 r = uMaskTexel * (1.0 + 5.0 * abs(uExpand));
           float hi = m;
           float lo = m;
-          float s0 = maskAt(uv + vec2(r.x, 0.0));   hi = max(hi, s0); lo = min(lo, s0);
-          float s1 = maskAt(uv - vec2(r.x, 0.0));   hi = max(hi, s1); lo = min(lo, s1);
-          float s2 = maskAt(uv + vec2(0.0, r.y));   hi = max(hi, s2); lo = min(lo, s2);
-          float s3 = maskAt(uv - vec2(0.0, r.y));   hi = max(hi, s3); lo = min(lo, s3);
-          float s4 = maskAt(uv + r);                hi = max(hi, s4); lo = min(lo, s4);
-          float s5 = maskAt(uv - r);                hi = max(hi, s5); lo = min(lo, s5);
-          float s6 = maskAt(uv + vec2(r.x, -r.y));  hi = max(hi, s6); lo = min(lo, s6);
-          float s7 = maskAt(uv + vec2(-r.x, r.y));  hi = max(hi, s7); lo = min(lo, s7);
+          float s0 = rawMatte(uv + vec2(r.x, 0.0));   hi = max(hi, s0); lo = min(lo, s0);
+          float s1 = rawMatte(uv - vec2(r.x, 0.0));   hi = max(hi, s1); lo = min(lo, s1);
+          float s2 = rawMatte(uv + vec2(0.0, r.y));   hi = max(hi, s2); lo = min(lo, s2);
+          float s3 = rawMatte(uv - vec2(0.0, r.y));   hi = max(hi, s3); lo = min(lo, s3);
+          float s4 = rawMatte(uv + r);                hi = max(hi, s4); lo = min(lo, s4);
+          float s5 = rawMatte(uv - r);                hi = max(hi, s5); lo = min(lo, s5);
+          float s6 = rawMatte(uv + vec2(r.x, -r.y));  hi = max(hi, s6); lo = min(lo, s6);
+          float s7 = rawMatte(uv + vec2(-r.x, r.y));  hi = max(hi, s7); lo = min(lo, s7);
           m = (uExpand >= 0.0) ? mix(m, hi, uExpand) : mix(m, lo, -uExpand);
         }
         // Hair / thin-detail recovery: sqrt lifts the uncertain band (0 -> 0, 1 -> 1) so strands
@@ -1547,6 +1734,9 @@ class SubjectCutoutStage {
 
       /** Colours of the removed background just OUTSIDE the matte: the estimate decontamination needs. */
       vec3 backgroundEstimate(vec2 uv) {
+        // Colour key: the removed background is a KNOWN colour, so that is the estimate - far more
+        // accurate than sampling the neighbourhood, and it is what keeps a white halo off type.
+        if (uKeyEnabled > 0.5) return uKeyColor;
         vec3 acc = vec3(0.0);
         float wsum = 0.0;
         for (int i = 0; i < 8; i++) {
@@ -1571,7 +1761,7 @@ class SubjectCutoutStage {
           vec2 t = clamp(uv + vec2(cos(ang), sin(ang)) * ring * uBgBlur, vec2(0.0), vec2(1.0));
           // Raw confidence, not the refined matte: 12 taps x (matte + its 8-tap expand ring)
           // would be ~108 texture fetches per pixel just to weight a blur.
-          float w = 1.0 - maskAt(t);
+          float w = 1.0 - rawMatte(t);
           acc += srcAt(t) * w;
           wsum += w;
         }

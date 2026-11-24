@@ -67,7 +67,8 @@ class LayerOrderRenderParityTest {
       }
       val assembled = CompositionRenderGraph.assemble(frame, resolved, { 0 }, drawTextAndStickers = true)
       val report = CompositionRenderGraph.present(renderer, assembled, width, height,
-        VideoAdjustments(), FilterSettings(), ChromaKeySettings(), CompositionRenderGraph.FramePresentation.PREVIEW)
+        VideoAdjustments(), FilterSettings(), ChromaKeySettings(), CompositionRenderGraph.FramePresentation.PREVIEW,
+        canvasBackgroundColor = timeline.canvasBackgroundColor)
       assertFalse("preview compositor drew no picture", report.drewNothing)
       val bytes = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
       GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, bytes)

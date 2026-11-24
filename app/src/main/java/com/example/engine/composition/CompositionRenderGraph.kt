@@ -162,6 +162,13 @@ object CompositionRenderGraph {
    * imported video: the extracted subject is composited over that decoded frame, again identically in the
    * preview and the export.
    *
+   * [canvasBackgroundColor] is the PROJECT canvas colour. It is composited by the renderer as the
+   * bottom-most layer of the frame, never by a caller: the preview's surface is fully covered by the
+   * compositor and an MP4 encoder cannot carry transparency, so a canvas that existed only outside the
+   * composition would be invisible in both. Both callers pass the SAME `timeline.canvasBackgroundColor`,
+   * which is what makes the exported letterbox and the transparent parts of a cutout identical to the
+   * preview - and what keeps the project background independent of any clip's background removal.
+   *
    * @return what the renderer actually drew. The export inspects it: a frame that carries no picture
    *   must never be encoded as if it were one (that is how an all-black export happens).
    */
@@ -175,7 +182,8 @@ object CompositionRenderGraph {
     chromaKey: ChromaKeySettings,
     presentation: FramePresentation,
     chromaBackgroundFrame: ChromaBackgroundFrame? = null,
-    cutoutBackgroundFrame: ChromaBackgroundFrame? = null
+    cutoutBackgroundFrame: ChromaBackgroundFrame? = null,
+    canvasBackgroundColor: Long? = null
   ): GpuCompositionRenderer.RenderReport = renderer.render(
     frame = assembled.frame,
     mainTextureId = assembled.mainTextureId,
@@ -191,6 +199,7 @@ object CompositionRenderGraph {
     chromaKey = chromaKey,
     chromaBackgroundFrame = chromaBackgroundFrame,
     cutoutBackgroundFrame = cutoutBackgroundFrame,
+    canvasBackgroundColor = canvasBackgroundColor,
     flipYForEncoder = presentation.flipY,
     flipXForEncoder = presentation.flipX,
     transitionBefore = assembled.transitionBefore,

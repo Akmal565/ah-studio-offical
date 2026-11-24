@@ -227,7 +227,13 @@ object ClipCutoutSignature {
     append(p.brushHardness.fixed(3)).append(',')
     append(p.brushOpacity.fixed(3)).append(',')
     // The stroke list is part of the mask the user sees; its compact codec is already canonical.
-    append(CutoutBrushCodec.signature(p.brush, p.brushHardness, p.brushOpacity))
+    append(CutoutBrushCodec.signature(p.brush, p.brushHardness, p.brushOpacity)).append(',')
+    // The segmentation METHOD and the colour-key settings decide WHICH pixels are foreground, so
+    // they are matte inputs exactly like the cut point (a different key colour is a different mask).
+    append(p.method).append(',')
+    append(p.keyColor).append(',')
+    append(p.keyTolerance.fixed(3)).append(',')
+    append(p.keySoftness.fixed(3))
   }
 
   /** Rounds to [digits] decimals so a slider's float noise cannot trigger a re-segmentation. */

@@ -458,6 +458,14 @@ class AsyncFramePipelineEngine(private val context: Context) {
       if (durationMs <= 0L) {
         throw ExportPipelineException("Timeline has no duration to export.", retryable = false)
       }
+      // The compositor reads every clip's cutout settings from SubjectCutoutRegistry, exactly as the
+      // preview does. The editor hydrates it from the timeline; an export started WITHOUT the editor
+      // (share sheet, background service, a device test) must hydrate it too, or the frames are
+      // composed with no cutout at all and the file silently shows the original background. This is
+      // the same rule (hydrateFrom), so preview and export cannot disagree.
+      com.example.engine.ai.cutout.SubjectCutoutRegistry.hydrateFrom(
+        timeline.videoClips + timeline.overlayClips
+      )
       // Mix audio on its own thread so encoder/EGL setup is not blocked behind PCM decode
       // (that stall is what left the progress ring at 5% for minutes).
       //
@@ -2123,7 +2131,11 @@ class AsyncFramePipelineEngine(private val context: Context) {
               chromaKey = timeline.chromaKey,
               presentation = CompositionRenderGraph.FramePresentation.export(ExportOrientationPolicy.FLIP_Y_FOR_ENCODER),
               chromaBackgroundFrame = chromaBackgroundFrame,
-              cutoutBackgroundFrame = cutoutBackgroundFrame
+              cutoutBackgroundFrame = cutoutBackgroundFrame,
+              // The project canvas belongs to the encoded picture, not to the player UI: an MP4
+              // stream cannot carry transparency, so a transparent cutout MUST be composited over
+              // the canvas here or the encoder writes black where the preview showed the canvas.
+              canvasBackgroundColor = timeline.canvasBackgroundColor
             )
             if (composed.failure != null && frameIndex < 8L) {
               Log.w(tag, "Frame $frameIndex composition: ${composed.describe()}")

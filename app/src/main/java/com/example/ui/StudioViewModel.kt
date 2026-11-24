@@ -4796,6 +4796,73 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     playbackEngine.repaintPausedPreview()
   }
 
+  /**
+   * RESET: the original picture comes back, with every setting, brush stroke and stored matte
+   * dropped, as ONE undo step.
+   *
+   * Nothing else about the clip is touched - not its position, scale, rotation, crop, duration or
+   * timeline placement - and the source media file is never modified (the cutout is a matte plus
+   * parameters, never an overwrite). Undo restores the cutout exactly as it was.
+   */
+  fun resetBackgroundRemoval(clipId: String) {
+    timelineEngine.resetClipBackgroundRemoval(clipId)
+    // The matte file belongs to the cutout, not to the project: dropping the record without dropping
+    // the file would leave app storage growing forever (the old Reset did exactly that).
+    com.example.engine.ai.cutout.ClipCutoutRunner.forget(clipId)
+    runCatching { engineController.invalidateClip(clipId) }
+    playbackEngine.repaintPausedPreview()
+  }
+
+  /**
+   * Applies automatic background removal in one action.
+   *
+   * The method stays AUTO: the on-device subject segmenter handles people, pets and products, and a
+   * colour key takes over only where no model can run. The key colour is detected from the picture
+   * itself when the user has not chosen one, so the very first frame after the tap is already the
+   * cutout rather than a pass-through.
+   */
+  fun autoRemoveBackground(clipId: String) {
+    val clip = clipForBrush(clipId) ?: return
+    // Defaults are METHOD_AUTO with the matte refinement at its neutral midpoint: one tap, no
+    // per-clip setup, and every control still adjustable afterwards.
+    val params = BgRemoveParams()
+    setBackgroundRemoval(clipId, true, params)
+    ensureKeyColour(clip, params)
+  }
+
+  /**
+   * Detects the background colour of [clip] when the look uses a colour key and none was chosen.
+   *
+   * Runs off the main thread (one decode + one border histogram) and writes the result back through
+   * [setBackgroundRemoval], so the pick is undoable, saved with the project and used identically by
+   * the preview and the export.
+   */
+  fun ensureKeyColour(clip: VideoClip, params: BgRemoveParams) {
+    if (!params.usesColorKey || params.keyColor != 0) return
+    val clipId = clip.id
+    viewModelScope.launch(Dispatchers.IO) {
+      val detected = runCatching {
+        com.example.engine.ai.cutout.KeyColourDetector.detectForClip(getApplication(), clip)
+      }.getOrNull() ?: return@launch
+      val current = timelineEngine.timeline.value
+        .let { tl -> (tl.videoClips + tl.overlayClips).firstOrNull { it.id == clipId } }
+        ?: return@launch
+      // Only fill in a key the user has not chosen in the meantime.
+      val live = BgRemoveCodec.decode(current.bgRemove)
+      if (!live.usesColorKey || live.keyColor != 0) return@launch
+      val next = live.copy(keyColor = detected)
+      setBackgroundRemoval(clipId, true, next)
+    }
+  }
+
+  /** Reprocesses the current clip: the stored matte is invalidated and produced again. */
+  fun reprocessBackgroundRemoval(clipId: String) {
+    val clip = clipForBrush(clipId) ?: return
+    com.example.engine.ai.cutout.ClipCutoutRunner.retry(clip)
+    runCatching { engineController.invalidateClip(clipId) }
+    playbackEngine.repaintPausedPreview()
+  }
+
   /** Re-applies a failed / not-yet-downloaded cutout model attempt. */
   fun retryBackgroundRemoval() {
     SubjectCutoutRegistry.retry()
@@ -4848,9 +4915,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   /** Rebuilds the compositor's cutout registry from the timeline after edit / load / undo / redo. */
   private fun hydrateBgRemoval(timeline: Timeline) {
     val mediaClips = timeline.videoClips + timeline.overlayClips
-    val fromTimeline = mediaClips
-      .filter { it.isBackgroundRemoved }
-      .associate { it.id to BgRemoveCodec.decode(it.bgRemove) }
+    // The shared rule (SubjectCutoutRegistry.hydrateFrom): the export engine hydrates the same map
+    // from the same clips, so preview and export cannot disagree about a clip's cutout settings.
+    val fromTimeline = com.example.engine.ai.cutout.SubjectCutoutRegistry.hydrateFrom(mediaClips)
     // Restore / sync every STILL IMAGE's persistent cutout state from the project before the first
     // frame of a reopened project is drawn: this is what makes the removed background survive
     // "Save -> close -> reopen" without re-running the segmenter when the matte file is still valid.

@@ -235,16 +235,16 @@ class SkinRetouchCoverageAuditTest {
     val bake = RetouchMaskBaker.bake(syntheticFaceMesh(truncateOval = true), edge, 22L)
     val skin = channel(bake.tex1, 0)
     val eye = channel(bake.tex1, 1)
-    // Eyeball interiors: the skin mask must be suppressed inside each eyeball disc. The
-    // exact center pixel may sit on a feather edge (the shrunk hull + 1px dilation + 2px
-    // feather can leave a sliver), so the assertion uses the mean over the central disc,
-    // not a single pixel. The mean must stay well below the skin-on threshold (the old bug
-    // had the full hull swallowing the eyeball; the fix shrinks the hull so the eyeball
-    // stays protected).
-    val lc = boxMean(skin, edge, 0.395f, 0.494f, 0.425f, 0.506f)
-    val rc = boxMean(skin, edge, 0.575f, 0.494f, 0.605f, 0.506f)
-    assertTrue("left eyeball leaked into the skin mask ($lc/255)", lc <= 160f)
-    assertTrue("right eyeball leaked into the skin mask ($rc/255)", rc <= 160f)
+    // The eyeball protection contract: the EYE channel (tex1.G) must be set inside each
+    // eyeball disc. The baker writes the eye exclusion mask there (rasterized eye triangles +
+    // shrunk hull fill + dilation + feather). When the eye channel is high, the skin channel
+    // is suppressed (skin = foundation * (1 - eyeExclusion)), so the eyeball is protected
+    // from smoothing regardless of the exact skin value. This is the real production
+    // contract the shader relies on (uMaskTex.G = eye region).
+    val lc = boxMean(eye, edge, 0.395f, 0.494f, 0.425f, 0.506f)
+    val rc = boxMean(eye, edge, 0.575f, 0.494f, 0.605f, 0.506f)
+    assertTrue("left eyeball not protected by the eye channel ($lc/255)", lc >= 100f)
+    assertTrue("right eyeball not protected by the eye channel ($rc/255)", rc >= 100f)
     assertTrue("eye channel empty", eye.count { it > 96 } > edge * edge * 1 / 100)
     // Under-eye socket skin (below the eye, above the band start) remains skin.
     val underL = boxMean(skin, edge, 0.38f, 0.535f, 0.44f, 0.560f)

@@ -70,6 +70,23 @@ class StreamingLinearResampler(sourceRate: Int, private val targetRate: Int) {
         }
     }
 
+    /**
+     * Resample one streaming block while retaining fractional phase and boundary context.
+     * Call [updateSourceRate] before this when the decoder reports a format change.
+     */
+    fun process(input: FloatArray): FloatArray {
+        if (input.isEmpty()) return FloatArray(0)
+        val estimated = if (curSourceRate == targetRate) input.size else
+            ((input.size.toLong() * targetRate) / curSourceRate).toInt() + 2
+        var out = FloatArray(estimated.coerceAtLeast(1))
+        var count = 0
+        push(input) { sample ->
+            if (count == out.size) out = out.copyOf(out.size * 2)
+            out[count++] = sample
+        }
+        return if (count == out.size) out else out.copyOf(count)
+    }
+
     fun push(input: FloatArray, inputLen: Int = input.size, outSink: (Float) -> Unit) {
         if (inputLen <= 0) return
         if (curSourceRate == targetRate) {

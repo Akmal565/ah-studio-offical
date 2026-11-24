@@ -129,10 +129,11 @@ class GeminiSpeechEngine(private val context: Context) : SpeechRecognitionEngine
         var written = 0L
         RandomAccessFile(wav, "rw").use { raf ->
             raf.seek(44)
-            val resampler = com.ahstudio.captions.audio.LinearResampler(pcm.sampleRateHz, targetRate)
+            val resampler = com.ahstudio.captions.audio.StreamingLinearResampler(pcm.sampleRateHz, targetRate)
             pcm.chunks.collect { chunk ->
                 currentCoroutineContext().ensureActive()
-                val samples = if (pcm.sampleRateHz == targetRate) chunk.samples else resampler.process(chunk.samples)
+                resampler.updateSourceRate(chunk.sampleRateHz)
+                val samples = if (chunk.sampleRateHz == targetRate) chunk.samples else resampler.process(chunk.samples)
                 val buffer = ByteBuffer.allocate(samples.size * 2).order(ByteOrder.LITTLE_ENDIAN)
                 for (sample in samples) {
                     buffer.putShort((sample.coerceIn(-1f, 1f) * 32767f).toInt().toShort())

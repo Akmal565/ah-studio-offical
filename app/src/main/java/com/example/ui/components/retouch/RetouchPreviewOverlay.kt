@@ -149,6 +149,33 @@ fun RetouchPreviewOverlay(
           .testTag("retouch_face_chips"),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
       ) {
+        // "All Faces" chip (spec section 9): applies the selected preset to every detected
+        // face via the engine's FACE_ALL binding - per-person chips keep their precedence.
+        val allSelected = selectedFaceKey == com.example.engine.retouch.state.RetouchState.FACE_ALL
+        Box(
+          Modifier
+            .height(28.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (allSelected) SkyBlueLight else OverlayChipIdleBg)
+            .border(
+              1.dp,
+              if (allSelected) SkyBlueLight else OverlayChipIdleBorder,
+              RoundedCornerShape(14.dp),
+            )
+            .clickable {
+              onSelectFace(com.example.engine.retouch.state.RetouchState.FACE_ALL)
+            }
+            .padding(horizontal = 12.dp),
+          contentAlignment = Alignment.Center,
+        ) {
+          Text(
+            "All",
+            color = if (allSelected) OverlayChipActiveText else OverlayChipIdleText,
+            fontSize = 12.sp,
+            fontWeight = if (allSelected) FontWeight.Bold else FontWeight.SemiBold,
+            maxLines = 1,
+          )
+        }
         faces.forEach { f ->
           val selected = f.faceKey == selectedFaceKey
           Box(

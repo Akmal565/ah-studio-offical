@@ -138,21 +138,49 @@ class RetouchFaceMesh(
    * Geometry comes from the REAL nose region when the detector provides one; the fallback mesh
    * always marks a nose base ring, so both detection paths have it. Returns an empty list when
    * no nose geometry exists (never a guessed position at the frame centre).
+   *
+   * Size source (mask-coverage audit 2026-11-24): the alar base was previously sized from the
+   * NOSE-REGION bounds width - but the 468-point mesh labels only the NOSE_BRIDGE group, whose
+   * bounds are a thin vertical strip, so the carved nostril ellipses came out far smaller than
+   * the real nostrils and the dark keyhole interiors leaked into the skin grade (the reported
+   * "nose coverage incomplete / dark smudge at the nose" defect). Canonical face proportions
+   * tie the alar base to the EYE distance (alar width ~= the inter-canthal distance), so the
+   * ellipse geometry is now derived from the detected eye span and only falls back to the
+   * bridge width when no eyes were detected.
    */
   fun nostrilRegions(): List<FloatArray> {
     val nb = regionBounds(REGION_NOSE) ?: return emptyList()
     val w = (nb[2] - nb[0]).coerceAtLeast(width() * 0.01f)
     val h = (nb[3] - nb[1]).coerceAtLeast(height() * 0.01f)
     val cx = (nb[0] + nb[2]) * 0.5f
+    // Alar base from the detected eye span (canonical: alar width ~= inter-canthal distance);
+    // bridge-bounds width stays the degenerate fallback.
+    val eyeDist = irisEyeDistance() ?: w
+    val unit = eyeDist.coerceAtLeast(0.004f)
     // Impact: the nostril band is sized from the nose WIDTH (the nose region's height is
     // dominated by the bridge, so scaling by it would carve half the nose).
-    val rx = w * 0.16f
-    val ry = w * 0.26f
-    val cy = nb[3] - ry * 1.1f
+    val rx = unit * 0.10f
+    val ry = unit * 0.16f
+    val cy = nb[3] - ry * 1.05f
+    val offset = unit * 0.145f
     return listOf(
-      floatArrayOf(cx - w * 0.22f - rx, cy - ry, cx - w * 0.22f + rx, cy + ry),
-      floatArrayOf(cx + w * 0.22f - rx, cy - ry, cx + w * 0.22f + rx, cy + ry),
+      floatArrayOf(cx - offset - rx, cy - ry, cx - offset + rx, cy + ry),
+      floatArrayOf(cx + offset - rx, cy - ry, cx + offset + rx, cy + ry),
     )
+  }
+
+  /**
+   * Distance between the two detected iris/eye centres in normalized frame units, or null when
+   * the mesh cannot resolve two distinct eyes. Shared geometry anchor for nostril sizing and
+   * under-eye band widths so both scale with the real face, not with a label-bounds artifact.
+   */
+  fun irisEyeDistance(): Float? {
+    val eyes = irisDiscs()
+    if (eyes.size != 2) return null
+    val dx = eyes[1].first.x - eyes[0].first.x
+    val dy = eyes[1].first.y - eyes[0].first.y
+    val d = kotlin.math.hypot(dx, dy)
+    return if (d > 1e-4f) d else null
   }
 
   /**
@@ -190,13 +218,26 @@ class RetouchFaceMesh(
     return lower + upper
   }
 
-  /** Under-eye bands: horizontal strips below each eye region (eye-bag area). */
+  /**
+   * Under-eye bands: the full under-eye socket skin below each eye region (eye-bag area).
+   *
+   * Mask-coverage audit 2026-11-24: the previous band (a 0.30x face-width strip from 0.6h to
+   * 2.2h of a 0.10x face-height unit below the iris) covered only the narrow crescent directly
+   * under the pupil - the lateral corners and the lower socket rim stayed out of the dark-circle
+   * channel, so "Dark Circles" visibly corrected a small disc and left the rest of the socket
+   * dark (the reported "skin around the eyes is missing"). The band now follows the eye span:
+   * width = 0.85 x eye distance (the two eyes plus the socket span), vertical reach to 2.8h with
+   * a soft 0.45h onset, so the whole under-eye socket is served while the eyelid rim itself
+   * (already excluded from skin) is untouched.
+   */
   fun underEyeBands(): List<FloatArray> {
     val eyes = irisDiscs()
     if (eyes.isEmpty()) return emptyList()
+    val eyeDist = irisEyeDistance() ?: (width() * 0.30f)
     return eyes.map { (c, _) ->
-      val w = width() * 0.30f; val h = height() * 0.10f
-      floatArrayOf(c.x - w * 0.5f, c.y + h * 0.6f, c.x + w * 0.5f, c.y + h * 2.2f)
+      val w = eyeDist * 0.85f
+      val h = height() * 0.10f
+      floatArrayOf(c.x - w * 0.5f, c.y + h * 0.45f, c.x + w * 0.5f, c.y + h * 2.8f)
     }
   }
 

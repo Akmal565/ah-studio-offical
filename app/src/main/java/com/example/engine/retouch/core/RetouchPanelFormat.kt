@@ -13,9 +13,10 @@ package com.example.engine.retouch.core
  */
 object RetouchPanelFormat {
 
-  /** "primary"/blank -> "Face 1"; "face_2" -> "Face 2"; any other key -> capitalized. */
+  /** "primary"/blank -> "Face 1"; "all" -> "All Faces"; "face_2" -> "Face 2"; any other key -> capitalized. */
   fun faceLabel(faceKey: String): String = when {
     faceKey.isBlank() || faceKey == com.example.engine.retouch.state.RetouchState.FACE_PRIMARY -> "Face 1"
+    faceKey == com.example.engine.retouch.state.RetouchState.FACE_ALL -> "All Faces"
     faceKey.startsWith("face_") -> faceKey.removePrefix("face_").let { "Face ${it.replaceFirstChar { c -> c.uppercase() }}" }
     else -> faceKey.replaceFirstChar { it.uppercase() }
   }

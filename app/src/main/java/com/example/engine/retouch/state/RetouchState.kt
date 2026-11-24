@@ -59,6 +59,15 @@ data class RetouchState(
     const val CURRENT_VERSION = 1
     /** Face slot used when the user edits without picking a specific detected face. */
     const val FACE_PRIMARY = "primary"
+    /**
+     * Multi-face targeting (spec section 9): the "All Faces" chip. A state entry stored under
+     * this key is bound by [com.example.engine.retouch.video.RetouchFrameProcessor] to EVERY
+     * detected face of the frame, after per-person keys and [FACE_PRIMARY] took their
+     * precedence - so a preset applied to all faces still respects a per-face retouch the user
+     * set on one person, and faces that enter the scene later pick the shared look up without
+     * re-tapping.
+     */
+    const val FACE_ALL = "all"
     val DEFAULT = RetouchState()
   }
 }

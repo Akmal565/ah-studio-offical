@@ -20,8 +20,16 @@ object ClipMeshLookup {
    * Nearest non-empty cached face mesh hold window during live preview/scrub while the exact
    * bucket decodes asynchronously (prevents skin retouch from dropping out to 1 point on the
    * timeline).
+   *
+   * Mask-separation fix (tracking audit 2026-11-24): the hold was 1.5 s - during a fast head
+   * move whose analysis had fallen behind, the mask was served from a mesh up to a SECOND AND A
+   * HALF old, so the retouch hung in space behind the moving face (the reported "mask separates
+   * from the face during head movement" / flicker complaints). 400 ms still bridges the normal
+   * async decode cadence (one or two dropped buckets), but a mask that stale is now allowed to
+   * drop out for a frame instead of visibly lagging the face - an honest gap beats a mask that
+   * is visibly in the wrong place.
    */
-  const val PREVIEW_NEAREST_FACE_HOLD_US = 1_500_000L
+  const val PREVIEW_NEAREST_FACE_HOLD_US = 400_000L
 
   /** Default background timeline warm stride (350 ms) across an active clip. */
   const val PREVIEW_WARM_STEP_US = 350_000L

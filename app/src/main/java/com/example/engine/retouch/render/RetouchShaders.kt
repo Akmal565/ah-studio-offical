@@ -119,8 +119,14 @@ object RetouchShaders {
       g = mix(vec3(gLuma), g, clamp(1.0 + uLookSaturation, 0.0, 2.2));
       // Warmth + user temperature: bounded amber <-> cool balance (additive, so a channel can
       // never be inverted or driven negative by a multiplier).
+      // Natural-skin fix (2026-11-24): the amber offset is now highlight-protected - on the
+      // old flat additive the brightest forehead/specular pixels picked up the FULL amber
+      // shift first, which is what read as an "orange overlay" on bright skin. The shift now
+      // tapers to 55% strength across the top of the skin's luma range, so mid tones keep
+      // their warmth while highlights stay neutral (the same protection the brightness lift
+      // already had).
       float warm = clamp(uLookWarmth + uLookTemperature, -1.0, 1.0);
-      g += vec3(0.055, 0.016, -0.048) * warm;
+      g += vec3(0.055, 0.016, -0.048) * warm * (1.0 - smoothstep(0.72, 0.97, gLuma) * 0.45);
       // Tint: green <-> magenta (positive = magenta).
       g += vec3(0.026, -0.042, 0.026) * clamp(uLookTint, -1.0, 1.0);
       // Skin tone: chroma richness + hue warmth, luma preserved.
@@ -226,15 +232,22 @@ object RetouchShaders {
         outColor += vec3((lfMean - luma) * clamp(uLowFreq, 0.0, 1.0) * 0.5);
       }
       // Dark circles: lift the under-eye deficit toward the LOCAL skin luma (the 5.5%-face
-      // blur around the band is cheek-level skin), warm-balanced, capped at 0.14 so bright
-      // skin and specular highlights are never clipped; identity at uDarkCircle = 0.
+      // blur around the band is cheek-level skin), capped at 0.14 so bright skin and specular
+      // highlights are never clipped; identity at uDarkCircle = 0.
+      // Natural-skin fix (2026-11-24): the lift colour used to be a FIXED peach
+      // (vec3(1.0, 0.87, 0.68)) - on cool-, fair- or deep-toned skin the corrected crescent
+      // read as an orange patch painted under the eye (the reported "orange overlay"). The
+      // lift now carries the LOCAL LF skin chroma (blurL normalized to its own luma), so the
+      // correction adopts the person's actual skin colour on every tone and the dark-circle
+      // fix stops being a tint.
       float underEye = texture2D(uMaskTex, muv).a;
       float deLift = clamp(uDarkCircle * underEye + uDarkCircle * brush * 0.5, 0.0, 1.0);
       if (uDarkCircle > 0.0) {
         float broadLuma = dot(blurL, LUMA);
         float deficit = max(0.0, broadLuma - luma);
         float lift = min(deficit * 0.85, 0.14);
-        outColor += vec3(1.0, 0.87, 0.68) * lift * deLift;
+        vec3 liftTint = blurL / max(broadLuma, 0.06);
+        outColor += liftTint * lift * deLift;
       }
       // Detail recovery: re-inject fine + mid detail (unsharp of the LF reference).
       outColor += hfAll * uDetail * 1.4 * skin;

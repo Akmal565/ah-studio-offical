@@ -56,7 +56,7 @@ object RetouchMaskBaker {
 
     // 1) Feature + face regions.
     rasterizeRegion(mesh, RetouchFaceMesh.REGION_EYE, edge, eye)
-    fillFeatureLoops(mesh, RetouchFaceMesh.REGION_EYE, edge, eye, splitLeftRight = true)
+    fillFeatureLoops(mesh, RetouchFaceMesh.REGION_EYE, edge, eye, splitLeftRight = true, hullShrink = EYE_HULL_SHRINK)
     rasterizeRegion(mesh, RetouchFaceMesh.REGION_MOUTH, edge, lip)
     fillFeatureHull(mesh, RetouchFaceMesh.REGION_MOUTH, edge, lip)
     rasterizeRegionMajority(mesh, RetouchFaceMesh.REGION_EYEBROW, 2, edge, brow)
@@ -91,8 +91,15 @@ object RetouchMaskBaker {
 
     // Scale feature protection and boundary feathering to the face's actual pixel size in the
     // bake grid so distant/small faces do not get swallowed by dilation and close-ups stay smooth.
+    // Mask-coverage audit 2026-11-24: the eye dilation is capped at 1px (was up to 3) and the
+    // brow dilation at 2px (was up to 3) - a 2-3px swell of BOTH feature rings at the 256px bake
+    // resolution swallowed the narrow band of eyelid/socket skin between the brow bottom and the
+    // eye top (the reported "skin around both eyes is missing"). The eyeball itself stays fully
+    // protected: its exclusion is the eye triangles + a slightly shrunk hull + 1px dilation.
     val facePx = (mesh.width() * edge).coerceAtLeast(8f)
-    val featureDilatePx = (facePx * 0.014f).toInt().coerceIn(1, 3)
+    val eyeDilatePx = (facePx * 0.014f).toInt().coerceIn(1, 1)
+    val browDilatePx = (facePx * 0.014f).toInt().coerceIn(1, 2)
+    val lipDilatePx = (facePx * 0.014f).toInt().coerceIn(1, 3)
     val nostrilDilatePx = (facePx * 0.008f).toInt().coerceIn(1, 2)
     val regionFeatherPasses = when {
       facePx < 48f -> 1
@@ -105,7 +112,7 @@ object RetouchMaskBaker {
     // lashes, lips and nostrils are protected from smoothing).
     val eyeD = FloatArray(edge * edge); val browD = FloatArray(edge * edge); val lipD = FloatArray(edge * edge)
     val nostrilD = FloatArray(edge * edge)
-    dilate(eye, edge, featureDilatePx, eyeD); dilate(brow, edge, featureDilatePx, browD); dilate(lip, edge, featureDilatePx, lipD)
+    dilate(eye, edge, eyeDilatePx, eyeD); dilate(brow, edge, browDilatePx, browD); dilate(lip, edge, lipDilatePx, lipD)
     dilate(nostril, edge, nostrilDilatePx, nostrilD)
     for (i in skin.indices) {
       val excl = max(max(eyeD[i], browD[i]), max(lipD[i], nostrilD[i]))
@@ -293,12 +300,13 @@ object RetouchMaskBaker {
   /** Fills closed convex hulls of left/right feature clusters (e.g. eye interiors). */
   private fun fillFeatureLoops(
     mesh: RetouchFaceMesh, region: Int, edge: Int, out: FloatArray, splitLeftRight: Boolean,
+    hullShrink: Float = 1f,
   ) {
     val pts = ArrayList<Vec2>()
     for (i in 0 until mesh.vertexCount) if (mesh.regionOf(i) == region) pts.add(mesh.vertex(i))
     if (pts.size < 3) return
     if (!splitLeftRight) {
-      fillPolygon(convexHull(pts), edge, out)
+      fillPolygon(shrinkHull(convexHull(pts), hullShrink), edge, out)
       return
     }
     var minX = 1f; var maxX = 0f; var minY = 1f; var maxY = 0f
@@ -310,8 +318,28 @@ object RetouchMaskBaker {
     val mid = if (splitByX) (minX + maxX) * 0.5f else (minY + maxY) * 0.5f
     val g1 = pts.filter { if (splitByX) it.x < mid else it.y < mid }
     val g2 = pts.filter { if (splitByX) it.x >= mid else it.y >= mid }
-    if (g1.size >= 3) fillPolygon(convexHull(g1), edge, out)
-    if (g2.size >= 3) fillPolygon(convexHull(g2), edge, out)
+    if (g1.size >= 3) fillPolygon(shrinkHull(convexHull(g1), hullShrink), edge, out)
+    if (g2.size >= 3) fillPolygon(shrinkHull(convexHull(g2), hullShrink), edge, out)
+  }
+
+  /**
+   * Pulls a convex hull's vertices toward the hull centroid by [shrink] (1 = unchanged).
+   *
+   * Eye-socket fix (mask-coverage audit 2026-11-24): the eye exclusion used the FULL convex
+   * hull of the eye-region points. A 468-point mesh's eye group includes the upper/lower lid
+   * rings, so the hull is the widest almond the detector draws - dilated on top, it covered the
+   * eyelid skin and the socket rim around the eyeball, leaving a hard "no retouch" ring around
+   * each eye. The hull is now pulled 12% toward its centroid ([EYE_HULL_SHRINK] = 0.88): the
+   * eyeball interior stays fully excluded (the eye triangles are rasterized first and the hull
+   * is the fallback fill for meshes without eye triangles), while the socket skin between the
+   * lid rings and the brows/cheeks returns to the skin mask.
+   */
+  private fun shrinkHull(hull: List<Vec2>, shrink: Float): List<Vec2> {
+    if (hull.size < 3 || shrink >= 0.999f) return hull
+    var sx = 0f; var sy = 0f
+    for (p in hull) { sx += p.x; sy += p.y }
+    val cx = sx / hull.size; val cy = sy / hull.size
+    return hull.map { Vec2(cx + (it.x - cx) * shrink, cy + (it.y - cy) * shrink) }
   }
 
   private fun fillFeatureHull(mesh: RetouchFaceMesh, region: Int, edge: Int, out: FloatArray) {
@@ -361,7 +389,13 @@ object RetouchMaskBaker {
       if (u < uMinAll) uMinAll = u
       if (u > uMaxAll) uMaxAll = u
     }
-    if (vBot <= eyeDist * 0.6f || vTop <= -vBot * 0.50f) return
+    // Forehead-coverage gate (mask-coverage audit 2026-11-24): the extension used to skip
+    // whenever the oval top reached HALF the chin distance above the eyes (0.50), which left a
+    // strip of upper forehead uncovered whenever the detected oval stopped between the brows
+    // and the arch's own reach (0.56) - exactly the "forehead partially uncovered" report. The
+    // gate now skips only when the oval already covers the FULL arch reach, so any truncation
+    // is bridged all the way to the anatomical hairline proportion.
+    if (vBot <= eyeDist * 0.6f || vTop <= -vBot * FOREHEAD_ARCH_REACH) return
 
     for (p in boundary) {
       val rx = p.x - eyeMidX; val ry = p.y - eyeMidY
@@ -378,7 +412,7 @@ object RetouchMaskBaker {
     val templeHalfW = ((uMax - uMin) * 0.5f).coerceAtLeast(eyeDist * 0.90f)
     val uMid = (uMin + uMax) * 0.5f
 
-    val vHair = -vBot * 0.56f
+    val vHair = -vBot * FOREHEAD_ARCH_REACH
     val vBase = maxOf(vTop + vBot * 0.08f, -vBot * 0.04f)
     val archH = (vBase - vHair).coerceAtLeast(1e-4f)
     val arch = ArrayList<Vec2>(18)
@@ -556,6 +590,20 @@ object RetouchMaskBaker {
   private fun toByte(v: Float): Byte = (v.coerceIn(0f, 1f) * 255f + 0.5f).toInt().toByte()
 
   private const val CONTOUR_BAND_PX = 3
+
+  /**
+   * Forehead arch reach, as a fraction of the chin distance BELOW the eye line (the arch goes
+   * the same fraction ABOVE it). Ties the arch top and the "oval already covers it" skip gate
+   * to ONE constant so they can never drift apart again - the old gate (0.50) skipped below the
+   * arch's own reach (0.56) and left the strip in between uncovered.
+   */
+  private const val FOREHEAD_ARCH_REACH = 0.56f
+
+  /**
+   * Eye-exclusion hull shrink (1 = full hull). See [shrinkHull] - frees the eyelid/socket rim
+   * skin around the eyeball while the eye triangles + dilation keep the eyeball protected.
+   */
+  private const val EYE_HULL_SHRINK = 0.88f
 
   /** Feather iterations for the wide face-region masks (skin/foundation/contour/cheek). */
   private const val FEATHER_PASSES_REGION = 3

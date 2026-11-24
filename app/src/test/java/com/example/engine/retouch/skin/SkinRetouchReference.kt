@@ -147,9 +147,12 @@ class SkinRetouchReference(
     val gLuma = LUMA_R * out[0] + LUMA_G * out[1] + LUMA_B * out[2]
     val sat = clamp(1f + plan.toneSaturation, 0f, 2.2f)
     for (i in 0..2) out[i] = gLuma + (out[i] - gLuma) * sat
-    // Warmth + user temperature (additive, bounded).
+    // Warmth + user temperature (additive, bounded), highlight-protected: mirrors SKIN_FS -
+    // the amber shift tapers to 55% strength across the top of the skin's luma range so
+    // specular highlights never pick up the full amber cast (natural-skin fix 2026-11-24).
     val warm = clamp(plan.toneWarmth + plan.toneTemperature, -1f, 1f)
-    out[0] += 0.055f * warm; out[1] += 0.016f * warm; out[2] += -0.048f * warm
+    val warmScale = 1f - smoothStep(0.72f, 0.97f, gLuma) * 0.45f
+    out[0] += 0.055f * warm * warmScale; out[1] += 0.016f * warm * warmScale; out[2] += -0.048f * warm * warmScale
     // Tint: green <-> magenta (+ = magenta).
     val tint = clamp(plan.toneTint, -1f, 1f)
     out[0] += 0.026f * tint; out[1] += -0.042f * tint; out[2] += 0.026f * tint
@@ -264,7 +267,13 @@ class SkinRetouchReference(
         val broadLuma = LUMA_R * blurL[i][0] + LUMA_G * blurL[i][1] + LUMA_B * blurL[i][2]
         val deficit = maxOf(0f, broadLuma - luma)
         val lift = minOf(deficit * 0.85f, 0.14f)
-        or_ += lift * deLift; og += 0.87f * lift * deLift; ob += 0.68f * lift * deLift
+        // Mirrors SKIN_FS's adaptive lift tint: the LOCAL LF skin chroma (blurL normalized to
+        // its own luma) instead of a fixed peach, so the correction adopts the person's actual
+        // skin colour on every tone (natural-skin fix 2026-11-24).
+        val inv = 1f / maxOf(broadLuma, 0.06f)
+        or_ += blurL[i][0] * inv * lift * deLift
+        og += blurL[i][1] * inv * lift * deLift
+        ob += blurL[i][2] * inv * lift * deLift
       }
       // detail recovery + natural mid-frequency reinjection + localized lift
       val dA = plan.detail * 1.4f * skin

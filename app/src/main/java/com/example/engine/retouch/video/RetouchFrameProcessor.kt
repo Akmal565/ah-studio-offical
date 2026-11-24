@@ -62,10 +62,19 @@ object RetouchFrameProcessor {
     // legitimately change identity across frames, and a lost binding used to silence the
     // user's presets with no feedback.
     val ordered = meshes.sortedByDescending { it.width() * it.height() }
+    // Multi-face "All Faces" targeting (spec section 9): a state entry under FACE_ALL binds to
+    // EVERY detected face that has no more specific entry (per-person key first, FACE_PRIMARY
+    // on the largest face second). Precedence per mesh:
+    //   1. state.faces[mesh.faceKey]   - the panel's per-person chip (identity binding)
+    //   2. state.faces[FACE_PRIMARY]   - the default slot, largest face only (audit E5)
+    //   3. state.faces[FACE_ALL]       - the shared look every remaining face picks up
+    //   4. retouchPresetAlias          - the exactly-one-face rescue (unchanged)
+    val allFacesState = state.faces[RetouchState.FACE_ALL]?.takeIf { !it.isIdentity() }
     val facePlans = ArrayList<FaceRetouchPlan>(meshes.size)
     for (mesh in ordered) {
       val fs = state.faces[mesh.faceKey]
         ?: state.faces[RetouchState.FACE_PRIMARY]?.takeIf { mesh === ordered.first() }
+        ?: allFacesState
         ?: retouchPresetAlias(state, mesh, ordered)
         ?: continue
 

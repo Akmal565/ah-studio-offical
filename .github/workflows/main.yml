@@ -163,6 +163,13 @@ jobs:
           GLSLANG_REQUIRED: "1"
         run: python3 toolchain/verify/verify_effect_shaders.py
 
+      # The editor preview canvas geometry: the frame must be contain-sized in the preview area.
+      # Pins the "first clip looks zoomed out" bug (fillMaxHeight + aspectRatio(matchHeightConstraints
+      # First) sized a 16:9 canvas ~2.1x wider than a portrait editor, so the frame was centre-cropped)
+      # and the one shared fit rule the canvas, its two overlays and the player layer now use.
+      - name: Verify preview canvas sizing (contain fit, not overflow)
+        run: toolchain/verify/verify_preview_canvas.py
+
       # The skin-retouch PRESET + PANEL logic, executed on a plain JVM straight from the
       # shipping sources: the panel model the Presets row draws (slider positions, readouts,
       # card swatches), the ONE slider control law, and every preset -> SkinPlan -> SKIN_FS

@@ -336,7 +336,12 @@ class PreviewCompositor(
       chromaKey = tl.chromaKey,
       presentation = CompositionRenderGraph.FramePresentation.PREVIEW,
       chromaBackgroundFrame = chromaBackgroundFrame,
-      cutoutBackgroundFrame = cutoutBackgroundFrame
+      cutoutBackgroundFrame = cutoutBackgroundFrame,
+      // The project canvas is a layer of the frame (see ProjectBackground). Without it this
+      // surface - which covers the whole preview - paints its own clear colour over the canvas
+      // the user chose, which is exactly the "background removal turned my white project black"
+      // report: the compositor only runs once a cutout is applied.
+      canvasBackgroundColor = tl.canvasBackgroundColor
     )
   }
 

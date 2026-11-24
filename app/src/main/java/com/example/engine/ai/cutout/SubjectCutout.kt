@@ -67,7 +67,29 @@ data class BgRemoveParams(
   val brushHardness: Float = 0.4f,
   /** 0..1 - how strongly a stroke overrides the model's matte. */
   val brushOpacity: Float = 0.85f,
+  /**
+   * HOW the foreground is found.
+   *
+   *  - [METHOD_AUTO]    the on-device subject segmenter; a colour key is used only when no model can
+   *                     run on this device (so the tool still works instead of doing nothing);
+   *  - [METHOD_SUBJECT] the subject segmenter, always (people, pets, products - the salient subject);
+   *  - [METHOD_COLOUR]  a colour key computed from the picture's own pixels: the right tool for a
+   *                     plain white / black / green / blue background and for graphics, text,
+   *                     logos, icons and stickers, where a person model has nothing to find.
+   *
+   * The method is part of the clip's settings, so it saves, undoes and exports with the timeline.
+   */
+  val method: Int = METHOD_AUTO,
+  /** ARGB of the background colour [METHOD_COLOUR] removes. `0` = detect it from the picture border. */
+  val keyColor: Int = 0,
+  /** 0..1 - how far from [keyColor] a pixel may be and still count as background. */
+  val keyTolerance: Float = 0.22f,
+  /** 0..1 - width of the soft ramp around [keyTolerance] (anti-aliased edge, no jaggies). */
+  val keySoftness: Float = 0.35f,
 ) {
+  /** True when the matte comes from the picture's colours instead of the subject model. */
+  val usesColorKey: Boolean get() = method == METHOD_COLOUR
+
   companion object {
     const val MODE_TRANSPARENT = 0
     const val MODE_COLOR = 1
@@ -75,6 +97,12 @@ data class BgRemoveParams(
     const val MODE_GRADIENT = 3
     const val MODE_IMAGE = 4
     const val MODE_VIDEO = 5
+
+    const val METHOD_AUTO = 0
+    const val METHOD_SUBJECT = 1
+    const val METHOD_COLOUR = 2
+
+    val METHODS: List<Int> = listOf(METHOD_AUTO, METHOD_SUBJECT, METHOD_COLOUR)
 
     const val FIT_COVER = 0
     const val FIT_CONTAIN = 1
@@ -134,7 +162,14 @@ object BgRemoveCodec {
       append(p.decontaminate.fmt()).append(SEP)
       append(CutoutBrushCodec.encode(p.brush) ?: "").append(SEP)
       append(p.brushHardness.fmt()).append(SEP)
-      append(p.brushOpacity.fmt())
+      append(p.brushOpacity.fmt()).append(SEP)
+      // Fields 19..22 were added with the segmentation METHOD / colour key. A project written
+      // before it simply has none, which decodes to AUTO + a detected key: identical behaviour to
+      // the build that wrote it, so old projects keep opening with the same look.
+      append(p.method).append(SEP)
+      append(p.keyColor).append(SEP)
+      append(p.keyTolerance.fmt()).append(SEP)
+      append(p.keySoftness.fmt())
     }
   }
 
@@ -189,6 +224,11 @@ object BgRemoveCodec {
       brush = CutoutBrushCodec.decode(v.getOrNull(16)),
       brushHardness = f(17, 0f, 1f, d.brushHardness),
       brushOpacity = f(18, 0f, 1f, d.brushOpacity),
+      // Absent in a project saved before the method existed -> AUTO, i.e. what that project did.
+      method = n(19, d.method).let { if (it in BgRemoveParams.METHODS) it else d.method },
+      keyColor = n(20, d.keyColor),
+      keyTolerance = f(21, 0f, 1f, d.keyTolerance),
+      keySoftness = f(22, 0f, 1f, d.keySoftness),
     )
   }
 
@@ -245,6 +285,26 @@ object SubjectCutoutRegistry {
 
   /** Invoked off the GL thread with a clip id when a fresh mask is ready (paused preview should re-render). */
   @Volatile var onMaskReady: ((String) -> Unit)? = null
+
+  /**
+   * The ONE rule that turns a timeline into the compositor's parameter map: a clip is a cutout when
+   * `isBackgroundRemoved` is set, and its settings are its own encoded [VideoClip.bgRemove].
+   *
+   * The preview hydrates this from [com.example.ui.StudioViewModel]; the export hydrates it from
+   * [com.example.engine.export.AsyncFramePipelineEngine]. Sharing the rule is what makes "what you
+   * see is what you export" a property of the architecture rather than of one call site: an export
+   * started without the editor (share sheet, background service, a device test) still composites the
+   * same cutout the preview showed, instead of silently writing the untouched picture.
+   *
+   * @return the map that was installed, so a caller can diff it against what it had before.
+   */
+  fun hydrateFrom(clips: Iterable<VideoClip>): Map<String, BgRemoveParams> {
+    val fromTimeline = clips
+      .filter { it.isBackgroundRemoved }
+      .associate { it.id to BgRemoveCodec.decode(it.bgRemove) }
+    update(fromTimeline)
+    return fromTimeline
+  }
 
   fun update(newParams: Map<String, BgRemoveParams>) {
     if (newParams.keys != params.keys) {

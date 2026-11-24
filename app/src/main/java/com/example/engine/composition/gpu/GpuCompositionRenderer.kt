@@ -16,9 +16,12 @@ import com.example.domain.model.*
 import com.example.engine.KeyframeInterpolator
 import com.example.engine.ai.cutout.BgRemoveResolver
 import com.example.engine.ai.cutout.SubjectCutoutRegistry
+import com.example.engine.ai.cutout.SubjectMaskWorker
+import com.example.engine.ai.cutout.CutoutStatus
 import com.example.engine.composition.ChromaKeyResolver
 import com.example.engine.composition.CompositionLookResolver
 import com.example.engine.composition.ComposedFrame
+import com.example.engine.composition.ProjectBackground
 import com.example.engine.composition.TransitionPreviewMotion
 import com.example.engine.composition.ComposedOverlay
 import com.example.engine.composition.ComposedSticker
@@ -427,6 +430,20 @@ class GpuCompositionRenderer(private val context: Context) {
   private var currentViewportWidth = 0
   private var currentViewportHeight = 0
 
+  // ---------------------------------------------------------------------------------------
+  // PROJECT CANVAS BACKGROUND
+  //
+  // The canvas colour is a layer of the composition, not a Compose container behind it. It is a 1x1
+  // premultiplied texture drawn with the lowest z-order in the frame, so:
+  //   * a transparent cutout reveals the canvas (the reported "white canvas turned black" defect);
+  //   * the letterbox around an aspect-fitted picture shows the canvas in the preview AND the export;
+  //   * nothing the cutout does can change it - it is not the clip's texture and never enters
+  //     SubjectCutoutStage.
+  // Recreated only when the colour changes, which for a project is essentially never.
+  // ---------------------------------------------------------------------------------------
+  private var projectBackgroundTex = 0
+  private var projectBackgroundArgb = Long.MIN_VALUE
+
   /**
    * True when [initGl] ran on a current context and compiled every MANDATORY program. The
    * thumbnail pipeline checks this right after building its offscreen session: a session whose
@@ -618,6 +635,20 @@ class GpuCompositionRenderer(private val context: Context) {
      * removed background plays - and exports - exactly like a replacement image does.
      */
     cutoutBackgroundFrame: ChromaBackgroundFrame? = null,
+    /**
+     * The PROJECT canvas colour (ARGB), composited as the bottom-most layer of the frame.
+     *
+     * This is the fix for "applying background removal turns the project background black": the
+     * canvas used to be only the Compose container behind this renderer's `TextureView`, which this
+     * renderer overwrites completely. As a layer it is drawn before every clip, overlay, sticker and
+     * text layer in BOTH the preview and the export, and it is never a parameter of the cutout
+     * stage - so a clip's background removal cannot modify the project background.
+     *
+     * `null` keeps the historical behaviour (no canvas layer) for callers that composite a bare
+     * frame, e.g. the effect thumbnail gallery. A colour with alpha 0 is skipped, so a genuinely
+     * transparent canvas stays transparent for an alpha-preserving export.
+     */
+    canvasBackgroundColor: Long? = null,
     flipYForEncoder: Boolean = false,
     flipXForEncoder: Boolean = false,
     transitionBefore: TransitionSourceTexture? = null,
@@ -664,6 +695,11 @@ class GpuCompositionRenderer(private val context: Context) {
     }
 
     val nativeLayers = mutableListOf<NativeLayer>()
+
+    // The PROJECT canvas goes in first, below everything. It is built here - before a single clip is
+    // processed - precisely so that no stage in this frame (grade, effects, retouch, and above all
+    // the background-removal pass) can touch, clear or replace it.
+    projectBackgroundLayer(canvasBackgroundColor)?.let(nativeLayers::add)
 
     // Clip-local looks stay on their target. A thermal grade on the main clip must not
     // recolor a PIP, and keyframed intensity (not the clip's static slider) is what is drawn.
@@ -795,10 +831,17 @@ class GpuCompositionRenderer(private val context: Context) {
       // It is skipped when the chroma key already fills the background (solid colour / image / video):
       // the mask would cut the replacement background straight out again, i.e. the two tools would
       // silently cancel each other. With a transparent key both run, which is what the panels show.
+      //
+      // `mainCutoutParams` and `mainCutoutTransparent` are hoisted out of the branch because the
+      // BASE LAYER below must know whether this frame's main texture is a cutout FBO carrying a real
+      // matte (see the layer construction: it then needs PREMULTIPLIED blending and alpha
+      // preservation, or the layer shader forces alpha to 1 and paints the matte's empty pixels as
+      // opaque black over the project canvas).
+      val mainCutoutParams = SubjectCutoutRegistry.paramsFor(frame.activeClip?.id)
+      var mainCutoutTransparent = false
       val cutoutTexId = if (ChromaKeyResolver.replacesBackground(mainChromaKey)) {
         retouchTexId
       } else {
-        val mainCutoutParams = SubjectCutoutRegistry.paramsFor(frame.activeClip?.id)
         val mainCutoutBg = resolveCutoutBackground(
           mainCutoutParams, cutoutBackgroundFrame, viewportWidth, viewportHeight
         )
@@ -811,7 +854,7 @@ class GpuCompositionRenderer(private val context: Context) {
           blocking = deterministicMasks,
         )
         val mainCutoutRecord = mainCutout.record
-        subjectCutoutStage.apply(
+        val applied = subjectCutoutStage.apply(
           clipId = frame.activeClip?.id,
           params = mainCutoutParams,
           srcTex = retouchTexId,
@@ -828,7 +871,16 @@ class GpuCompositionRenderer(private val context: Context) {
           clipCutout = mainCutoutRecord,
           clipPlacement = mainPlacement,
         )
+        // A pass-through (no mask yet, model unavailable, pass failed) leaves the source texture
+        // untouched and must NOT change the base layer's blending.
+        mainCutoutTransparent = mainCutoutParams?.mode == BgRemoveParams.MODE_TRANSPARENT &&
+          applied > 0 && applied != retouchTexId
+        applied
       }
+      // A still image's texture carries a real alpha channel (opaque picture, transparent
+      // letterbox), so its layer must keep that alpha: it is what lets the project canvas show
+      // through the letterbox around an aspect-fitted photo instead of painting it black.
+      val mainIsStillImage = frame.activeClip?.let { !it.isVideo } == true
       // Fallback when the cutout stage failed / returned no texture: keep the RETOUCHED frame,
       // never the pre-retouch one. Falling back to beautyTexId silently dropped the entire
       // Master Retouch output for every frame the cutout stage errored on - the retouch sliders
@@ -870,8 +922,18 @@ class GpuCompositionRenderer(private val context: Context) {
           // The base layer must honour the clip's blend mode: it was hardcoded NORMAL, so every
           // blend picked in the Mask & Blend panel for the main-track clip rendered (and exported)
           // as Normal - the blend looked dead on exactly the clip users apply it to.
-          blendMode = mapBlendMode(frame.activeClip?.blendMode),
-          useCustomMatrix = false
+          //
+          // EXCEPT when the texture is this frame's transparent cutout. `CUT_FS` writes the base
+          // layer PREMULTIPLIED (`uPremul = 1` -> `vec4(src * a, a)`), while the straight-alpha
+          // NORMAL blend would multiply by `a` a second time and darken every matte edge. Worse,
+          // `program2D` forces `color.a = 1.0` for a non-premultiplied layer, which turned the
+          // matte's empty pixels into an opaque black quad - the black background that covered the
+          // project canvas. PREMULTIPLIED blending + `preserveAlpha` is the only combination that
+          // evaluates `out = src*a + canvas*(1-a)` for the main track.
+          blendMode = if (mainCutoutTransparent) NativeBlendMode.PREMULTIPLIED
+          else mapBlendMode(frame.activeClip?.blendMode),
+          useCustomMatrix = false,
+          preserveAlpha = mainCutoutTransparent || mainIsStillImage
         )
         nativeLayers.add(baseLayer)
         if (arTexId > 0) {
@@ -1168,7 +1230,12 @@ class GpuCompositionRenderer(private val context: Context) {
     // 6. Render via Native C++ OpenGL ES 3.0 Engine or Kotlin OpenGL ES Fallback Compositor
     val postProcessEffects = frame.activeEffects.filter { isPostProcessShaderEffect(it.effectType) }
     val hasPostProcess = postProcessEffects.isNotEmpty()
-    val drawableLayers = nativeLayers.count { it.isVisible && it.textureId > 0 }
+    val drawableLayers = nativeLayers.count {
+      // The canvas is not "a picture": a frame that carries ONLY the project background is still an
+      // empty frame for the export's black-frame guard, which deliberately skips frames with no
+      // content. Counting it would make a timeline gap on a black canvas look like a black frame.
+      it.isVisible && it.textureId > 0 && it.id != ProjectBackground.LAYER_ID
+    }
 
     // One composition attempt. The native compositor draws into its own offscreen target and hands
     // back a texture; the Kotlin compositor draws straight into [fboA]. Both paths must leave a real
@@ -1180,13 +1247,20 @@ class GpuCompositionRenderer(private val context: Context) {
     // the matte's a=0 region composites as transparent instead of opaque black. The same condition
     // is re-evaluated on every attempt (the native retry path uses the same clear policy).
     val hasTransparentCutout = frameHasTransparentCutout(frame)
+    // The canvas is a layer of this frame, so the destination only has to start transparent when
+    // something in the frame really is transparent: a transparent-mode cutout, a transparent canvas,
+    // or a transparent chroma key. Otherwise it starts opaque black, which is the safe fallback for
+    // an MP4 encode if the canvas layer could not be built.
+    val canvasIsTransparent = canvasBackgroundColor == null || ProjectBackground.isTransparent(canvasBackgroundColor)
     fun composeOnce(): Pair<Int, String?> {
       fboA.setup(viewportWidth, viewportHeight)
       fboA.bind()
       GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
       // Re-applied on every attempt: the native target clears itself transparent, and a retry must
       // start from the clear colour this frame actually wants.
-      if ((chromaKey.enabled && chromaKey.backgroundType == "Transparent") || hasTransparentCutout) {
+      if ((chromaKey.enabled && chromaKey.backgroundType == "Transparent") ||
+        hasTransparentCutout || canvasIsTransparent
+      ) {
         GLES20.glClearColor(0.0f, 0.0f, 0.0f, 0.0f)
       } else {
         GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f)
@@ -1970,7 +2044,11 @@ class GpuCompositionRenderer(private val context: Context) {
         )
       },
       grainSeed = (frame.clipSourcePosMs % 10000L).toFloat() / 1000f,
-      isBaseLayer = true
+      isBaseLayer = true,
+      // A still image's letterbox must stay transparent so the project canvas (drawn underneath as
+      // its own layer) shows through it. `isOes` is the reliable discriminator: a video always
+      // arrives through SurfaceTexture, whose whole frame carries A=0.
+      preserveAlpha = !isOes && clip?.isVideo == false
     )
 
     val scissorTransition = transitionClipStart >= 0f && transitionClipEnd > transitionClipStart
@@ -2047,6 +2125,16 @@ class GpuCompositionRenderer(private val context: Context) {
     blocking: Boolean,
   ): ResolvedClipCutout {
     if (clip == null || params == null || !ClipCutoutEngine.isClipLevel(clip)) return ResolvedClipCutout.NONE
+    // A colour-keyed picture has no stored matte to resolve: the shader derives the matte from the
+    // pixels themselves, so it needs neither the segmenter nor a file.
+    if (params.usesColorKey) return ResolvedClipCutout.NONE
+    // AUTO with no usable model on this device: the colour-key path takes over (see
+    // SubjectCutoutStage.apply), so there is nothing to wait for here either.
+    if (params.method == BgRemoveParams.METHOD_AUTO && !SubjectMaskWorker.isAvailable &&
+      SubjectCutoutRegistry.status.value == CutoutStatus.UNAVAILABLE
+    ) {
+      return ResolvedClipCutout.NONE
+    }
     val aspect = viewportAspectOf(clip)
     val (aw, ah) = ClipCutoutEngine.analysisSize(aspect)
     val record = if (blocking) {
@@ -2075,6 +2163,14 @@ class GpuCompositionRenderer(private val context: Context) {
   ): ClipCutoutRecord? {
     val clip = overlay.clip
     if (params == null || !ClipCutoutEngine.isClipLevel(clip)) return null
+    // Same rule as the main layer: a colour key needs no stored matte, and AUTO with no usable model
+    // is handled by the shader's colour-key path instead of a segmenter that cannot run.
+    if (params.usesColorKey) return null
+    if (params.method == BgRemoveParams.METHOD_AUTO && !SubjectMaskWorker.isAvailable &&
+      SubjectCutoutRegistry.status.value == CutoutStatus.UNAVAILABLE
+    ) {
+      return null
+    }
     val aspect = viewportAspectOf(clip)
     val (aw, ah) = ClipCutoutEngine.analysisSize(aspect)
     val record = if (blocking) {
@@ -2083,6 +2179,69 @@ class GpuCompositionRenderer(private val context: Context) {
       ClipCutoutRunner.ensure(context, clip, params, aw, ah)
     } ?: return null
     return record
+  }
+
+  /**
+   * The project canvas as the bottom-most layer of the frame, or null when this frame has no canvas
+   * (a bare compositing call) or the canvas colour is fully transparent (an alpha export must keep
+   * those pixels transparent rather than paint them).
+   *
+   * The layer is a full-screen quad (identity matrix, +-1 NDC) sampling a 1x1 premultiplied texture,
+   * blended with `GL_ONE, GL_ONE_MINUS_SRC_ALPHA`. That is the same convention every other
+   * premultiplied layer in this renderer uses, so there is exactly one alpha convention in the frame.
+   */
+  private fun projectBackgroundLayer(canvasArgb: Long?): NativeLayer? {
+    if (canvasArgb == null || ProjectBackground.isTransparent(canvasArgb)) return null
+    val texture = projectBackgroundTexture(canvasArgb)
+    if (texture <= 0) return null
+    return NativeLayer(
+      id = ProjectBackground.LAYER_ID,
+      textureId = texture,
+      type = NativeLayerType.BASE_VIDEO,
+      isVisible = true,
+      zOrder = ProjectBackground.Z_ORDER,
+      opacity = 1f,
+      blendMode = NativeBlendMode.PREMULTIPLIED,
+      useCustomMatrix = false,
+    )
+  }
+
+  /**
+   * A 1x1 RGBA texture holding the canvas colour, premultiplied. Re-uploaded only when the colour
+   * changes, so a static project pays one 4-byte upload in its lifetime.
+   *
+   * `GL_UNPACK_ALIGNMENT` is forced to 1 for the upload and restored afterwards: a 4-byte row is
+   * already aligned, but the value is process-wide GL state and the cutout pass relies on the same
+   * discipline (a stray setting here would corrupt the next mask upload).
+   */
+  private fun projectBackgroundTexture(argb: Long): Int {
+    if (projectBackgroundTex != 0 && projectBackgroundArgb == argb) return projectBackgroundTex
+    if (projectBackgroundTex == 0) {
+      val ids = IntArray(1)
+      GLES20.glGenTextures(1, ids, 0)
+      projectBackgroundTex = ids[0]
+      if (projectBackgroundTex == 0) return 0
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, projectBackgroundTex)
+      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+    } else {
+      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, projectBackgroundTex)
+    }
+    val bytes = ProjectBackground.premultipliedRgbaBytes(argb)
+    val buffer = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+    buffer.put(bytes)
+    buffer.position(0)
+    GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 1)
+    GLES20.glTexImage2D(
+      GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, 1, 1, 0,
+      GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buffer
+    )
+    GLES20.glPixelStorei(GLES20.GL_UNPACK_ALIGNMENT, 4)
+    GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+    projectBackgroundArgb = argb
+    return projectBackgroundTex
   }
 
   /**
@@ -2096,19 +2255,19 @@ class GpuCompositionRenderer(private val context: Context) {
    * `(0,0,0,0)` so the matte's `a=0` region composites as transparent instead.
    *
    * This is the right outcome for an overlay (the main track below shows through the matte's
-   * `a=0` region) and is required for any future alpha-preserving encoder to produce real
-   * transparency. For MP4/H.264 exports the encoder strips alpha anyway, so the visible result
-   * is unchanged (black); the fix is the prerequisite for Fix #3 (alpha-preserving export path).
+   * `a=0` region) and for the MAIN track since the project canvas became a layer of the frame
+   * (`projectBackgroundLayer`): the matte's empty pixels now reveal the canvas colour instead of
+   * the clear colour. For MP4/H.264 exports the encoder strips alpha, so the canvas has to be
+   * really drawn underneath - which is exactly why it is a layer and not a Compose container.
    *
    * `SubjectCutoutRegistry.paramsFor(clipId)` returns null when Remove BG is disabled for the
    * clip (the clip is not in the registry's params map), so the null-check doubles as the
    * `isBackgroundRemoved` check.
    *
-   * Note: this fix does NOT correct the base-layer premultiply mismatch (defect P10). A main-track
-   * clip with MODE_TRANSPARENT still writes premultiplied `(src*a, a)` and is blended with the
-   * straight-alpha `NORMAL` blend, so the matte edges remain double-premultiplied. P10 is a
-   * separate fix (Fix #10) that requires also flipping the base layer's blend mode to
-   * `PREMULTIPLIED`.
+   * Note: the base-layer premultiply mismatch (defect P10) is fixed at the layer construction - a
+   * main-track clip whose cutout produced this frame's texture in MODE_TRANSPARENT is drawn with
+   * `NativeBlendMode.PREMULTIPLIED` and `preserveAlpha = true`, so the compositor evaluates
+   * `out = src*a + canvas*(1-a)` instead of forcing the matte's alpha to 1.
    */
   private fun frameHasTransparentCutout(frame: ComposedFrame): Boolean {
     if (SubjectCutoutRegistry.paramsFor(frame.activeClip?.id)?.mode == BgRemoveParams.MODE_TRANSPARENT) {
@@ -2710,7 +2869,16 @@ class GpuCompositionRenderer(private val context: Context) {
      * so only it can draw an image / video behind the key: an overlay texture is positioned later by its
      * layer matrix, and a background baked into it would move and scale with the overlay.
      */
-    isBaseLayer: Boolean = true
+    isBaseLayer: Boolean = true,
+    /**
+     * Keep the source's own alpha instead of forcing it to 1.
+     *
+     * Only a STILL IMAGE can be drawn this way: its texture carries a real alpha channel (the fitted
+     * picture is opaque, the letterbox around it is transparent), so preserving it lets the project
+     * canvas show through the letterbox instead of painting it black. A SurfaceTexture video frame
+     * arrives with A=0 across the whole picture and must keep the opaque override.
+     */
+    preserveAlpha: Boolean = false
   ) {
     // Cached uniform locations (see ProgramUniformCache): one driver lookup per name per
     // program lifetime, then plain Int reads for the rest of the render loop. The render
@@ -2728,6 +2896,9 @@ class GpuCompositionRenderer(private val context: Context) {
     GLES20.glUniform1f(uOpacityHandle, opacity)
     val uPremultiplyHandle = uniforms.location("uPremultiply")
     if (uPremultiplyHandle >= 0) GLES20.glUniform1f(uPremultiplyHandle, 0f)
+    uniforms.location("uPreserveAlpha").let {
+      if (it >= 0) GLES20.glUniform1f(it, if (preserveAlpha) 1f else 0f)
+    }
     if (uBlurHandle >= 0) GLES20.glUniform1f(uBlurHandle, blur)
     if (uEffectParamHandle >= 0) GLES20.glUniform1f(uEffectParamHandle, effectParam)
     val uMotionVecHandle = uniforms.location("uMotionVec")
@@ -2994,6 +3165,11 @@ class GpuCompositionRenderer(private val context: Context) {
     textScratchBitmap?.recycle()
     textScratchBitmap = null
     fboOverlayMap.clear()
+    // The canvas texture is GL state: on context loss the name is dead and must be re-created, and
+    // forcing the colour key to MIN_VALUE makes the next frame re-upload instead of trusting a
+    // handle that no longer exists.
+    projectBackgroundTex = 0
+    projectBackgroundArgb = Long.MIN_VALUE
     fboChromaBackground.release()
     chromaBackgroundBitmaps.clear()
     fboCutoutBackground.release()
@@ -3040,6 +3216,7 @@ class GpuCompositionRenderer(private val context: Context) {
     for (s in stickerTextureCache.values) texturesToDelete.add(s.texId)
     for (i in imageTextureCache.values) texturesToDelete.add(i.texId)
     for (fx in proceduralEffectCache.values) texturesToDelete.add(fx.texId)
+    if (projectBackgroundTex != 0) texturesToDelete.add(projectBackgroundTex)
 
     if (texturesToDelete.isNotEmpty()) {
       GLES20.glDeleteTextures(texturesToDelete.size, texturesToDelete.toIntArray(), 0)
@@ -3051,6 +3228,8 @@ class GpuCompositionRenderer(private val context: Context) {
     stickerTextureCache.clear()
     imageTextureCache.clear()
     proceduralEffectCache.clear()
+    projectBackgroundTex = 0
+    projectBackgroundArgb = Long.MIN_VALUE
     proceduralBitmap?.recycle()
     proceduralBitmap = null
     proceduralCanvas = null

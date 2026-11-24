@@ -46,6 +46,7 @@ VIDEO_EXPORTER = REPO / "app/src/main/java/com/example/engine/export/VideoExport
 ENCODER_PLANNER = REPO / "app/src/main/java/com/example/engine/export/ExportEncoderPlanner.kt"
 PROFESSIONAL_EXPORT = REPO / "app/src/main/java/com/example/engine/export/ProfessionalExportEngine.kt"
 EXPORT_SCREEN = REPO / "app/src/main/java/com/example/ui/screens/ExportScreen.kt"
+VIDEO_COMPOSITION_ENGINE = REPO / "app/src/main/java/com/example/engine/composition/VideoCompositionEngine.kt"
 PANEL = REPO / "app/src/main/java/com/example/ui/components/AiMattingToolPanel.kt"
 VM = REPO / "app/src/main/java/com/example/ui/StudioViewModel.kt"
 TESTS = REPO / "app/src/test/java/com/example/engine/ai/cutout/BgRemoveContractTest.kt"
@@ -121,6 +122,12 @@ REQUIRED_UNIFORMS = [
     ("uBrush", "sampler2D", 3),
     ("uBrushOn", "float", None),
     ("uMaskShift", "vec2", None),
+    # colour-key matte: a plain background (white/black/green/blue/solid) is removed by colour
+    # distance instead of a person model, so logos, type and product shots work without ML Kit.
+    ("uKeyEnabled", "float", None),
+    ("uKeyColor", "vec3", None),
+    ("uKeyTolerance", "float", None),
+    ("uKeySoftness", "float", None),
 ]
 
 
@@ -425,10 +432,14 @@ def check_static() -> None:
               "the brush codec does not use its SEP constant consistently")
         check(sep not in "0123456789.-" and sep not in ":;,",
               f"the brush separator {sep!r} can appear inside a number/point field")
-    # Field count parity: encode writes 19 fields (18 separators), decodeV2 reads indices 0..18.
-    check(model.count("append(SEP)") == 18,
-          f"BgRemoveCodec.encode writes {model.count('append(SEP)') + 1} fields; decodeV2 expects 19")
+    # Field count parity: encode writes 23 fields (22 separators), decodeV2 reads indices 0..22.
+    check(model.count("append(SEP)") == 22,
+          f"BgRemoveCodec.encode writes {model.count('append(SEP)') + 1} fields; decodeV2 expects 23")
     check("f(18, 0f, 1f, d.brushOpacity)" in model, "decodeV2 does not read the 19th (brushOpacity) field")
+    check("method = n(19, d.method)" in model and "keyColor = n(20, d.keyColor)" in model,
+          "the segmentation method / key colour are not decoded (a saved project would lose them)")
+    check("f(21, 0f, 1f, d.keyTolerance)" in model and "f(22, 0f, 1f, d.keySoftness)" in model,
+          "key tolerance / softness are not decoded")
 
     # The document side: strokes persist in the clip params, the panel and the overlay write them.
     check("val brush: List<CutoutBrushStroke> = emptyList()," in model,
@@ -469,10 +480,12 @@ def check_static() -> None:
           "SubjectCutoutRegistry.paramsFor" in renderer,
           "frameHasTransparentCutout must read the cutout mode from SubjectCutoutRegistry")
     # The clear decision must include the new OR clause; the chroma-key branch alone is the bug.
-    check(re.search(r'chromaKey\.backgroundType == "Transparent"\) \|\| hasTransparentCutout',
+    check(re.search(r'backgroundType == "Transparent"\)\s*\|\|\s*\n?\s*hasTransparentCutout\s*\|\|\s*canvasIsTransparent',
                     renderer) is not None,
-          "the compositor clear's transparent branch must OR the chroma-key transparent case with "
-          "the new hasTransparentCutout condition")
+          "the compositor clear must OR the chroma-key transparent case, hasTransparentCutout AND "
+          "canvasIsTransparent - a transparent canvas cleared opaque renders black")
+    check("val canvasIsTransparent = canvasBackgroundColor == null ||" in renderer,
+          "the compositor must treat a null/transparent canvas colour as a transparent destination")
     check(re.search(r'val hasTransparentCutout = frameHasTransparentCutout\(', renderer) is not None,
           "the renderer must compute hasTransparentCutout once per frame and capture it for the "
           "composeOnce retry path")
@@ -548,6 +561,89 @@ def check_static() -> None:
           "ExportScreen must label the VP9_WEBM codec option (and the when(codec) branch must be "
           "exhaustive or the build fails)")
 
+    # ---- 1l. The project canvas is a LAYER of the frame, never a side effect of a clip ---------
+    # Root cause of "applying background removal turns the whole project background black": the
+    # canvas was only the Compose container behind the player, so the compositor's opaque black
+    # clear replaced it. It is now the bottom-most layer in preview AND export, built before any
+    # clip stage runs, and it is never a parameter of the cutout stage.
+    project_bg = read(REPO / "app/src/main/java/com/example/engine/composition/ProjectBackground.kt")
+    check("const val LAYER_ID" in project_bg and "const val Z_ORDER" in project_bg,
+          "ProjectBackground must reserve a layer id and a z-order below every clip")
+    check("fun premultipliedRgbaBytes" in project_bg and "fun compositeOver" in project_bg,
+          "ProjectBackground must own the premultiplied canvas bytes and the over-composite maths")
+    check("fun isTransparent" in project_bg,
+          "ProjectBackground must recognise a fully transparent canvas (an alpha export keeps it)")
+    check("projectBackgroundLayer(canvasBackgroundColor)?.let(nativeLayers::add)" in renderer,
+          "the project canvas must be added to the frame BEFORE any clip stage runs")
+    check("id = ProjectBackground.LAYER_ID" in renderer and "zOrder = ProjectBackground.Z_ORDER" in renderer,
+          "the canvas layer must use the reserved id / z-order")
+    check("blendMode = NativeBlendMode.PREMULTIPLIED" in renderer and
+          "preserveAlpha = mainCutoutTransparent || mainIsStillImage" in renderer,
+          "a transparent-mode cutout must blend premultiplied and preserve its alpha, or the matte "
+          "composites as opaque black over the canvas")
+    check("preserveAlpha = !isOes && clip?.isVideo == false" in renderer,
+          "an OES video frame has no alpha to preserve; a still image does")
+    check("uPreserveAlpha" in renderer and
+          "uPreserveAlpha" in read(REPO / "app/src/main/java/com/example/engine/composition/gpu/GpuShaders.kt"),
+          "the per-layer preserveAlpha flag must exist in the layer shader AND be bound by the renderer")
+    check("canvasBackgroundColor: Long? = null" in graph,
+          "present() must default the canvas to null so bare-frame callers (effect thumbnails) are "
+          "unchanged")
+    check("canvasBackgroundColor = tl.canvasBackgroundColor" in preview,
+          "the preview must pass the project canvas colour to the compositor")
+    check("canvasBackgroundColor = timeline.canvasBackgroundColor" in export,
+          "the export must composite the SAME canvas colour as the preview, or the encoded video "
+          "shows black where the preview showed the project background")
+    check("canvasBackgroundColor: Long? = null" in read(VIDEO_COMPOSITION_ENGINE),
+          "VideoCompositionEngine.renderGpuFrame must accept the canvas colour too")
+
+    # ---- 1m. The colour key: plain backgrounds, graphics and type without a person model ------
+    check("val usesColorKey: Boolean get() = method == METHOD_COLOUR" in model,
+          "BgRemoveParams must expose usesColorKey - the renderer branches on it")
+    check(all(f"METHOD_{m} = " in model for m in ("AUTO", "SUBJECT", "COLOUR")),
+          "the segmentation method enum must declare AUTO / SUBJECT / COLOUR")
+    check("if (uKeyEnabled > 0.5) return keyConfidence(srcAt(uv));" in shader,
+          "rawMatte() must derive the matte from the picture's own pixels when the key is enabled")
+    check("if (uKeyEnabled > 0.5) return uKeyColor;" in shader,
+          "a keyed decontamination must un-mix the key colour (an average of the neighbourhood "
+          "leaves a pale halo around dark type)")
+    check("if (params.usesColorKey) return ResolvedClipCutout.NONE" in renderer,
+          "a colour-keyed picture has no stored matte: the renderer must not wait for the segmenter")
+    check("private fun applyColorKey(" in stage and "ensureKeyMaskTexture" in stage,
+          "the cutout stage needs the colour-key path and its opaque placeholder texture")
+    check("slot.keyMaskTex" in stage and "slot.keyMaskTex = 0" in stage,
+          "the placeholder mask texture must be owned by the slot and released with it")
+    check("propagateMotion = false," in stage,
+          "the colour-key path must not extrapolate motion (it has no temporal mask to shift)")
+    key_detector = read(REPO / "app/src/main/java/com/example/engine/ai/cutout/KeyColourDetector.kt")
+    check("ColorKeyDetector.detectBackgroundColour" in key_detector and
+          "SAMPLE_LONG_SIDE = 96" in key_detector,
+          "the automatic key colour must be detected from a small decode of the picture, not the "
+          "full-resolution bitmap")
+    check("MediaMetadataRetriever.OPTION_CLOSEST_SYNC" in key_detector,
+          "the first video frame must be decoded at a sync frame (no long key-frame search)")
+    check("fun ensureKeyColour(" in vm and "KeyColourDetector.detectForClip" in vm,
+          "the panel's 'detect from image' must run the detector off the main thread")
+
+    # ---- 1n. Apply / Reprocess / Reset are real, undoable, and never touch the source ----------
+    timeline_engine = read(REPO / "app/src/main/java/com/example/engine/TimelineEngine.kt")
+    check("fun resetClipBackgroundRemoval(clipId: String): Boolean" in timeline_engine,
+          "TimelineEngine must offer a single-step reset of a clip's background removal")
+    check("fun resetBackgroundRemoval(clipId: String)" in vm and
+          "ClipCutoutRunner.forget(clipId)" in vm,
+          "reset must also drop the stored matte, or app storage grows with every reset")
+    check("fun reprocessBackgroundRemoval(clipId: String)" in vm and
+          "ClipCutoutRunner.retry(clip)" in vm,
+          "reprocess must invalidate the stored matte and produce it again")
+    check("fun autoRemoveBackground(clipId: String)" in vm,
+          "the panel's one-tap removal needs a real view-model action")
+    for tag in ("bg_remove_auto", "bg_method_auto", "bg_method_subject", "bg_method_colour",
+                "bg_key_colour", "bg_key_auto", "bg_key_tolerance", "bg_key_softness",
+                "bg_reprocess", "bg_reset"):
+        check(tag in panel, f"the background-removal panel has no working control for {tag}")
+    check("Detect from image" in panel and "Key tolerance" in panel and "Key softness" in panel,
+          "the colour-key controls must be labelled for the user, not only tagged for tests")
+
 
 
 # ==============================================================================================
@@ -611,6 +707,7 @@ class CutShader:
             bg_color=(0.0, 0.0, 0.0), bg_color2=(0.0, 0.0, 0.0),
             bg_scale=(1.0, 1.0), bg_offset=(0.0, 0.0), bg_rotation=0.0,
             bg_opacity=1.0, bg_blur=(0.03, 0.03), bg_available=0.0,
+            key_enabled=0.0, key_color=(1.0, 1.0, 1.0), key_tolerance=0.35, key_softness=0.5,
         )
         self.p.update(params)
         self.premul = premul
@@ -624,15 +721,34 @@ class CutShader:
     def src_at(self, u, v):
         return self.src.at(u, v)
 
+    def key_distance(self, c):
+        """0 = exactly the key colour, 1 = as far as the cube allows (CUT_FS keyDistance)."""
+        d = tuple((ch - k) * w for ch, k, w in
+                  zip(c, self.p["key_color"], (0.90, 1.20, 0.75)))
+        return clamp(math.sqrt(sum(x * x for x in d)) / 1.56, 0.0, 1.0)
+
+    def key_confidence(self, c):
+        d = self.key_distance(c)
+        half = self.p["key_softness"] * 0.225
+        lo = max(self.p["key_tolerance"] - half, 0.0)
+        hi = min(self.p["key_tolerance"] + half, 1.0)
+        return smoothstep(lo, max(hi, lo + 1e-4), d)
+
+    def raw_matte(self, u, v):
+        """The raw foreground confidence, from the key when it is on, else from the model mask."""
+        if self.p["key_enabled"] > 0.5:
+            return self.key_confidence(self.src_at(u, v))
+        return self.mask_at(u, v)
+
     def matte(self, u, v):
-        m = self.mask_at(u, v)
+        m = self.raw_matte(u, v)
         expand = self.p["expand"]
         if abs(expand) > 0.001:
             rx = self.mask_texel[0] * (1.0 + 5.0 * abs(expand))
             ry = self.mask_texel[1] * (1.0 + 5.0 * abs(expand))
             taps = [(u + rx, v), (u - rx, v), (u, v + ry), (u, v - ry),
                     (u + rx, v + ry), (u - rx, v - ry), (u + rx, v - ry), (u - rx, v + ry)]
-            values = [self.mask_at(*t) for t in taps]
+            values = [self.raw_matte(*t) for t in taps]
             hi, lo = max([m] + values), min([m] + values)
             m = mix(m, hi, expand) if expand >= 0.0 else mix(m, lo, -expand)
         m = mix(m, math.sqrt(clamp(m, 0.0, 1.0)), self.p["hair"] * 0.75)
@@ -651,6 +767,10 @@ class CutShader:
         return px + 0.5, py + 0.5
 
     def background_estimate(self, u, v):
+        # A colour key names the background exactly, so decontamination un-mixes THAT colour
+        # instead of an average of the neighbourhood (which is what left white halos around type).
+        if self.p["key_enabled"] > 0.5:
+            return self.p["key_color"]
         acc = [0.0, 0.0, 0.0]
         wsum = 0.0
         for i in range(8):
@@ -675,7 +795,7 @@ class CutShader:
             ang = 1.0471976 * i + (0.0 if i < 6 else 0.5235988)
             tu = clamp(u + math.cos(ang) * ring * self.p["bg_blur"][0], 0.0, 1.0)
             tv = clamp(v + math.sin(ang) * ring * self.p["bg_blur"][1], 0.0, 1.0)
-            w = 1.0 - self.mask_at(tu, tv)
+            w = 1.0 - self.raw_matte(tu, tv)
             c = self.src_at(tu, tv)
             acc = [a + ch * w for a, ch in zip(acc, c)]
             wsum += w
@@ -723,7 +843,7 @@ class CutShader:
 def check_shader_formulas(shader: str) -> None:
     """The port above is only evidence if the shader still contains these exact expressions."""
     for needle in [
-        "float m = maskAt(uv);",
+        "float m = rawMatte(uv);",
         "vec2 r = uMaskTexel * (1.0 + 5.0 * abs(uExpand));",
         "m = (uExpand >= 0.0) ? mix(m, hi, uExpand) : mix(m, lo, -uExpand);",
         "m = mix(m, sqrt(clamp(m, 0.0, 1.0)), uHair * 0.75);",
@@ -735,7 +855,7 @@ def check_shader_formulas(shader: str) -> None:
         "p /= vec2(max(uBgTransform.x, 0.001), max(uBgTransform.y, 0.001));",
         "p = vec2(c * p.x - s * p.y, s * p.x + c * p.y);",
         "float w = 1.0 - smoothstep(0.0, 0.45, maskAt(t));",
-        "float w = 1.0 - maskAt(t);",
+        "float w = 1.0 - rawMatte(t);",
         "if (uMode == 1) return uBgColor;",
         "if (uMode == 3) return mix(uBgColor, uBgColor2, clamp(uv.y * 0.85 + uv.x * 0.15, 0.0, 1.0));",
         "if (uMode == 2) return blurredBackground(uv, subject);",
@@ -907,7 +1027,94 @@ def check_numeric(shader: str) -> None:
     check(abs(bg_at_bg[0]) < 1e-6 and abs(bg_at_bg[1] - 0.6) < 1e-6,
           f"the background region must stay the background colour, got {bg_at_bg}")
 
+    # ---- colour key: a plain background, a logo or a line of type needs no person model -------
+    # The matte is derived from the picture's own pixels, so `uMask` is a 1x1 opaque placeholder on
+    # that path (a white placeholder would read as "everything is subject").
+    keyed = CutShader(subject_image(colour=(0.1, 0.1, 0.1)), Image(8, 8, 1.0),
+                      {"mode": 0, "key_enabled": 1.0, "key_color": (1.0, 1.0, 1.0),
+                       "key_tolerance": 0.35, "key_softness": 0.5, "threshold": 0.5, "feather": 0.1},
+                      premul=True)
+    keyed.src = Image(16, 16, lambda x, y: (0.1, 0.1, 0.1) if 6 <= x <= 9 else (1.0, 1.0, 1.0))
+    check(keyed.matte(0.05, 0.5) == 0.0,
+          f"a white background pixel must be keyed out (matte {keyed.matte(0.05, 0.5)})")
+    check(keyed.matte(0.5, 0.5) == 1.0,
+          f"the dark subject must be kept (matte {keyed.matte(0.5, 0.5)})")
+    rgb, a = keyed.shade(0.05, 0.5)
+    check(a == 0.0 and rgb == (0.0, 0.0, 0.0),
+          f"the keyed background must be premultiplied transparent, got {rgb} a={a}")
+    rgb, a = keyed.shade(0.5, 0.5)
+    check(a == 1.0 and max(abs(c - s) for c, s in zip(rgb, (0.1, 0.1, 0.1))) < 1e-6,
+          f"the keyed subject must keep its own colour, got {rgb} a={a}")
 
+    # Near-white paper is close to a white key (removed); a saturated subject is far from it (kept),
+    # whatever its luminance happens to be. That is what the channel weights are for.
+    def keyed_alpha(colour, tolerance=0.35, softness=0.5):
+        k = CutShader(Image(4, 4, colour), Image(4, 4, 1.0),
+                      {"mode": 0, "key_enabled": 1.0, "key_color": (1.0, 1.0, 1.0),
+                       "key_tolerance": tolerance, "key_softness": softness,
+                       "threshold": 0.5, "feather": 0.1}, premul=True)
+        return k.matte(0.5, 0.5)
+
+    check(keyed_alpha((0.96, 0.96, 0.96)) < 0.05,
+          f"off-white paper must be keyed out by a white key, got {keyed_alpha((0.96, 0.96, 0.96))}")
+    check(keyed_alpha((0.9, 0.1, 0.1)) > 0.95,
+          f"a saturated subject must survive a white key, got {keyed_alpha((0.9, 0.1, 0.1))}")
+
+    # Tolerance removes monotonically; softness only widens the ramp (never shifts the cut point).
+    def removed(tolerance, softness=0.5):
+        n = 32
+        k = CutShader(Image(n, n, lambda x, y: (0.5 + 0.5 * x / (n - 1),) * 3), Image(n, n, 1.0),
+                      {"mode": 0, "key_enabled": 1.0, "key_color": (1.0, 1.0, 1.0),
+                       "key_tolerance": tolerance, "key_softness": softness,
+                       "threshold": 0.5, "feather": 0.05}, premul=True)
+        return sum(1 for y in range(n) for x in range(n) if k.matte(x / (n - 1), 0.5) < 0.5)
+
+    lo, mid, hi = removed(0.2), removed(0.35), removed(0.6)
+    check(lo <= mid <= hi,
+          f"key tolerance must remove monotonically (0.2 -> {lo}, 0.35 -> {mid}, 0.6 -> {hi})")
+
+    def partials(softness):
+        # How many distances land inside the ramp: a fine sweep over grey, which for a white key is
+        # a straight line in key distance.
+        k = CutShader(Image(4, 4, 1.0), Image(4, 4, 1.0),
+                      {"mode": 0, "key_enabled": 1.0, "key_color": (1.0, 1.0, 1.0),
+                       "key_tolerance": 0.35, "key_softness": softness}, premul=True)
+        return sum(1 for i in range(400)
+                   if 0.02 < k.key_confidence((0.5 + 0.5 * i / 399,) * 3) < 0.98)
+
+    check(partials(0.0) == 0,
+          "softness 0 must be a hard cut (smoothstep with equal edges is undefined in GLSL ES)")
+    check(partials(1.0) > partials(0.4) > 0,
+          f"key softness must widen the anti-aliased band, not move the cut point "
+          f"(0.4 -> {partials(0.4)}, 1.0 -> {partials(1.0)})")
+
+    # The key is only consulted when it is enabled: a model-based matte is untouched by key params.
+    model_only = CutShader(subject_image(), fixture_mask(),
+                           {"mode": 0, "key_enabled": 0.0, "key_color": (0.8, 0.2, 0.1),
+                            "key_tolerance": 0.9, "key_softness": 0.9}, premul=True)
+    check(model_only.matte(0.9, 0.5) == 1.0 and model_only.matte(0.1, 0.5) == 0.0,
+          "a disabled key must not disturb the model mask")
+
+    # Decontamination against the key colour, not against an average of the neighbourhood: that
+    # average is what left a pale fringe around dark type on white.
+    check(keyed.background_estimate(0.5, 0.5) == (1.0, 1.0, 1.0),
+          "a keyed decontamination must un-mix exactly the key colour (no white halo around type)")
+
+    # A blurred replacement background must be built from pixels the key calls background.
+    blurred_key = CutShader(keyed.src, Image(8, 8, 1.0),
+                            {"mode": 2, "key_enabled": 1.0, "key_color": (1.0, 1.0, 1.0),
+                             "key_tolerance": 0.35, "key_softness": 0.5,
+                             "bg_blur": (0.3, 0.3)}, premul=True)
+    leaked = blurred_key.blurred_background(0.5, 0.5, 1.0)
+    check(leaked[0] > 0.9,
+          f"the keyed subject leaked into its own blurred background {leaked}: taps must be "
+          "weighted by the key confidence, not by the placeholder mask")
+
+    # The placeholder is opaque, so the mask path is never accidentally "everything is subject":
+    # with the key OFF and that placeholder in place the whole frame would be kept.
+    placeholder_only = CutShader(keyed.src, Image(8, 8, 1.0), {"mode": 0}, premul=True)
+    check(placeholder_only.matte(0.05, 0.5) == 1.0,
+          "the 1x1 opaque placeholder only makes sense while the key is enabled")
 
 # ==============================================================================================
 # 2b. Numeric reference: the brush rasteriser and the restore/erase composition

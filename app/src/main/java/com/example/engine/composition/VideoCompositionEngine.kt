@@ -46,7 +46,9 @@ class VideoCompositionEngine(private val context: Context) {
     viewportHeight: Int,
     adjustments: VideoAdjustments = VideoAdjustments(),
     filter: FilterSettings = FilterSettings(),
-    chromaKey: ChromaKeySettings = ChromaKeySettings()
+    chromaKey: ChromaKeySettings = ChromaKeySettings(),
+    /** Project canvas colour; composited under the frame exactly as the preview and the export do. */
+    canvasBackgroundColor: Long? = null
   ) {
     val decoded = HashMap<String, CompositionRenderGraph.ResolvedLayer>()
     frame.activeClip?.let { clip ->
@@ -67,7 +69,8 @@ class VideoCompositionEngine(private val context: Context) {
       adjustments = adjustments,
       filter = filter,
       chromaKey = chromaKey,
-      presentation = CompositionRenderGraph.FramePresentation.PREVIEW
+      presentation = CompositionRenderGraph.FramePresentation.PREVIEW,
+      canvasBackgroundColor = canvasBackgroundColor
     )
   }
 

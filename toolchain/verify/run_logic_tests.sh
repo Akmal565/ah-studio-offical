@@ -35,6 +35,7 @@ SOURCES=(
   "$MAIN/com/example/domain/model/TimelineModels.kt"
   "$MAIN/com/example/domain/model/ProjectSettings.kt"
   "$MAIN/com/example/domain/model/ClipMotion.kt"
+  "$MAIN/com/example/domain/model/AudioEffectsToolState.kt"
   "$MAIN/com/ahstudio/animation/math/AnimMath.kt"
   "$MAIN/com/ahstudio/animation/curves/Bezier.kt"
   "$MAIN/com/ahstudio/animation/speed/SpeedRamp.kt"
@@ -137,6 +138,7 @@ SOURCES=(
   "$TEST/com/example/engine/ai/cutout/MaskDecodingTest.kt"
   "$TEST/com/example/engine/ai/cutout/MaskAnalysisCadenceTest.kt"
   # harness
+  "$HARNESS/MasterAudioSettingsStub.kt"
   "$HARNESS/AndroidGraphicsStubs.kt"
   "$HARNESS/AndroidNetStubs.kt"
   "$HARNESS/KotlinxSerializationStubs.kt"

@@ -86,7 +86,11 @@ object TestRunner {
       return Verdict.Failed("could not be instantiated (${t.message})")
     }
     method.isAccessible = true
+    // JUnit 4 runs @Before before every test and @After after it, including after a failure.
+    val befores = lifecycle(clazz, "org.junit.Before")
+    val afters = lifecycle(clazz, "org.junit.After")
     return try {
+      befores.forEach { invokeLifecycle(it, instance) }
       method.invoke(instance)
       Verdict.Passed
     } catch (e: java.lang.reflect.InvocationTargetException) {
@@ -104,6 +108,18 @@ object TestRunner {
       } else {
         Verdict.Failed("${t.javaClass.simpleName}: ${t.message}")
       }
+    } finally {
+      afters.forEach { runCatching { invokeLifecycle(it, instance) } }
     }
+  }
+
+  private fun lifecycle(clazz: Class<*>, annotation: String): List<Method> =
+    clazz.declaredMethods.filter { m ->
+      m.annotations.any { it.annotationClass.qualifiedName == annotation }
+    }
+
+  private fun invokeLifecycle(m: Method, instance: Any) {
+    m.isAccessible = true
+    m.invoke(instance)
   }
 }

@@ -167,6 +167,18 @@ fun AiMattingToolPanel(
         )
       }
 
+      if (!enabled) {
+        // One tap: automatic removal with the neutral defaults (AUTO method, detected key colour).
+        Button(
+          onClick = { viewModel.autoRemoveBackground(cutClip.id) },
+          colors = ButtonDefaults.buttonColors(containerColor = StudioPrimary, contentColor = Color.Black),
+          shape = RoundedCornerShape(8.dp),
+          modifier = Modifier.fillMaxWidth().height(38.dp).testTag("bg_remove_auto")
+        ) {
+          Text("Auto remove background", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        }
+      }
+
       if (enabled) {
         // ---- real processing state ------------------------------------------------------
         when (status) {
@@ -201,6 +213,77 @@ fun AiMattingToolPanel(
             TextButton(onClick = { viewModel.retryBackgroundRemoval() }) { Text("Retry") }
           }
           CutoutStatus.IDLE -> {}
+        }
+
+        // ---- how the foreground is found ------------------------------------------------
+        SectionLabel("Subject type")
+        Row(
+          modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("bg_method_row"),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          BgChoiceChip("Auto", params.method == BgRemoveParams.METHOD_AUTO, "bg_method_auto") {
+            push(true, params.copy(method = BgRemoveParams.METHOD_AUTO))
+          }
+          BgChoiceChip(
+            "Human / object",
+            params.method == BgRemoveParams.METHOD_SUBJECT,
+            "bg_method_subject"
+          ) { push(true, params.copy(method = BgRemoveParams.METHOD_SUBJECT)) }
+          BgChoiceChip(
+            "Colour background",
+            params.method == BgRemoveParams.METHOD_COLOUR,
+            "bg_method_colour"
+          ) {
+            val next = params.copy(method = BgRemoveParams.METHOD_COLOUR)
+            push(true, next)
+            viewModel.ensureKeyColour(cutClip, next)
+          }
+        }
+        Text(
+          when (params.method) {
+            BgRemoveParams.METHOD_SUBJECT ->
+              "On-device subject segmentation: people, pets, products, furniture, vehicles."
+            BgRemoveParams.METHOD_COLOUR ->
+              "Keys the picture against a background colour: plain white / black / green / blue, " +
+                "graphics, logos, icons and type."
+            else ->
+              "Automatic: the on-device subject segmenter, with a colour key where no model can run."
+          },
+          fontSize = 10.5.sp,
+          color = TextSecondary
+        )
+
+        if (params.method == BgRemoveParams.METHOD_COLOUR) {
+          ColourRow("Key", params.keyColor, "bg_key_colour") {
+            push(true, params.copy(keyColor = it))
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            TextButton(
+              onClick = { viewModel.ensureKeyColour(cutClip, params.copy(keyColor = 0)) },
+              modifier = Modifier.testTag("bg_key_auto")
+            ) { Text("Detect from image", fontSize = 11.sp) }
+            Text(
+              if (params.keyColor == 0) "auto" else "#%06X".format(params.keyColor and 0xFFFFFF),
+              fontSize = 11.sp,
+              color = TextSecondary,
+              modifier = Modifier.testTag("bg_key_value")
+            )
+          }
+          var tolerance by remember(cutClip.id, params.keyTolerance) { mutableStateOf(params.keyTolerance) }
+          CutoutSlider("Key tolerance", tolerance, "bg_key_tolerance", hint = "How close to the key colour counts as background") {
+            tolerance = it; push(true, params.copy(keyTolerance = it))
+          }
+          var keySoftness by remember(cutClip.id, params.keySoftness) { mutableStateOf(params.keySoftness) }
+          CutoutSlider("Key softness", keySoftness, "bg_key_softness", hint = "Anti-aliasing of the cut edge") {
+            keySoftness = it; push(true, params.copy(keySoftness = it))
+          }
         }
 
         // ---- matte refinement -----------------------------------------------------------
@@ -416,17 +499,33 @@ fun AiMattingToolPanel(
         when {
           params.mode == BgRemoveParams.MODE_TRANSPARENT && isMainTrackClip ->
             Text(
-              "Transparent leaves the layer empty: the main track has nothing under it, so it shows black. " +
-                "Pick a colour, gradient, image, video or blur - or move the clip to an overlay track to reveal the track below.",
+              "Transparent: the removed area reveals the project canvas colour, exactly as it is in " +
+                "the exported video. Pick a colour, gradient, image, video or blur to draw something " +
+                "else there instead.",
               fontSize = 11.sp,
               color = TextSecondary
             )
           params.mode == BgRemoveParams.MODE_TRANSPARENT ->
             Text(
-              "Transparent: the track below this clip shows through the removed area.",
+              "Transparent: the layer below this clip - or the project canvas - shows through the removed area.",
               fontSize = 11.sp,
               color = TextSecondary
             )
+        }
+
+        // ---- reset / reprocess ----------------------------------------------------------
+        Row(
+          modifier = Modifier.fillMaxWidth().testTag("bg_reset_row"),
+          horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+          TextButton(
+            onClick = { viewModel.reprocessBackgroundRemoval(cutClip.id) },
+            modifier = Modifier.testTag("bg_reprocess")
+          ) { Text("Reprocess", fontSize = 11.sp) }
+          TextButton(
+            onClick = { viewModel.resetBackgroundRemoval(cutClip.id) },
+            modifier = Modifier.testTag("bg_reset")
+          ) { Text("Reset to original", fontSize = 11.sp) }
         }
       }
     }

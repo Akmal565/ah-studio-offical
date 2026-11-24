@@ -218,6 +218,12 @@ class ClipCutoutPersistenceDeviceTest {
       )
       GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
     }
+    // The compositor reads a clip's cutout settings from SubjectCutoutRegistry - the editor hydrates
+    // it from the timeline before the first frame. A test that drives the renderer directly must do
+    // the same, otherwise `apply()` sees no parameters and the pass never runs (the assertions below
+    // would be measuring an untouched picture). `hydrateFrom` is the shared rule, so this is exactly
+    // what the preview and the export do.
+    SubjectCutoutRegistry.hydrateFrom(listOf(clip))
     val report = renderer.render(
       frame = composed(clip, timelinePosMs, overlays),
       mainTextureId = texture,

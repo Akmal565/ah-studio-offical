@@ -3123,6 +3123,32 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     return true
   }
 
+  /**
+   * RESETS background removal for a clip: the switch goes off, the settings return to the defaults
+   * (brush strokes included) and the stored matte reference is dropped, all in ONE undoable step.
+   *
+   * This is the "restore the original image" operation. It deliberately touches nothing else: the
+   * clip keeps its position, scale, rotation, crop, duration and timeline placement, because the only
+   * fields written here are the three that describe the cutout. Undo brings the whole cutout back
+   * (settings, matte reference and all) exactly as it was.
+   */
+  fun resetClipBackgroundRemoval(clipId: String): Boolean {
+    val tl = _timeline.value
+    val current = (tl.videoClips + tl.overlayClips).firstOrNull { it.id == clipId } ?: return false
+    if (!current.isBackgroundRemoved && current.bgRemove == null && current.cutoutClip == null) return true
+    recordHistory(TimelineActionType.BG_REMOVAL, "Reset Background Removal")
+    val update: (VideoClip) -> VideoClip = { c ->
+      if (c.id == clipId) {
+        c.copy(isBackgroundRemoved = false, bgRemove = null, cutoutClip = null)
+      } else c
+    }
+    _timeline.value = tl.copy(
+      videoClips = tl.videoClips.map(update),
+      overlayClips = tl.overlayClips.map(update)
+    )
+    return true
+  }
+
   fun getClipAudioEffects(clipId: String? = null): AudioEffectsSettings? {
     val targetId = clipId ?: _selectedClipIds.value.firstOrNull() ?: findClipUnderPlayhead() ?: return null
     return _timeline.value.videoClips.find { it.id == targetId }?.audioEffects

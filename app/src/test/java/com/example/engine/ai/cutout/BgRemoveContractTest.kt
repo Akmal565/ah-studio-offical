@@ -62,6 +62,10 @@ class BgRemoveContractTest {
       ),
       brushHardness = 0.15f,
       brushOpacity = 0.65f,
+      method = BgRemoveParams.METHOD_COLOUR,
+      keyColor = 0xFF00B140.toInt(),
+      keyTolerance = 0.37f,
+      keySoftness = 0.82f,
     )
     val encoded = BgRemoveCodec.encode(p)
     assertNotNull(encoded)
@@ -110,6 +114,53 @@ class BgRemoveContractTest {
     assertTrue(p.mode in BgRemoveParams.MODES)
     assertTrue(p.bgOffsetX in -1f..1f && p.bgOffsetY in -1f..1f)
     assertTrue(p.expand in -1f..1f)
+  }
+
+  // ------------------------------------------------------- segmentation method / colour key
+
+  @Test
+  fun aProjectWrittenBeforeTheMethodStillLoads() {
+    // The 19-field v2 form (no method / key fields) is what the previous build wrote.
+    val legacy = "v2|0.5|0.35|0|-16777216|-16777216||0|1.0|0.0|0.0|0.0|1.0|0.35|0.0|0.35|0.35||0.4|0.85"
+    val p = BgRemoveCodec.decode(legacy)
+    assertEquals(BgRemoveParams.METHOD_AUTO, p.method)
+    assertEquals(0, p.keyColor)
+    assertEquals(BgRemoveParams().keyTolerance, p.keyTolerance, 0f)
+    assertEquals(BgRemoveParams().keySoftness, p.keySoftness, 0f)
+  }
+
+  @Test
+  fun theMethodIsPartOfTheMatteSignatureAndTheBackgroundIsNot() {
+    val base = BgRemoveParams()
+    val colour = base.copy(method = BgRemoveParams.METHOD_COLOUR, keyColor = 0xFFFFFFFF.toInt())
+    assertNotEquals(
+      ClipCutoutSignature.params(base),
+      ClipCutoutSignature.params(colour)
+    )
+    assertNotEquals(
+      ClipCutoutSignature.params(colour),
+      ClipCutoutSignature.params(colour.copy(keyTolerance = 0.9f))
+    )
+    // The background half must never invalidate a stored matte.
+    assertEquals(
+      ClipCutoutSignature.params(colour),
+      ClipCutoutSignature.params(colour.copy(mode = BgRemoveParams.MODE_COLOR, bgColor = 0xFFFF0000.toInt()))
+    )
+  }
+
+  @Test
+  fun anIllegalMethodFallsBackToAuto() {
+    val p = BgRemoveCodec.decode(
+      "v2|0.5|0.35|0|-16777216|-16777216||0|1.0|0.0|0.0|0.0|1.0|0.35|0.0|0.35|0.35||0.4|0.85|99|0|0.2|0.3"
+    )
+    assertEquals(BgRemoveParams.METHOD_AUTO, p.method)
+  }
+
+  @Test
+  fun usesColorKeyIsTrueOnlyForTheColourMethod() {
+    assertTrue(BgRemoveParams(method = BgRemoveParams.METHOD_COLOUR).usesColorKey)
+    assertTrue(!BgRemoveParams(method = BgRemoveParams.METHOD_SUBJECT).usesColorKey)
+    assertTrue(!BgRemoveParams(method = BgRemoveParams.METHOD_AUTO).usesColorKey)
   }
 
   @Test

@@ -73,14 +73,22 @@ object KeyColourDetector {
       true
     )
     if (scaled !== bmp) bmp.recycle()
-    scaled
+    return scaled
   }
 
   /** The first frame is enough: a background colour does not change over a clip. */
   private fun decodeVideoFrame(context: Context, clip: VideoClip): Bitmap? {
     val retriever = MediaMetadataRetriever()
     return try {
-      retriever.setDataSource(context, Uri.parse(clip.uri), null)
+      // Two-arg Context/Uri overload (the compileSdk no longer exposes the 3-arg headers
+      // variant; the resolver failed onto setDataSource(FileDescriptor, Long, Long)). The
+      // content/file scheme carries the uri directly; anything else is treated as a path.
+      val uri = Uri.parse(clip.uri)
+      if (uri.scheme == "content" || uri.scheme == "file") {
+        retriever.setDataSource(context, uri)
+      } else {
+        retriever.setDataSource(clip.uri)
+      }
       val frame = retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
         ?: retriever.frameAtTime
         ?: return null

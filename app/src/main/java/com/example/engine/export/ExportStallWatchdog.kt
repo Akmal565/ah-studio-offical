@@ -59,8 +59,11 @@ object ExportStallWatchdog {
   val budgets: Map<ExportPhase, Budget> = mapOf(
     ExportPhase.DEVICE_CHECK to Budget(hardMs = 30_000L),
     ExportPhase.PREPARING to Budget(hardMs = 30_000L),
-    // Reading every image/sticker of the project off disk or a content provider.
-    ExportPhase.LOADING_ASSETS to Budget(hardMs = 180_000L),
+    // Reading every image/sticker of the project off disk or a content provider. Each individual
+    // load is bounded (20 s + a chroma retry); this is the AGGREGATE budget the watchdog enforces
+    // from attempt entry on - generous enough for a sticker-heavy project on a loaded device, but
+    // finite, because the failure it replaces is an unbounded wait at the ~4 % ring.
+    ExportPhase.LOADING_ASSETS to Budget(hardMs = 300_000L),
     // A vendor encoder may hang inside createByCodecName/configure/createInputSurface.
     ExportPhase.OPENING_ENCODER to Budget(hardMs = 90_000L),
     // EGL context + first GL context bind onto the encoder surface.

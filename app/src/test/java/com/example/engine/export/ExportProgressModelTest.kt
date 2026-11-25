@@ -259,49 +259,68 @@ class ExportProgressModelTest {
   }
 
   /**
-   * The visible half of the report - *"video 5 % se aage nahi jati"*. The muxer cannot start before
-   * the audio track exists, so while a long project's PCM is still being mixed the encoder fills its
-   * queue and no frame is encoded: the ring was pinned to the 5 % pre-roll ceiling for the whole mix,
-   * which is literally what the user saw.
+   * The reported regression: "Audio Mixing" climbed to ~45 % and then the ring jumped BACK to ~4 %.
+   * The old model mapped the mix into a private 5 %..40 % band while every stage that follows it
+   * (opening the audio encoder, the muxer, the trackers, rendering at 0 frames) reads 4.4-5 % - so
+   * the ring walked backwards the moment the mix handed over.
    *
-   * While the mix is what the export waits for, the mix's own fraction must move the ring inside the
-   * encoding band; it must never exceed the ceiling the frame counter owns, and it must be monotonic
-   * with the mix's progress.
+   * The contract now: every pre-roll stage, the audio mix included, stays inside the pre-roll band,
+   * so the mapping itself can never produce a backwards step at a phase change. The engine's
+   * monotonic clamp (highest value shown so far) covers the residual case of a retry attempt with
+   * fresh frame counters.
    */
   @Test
-  fun aMixBoundExportMovesTheRingInsteadOfSittingOnTheFivePercentCeiling() {
-    assertEquals(ExportProgressModel.PRE_ROLL_CEILING, ExportProgressModel.mixBoundFraction(0f), 1e-6f)
-    assertTrue(ExportProgressModel.mixBoundFraction(0.5f) > 0.2f)
-    assertEquals(ExportProgressModel.MIX_CEILING, ExportProgressModel.mixBoundFraction(1f), 1e-6f)
-    // Out-of-range fractions are clamped, never extrapolated past the mix's own slice.
-    assertEquals(ExportProgressModel.PRE_ROLL_CEILING, ExportProgressModel.mixBoundFraction(-3f), 1e-6f)
-    assertEquals(ExportProgressModel.MIX_CEILING, ExportProgressModel.mixBoundFraction(9f), 1e-6f)
-    // The mix owns a bounded slice below the frame band, so a slow mix cannot park the ring near 95 %
-    // for the whole encode.
-    assertTrue(ExportProgressModel.MIX_CEILING < ExportProgressModel.ENCODING_CEILING)
-    // Monotonic in the mix's progress: the ring can only move forward while audio is baked.
+  fun theMixStaysInsideThePreRollBandSoPhaseChangesNeverWalkTheRingBack() {
+    // The mix's own progress is shown, not the fraction of whichever setup stage runs beside it.
+    assertTrue(ExportProgressModel.overall(ExportPhase.MIXING_AUDIO, 0.5f) > ExportProgressModel.PRE_ROLL_CEILING / 2f)
+    // Zero mix progress is still the floor of the bar, never 0 %.
+    assertTrue(ExportProgressModel.overall(ExportPhase.MIXING_AUDIO, 0f) >= ExportProgressModel.FLOOR_FRACTION)
+    // The mix's stage label is what the panel prints while it runs.
+    assertEquals("Mixing audio (50%)", ExportProgressModel.message(ExportPhase.MIXING_AUDIO, 0.5f, 0L, 900L))
+    // It is judged by its own budget: minutes are legitimate, a stopped counter is not.
+    assertTrue(ExportStallWatchdog.budgetFor(ExportPhase.MIXING_AUDIO).hardMs >= 10 * 60_000L)
+    assertTrue(ExportStallWatchdog.budgetFor(ExportPhase.MIXING_AUDIO).noProgressMs > 0L)
+    // Monotonic within the mix's own slice, clamped to the pre-roll band.
     var previous = -1f
     for (step in 0..100) {
-      val value = ExportProgressModel.mixBoundFraction(step / 100f)
+      val value = ExportProgressModel.overall(ExportPhase.MIXING_AUDIO, step / 100f)
       assertTrue("ring walked backwards at $step%: $previous -> $value", value >= previous)
+      assertTrue("mix left the pre-roll band at $step%: $value", value <= ExportProgressModel.PRE_ROLL_CEILING)
+      assertTrue(value >= ExportProgressModel.FLOOR_FRACTION)
       previous = value
+    }
+    // The exact reported sequence: a mix that ends at any fraction, then the stages that follow,
+    // then the first (0-frame) rendering tick - every step is >= the previous one, so the ring can
+    // never reproduce the 45 % -> 4 % jump.
+    val sequence = listOf(
+      ExportProgressModel.overall(ExportPhase.MIXING_AUDIO, 0.9f),
+      ExportProgressModel.overall(ExportPhase.OPENING_AUDIO_ENCODER, 0f),
+      ExportProgressModel.overall(ExportPhase.OPENING_MUXER, 0f),
+      ExportProgressModel.overall(ExportPhase.WARMING_TRACKERS, 0f),
+      ExportProgressModel.overall(ExportPhase.RENDERING, 0f, 0L, 900L)
+    )
+    for (i in 1 until sequence.size) {
+      assertTrue(
+        "phase hand-off walked the ring backwards: ${sequence[i - 1]} -> ${sequence[i]}",
+        sequence[i] >= sequence[i - 1]
+      )
     }
   }
 
   /**
-   * The ring must keep moving *after* the mix finishes. The mix's slice tops out at
-   * [ExportProgressModel.MIX_CEILING] and the frame band starts at [ExportProgressModel.PRE_ROLL_CEILING],
-   * so a finished mix followed by slow first frames is a genuinely lower number - the encoder really
-   * has encoded nothing yet. What must not happen is the opposite: the mix's ceiling leaking into the
-   * frame band's monotonic clamp, which would pin the ring at the mix ceiling for the entire encode.
+   * The ring must keep moving *after* the mix finishes. With the mix confined to the pre-roll band
+   * the frame band starts at or above wherever the mix ended, so a finished mix followed by slow
+   * first frames is never a lower number - and the clamp the caller applies keeps it that way even
+   * when a retry attempt resets the frame counters.
    */
   @Test
   fun aFinishedMixDoesNotWedgeTheRingForTheWholeEncode() {
-    // The frame band starts below the mix ceiling: the ring can therefore move backwards once by
-    // design when the first frames arrive slowly, and that is the honest number.
-    assertTrue(ExportProgressModel.encodingFraction(0L, 900L) <= ExportProgressModel.mixBoundFraction(1f))
-    // ... and it climbs past the mix ceiling well before the halfway point of the encode.
-    assertTrue(ExportProgressModel.encodingFraction(450L, 900L) > ExportProgressModel.MIX_CEILING)
+    // The frame band starts at the pre-roll ceiling: the mix can never end above it, so the first
+    // rendering tick is never a backwards step.
+    assertTrue(
+      ExportProgressModel.overall(ExportPhase.MIXING_AUDIO, 1f) <=
+        ExportProgressModel.encodingFraction(0L, 900L)
+    )
     // Frame progress is always the frame formula - never the mix slice.
     assertEquals(
       ExportProgressModel.encodingFraction(300L, 900L),

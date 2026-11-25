@@ -18,7 +18,9 @@ object GalleryMediaSaver {
   data class SaveResult(
     val uri: Uri?,
     val file: File,
-    val isSavedToPublicGallery: Boolean
+    val isSavedToPublicGallery: Boolean,
+    /** DISPLAY_NAME the video was published under in the device gallery (empty when unknown). */
+    val displayName: String = ""
   )
 
   /**
@@ -83,9 +85,13 @@ object GalleryMediaSaver {
 
             Log.d(TAG, "Successfully auto-saved video to MediaStore: $uri")
 
-            // Also copy to public Movies directory for direct File path references if needed
-            val publicFile = saveToPublicMoviesFolder(context, sourceFile, fileName)
-            return SaveResult(uri, publicFile ?: sourceFile, true)
+            // The MediaStore entry IS the gallery save on Q+; a direct copy into the public Movies
+            // folder requires WRITE_EXTERNAL_STORAGE, which a scoped-storage app (targetSdk 30+,
+            // no legacy storage permission) cannot hold - the old "if needed" copy silently
+            // threw for every export and left SaveResult.file pointing at the source cache file.
+            // Return the source file unchanged: it stays the app library's backing file, and
+            // [displayName] is what the UI shows the user.
+            return SaveResult(uri, sourceFile, true, fileName)
           }
         }
       } catch (e: Exception) {
@@ -111,7 +117,7 @@ object GalleryMediaSaver {
       } catch (e: Exception) {
         Log.w(TAG, "MediaScannerConnection error", e)
       }
-      return SaveResult(scannedUri, publicFile, true)
+      return SaveResult(scannedUri, publicFile, true, fileName)
     }
 
     return SaveResult(Uri.fromFile(sourceFile), sourceFile, false)

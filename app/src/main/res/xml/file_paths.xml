@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <files-path name="exports" path="exports/" />
     <cache-path name="cache" path="." />
     <!-- Export redesign: exports are saved to the PUBLIC gallery folder (GalleryMediaSaver ->
          Movies/VideoStudio). The Open / Share actions grant a FileProvider URI for that public
          file - without this entry getUriForFile threw IllegalArgumentException and the share
-         silently degraded into a success toast. -->
+         silently degraded into a success toast. The old files-path exports/ entry is gone:
+         nothing has written to filesDir/exports since the redesign. -->
     <external-path name="gallery_movies" path="Movies/VideoStudio" />
 </paths>

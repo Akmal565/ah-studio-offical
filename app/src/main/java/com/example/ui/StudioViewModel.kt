@@ -5851,6 +5851,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       android.util.Log.w("StudioViewModel", "dismissTerminalExportResult failed", t)
     }
     _exportOverlayMinimized.value = false
+    resumeEditorPreviewAfterExport()
+  }
+
+  /**
+   * Rebuilds the editor preview an export suspended (see [startExport]). Shared by the Done/Close
+   * dismissal and the cancel path, so every way an export ends leaves the editor playable again.
+   */
+  private fun resumeEditorPreviewAfterExport() {
     if (_currentScreen.value == AppScreen.EDITOR) {
       try {
         playbackEngine.updateTimeline(timelineEngine.timeline.value)
@@ -5862,13 +5870,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
   }
 
-  /**
-   * Label of the export preset the running export was started with ("Fast", "Recommended", ...).
-   * Shown in the progress panel next to the resolved resolution so the user always knows which
-   * settings are producing the file. Written by the export UI right before [startExport].
-   */
-  var activeExportPresetLabel: String? by mutableStateOf(null)
-
   fun startExport(config: ExportConfig) {
     // Re-entrancy guard. The Rendering-state branch the UI checks flips asynchronously inside the
     // launched coroutine, and every export() call builds a fresh pipeline, so a fast double-tap
@@ -5879,6 +5880,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       android.util.Log.w("StudioViewModel", "startExport ignored: an export is already running")
       return
     }
+    // A fresh export always shows the overlay again (the old "restore on every Rendering tick"
+    // made the Hide button spring back within 200 ms; the reset now happens once, here, per run).
+    _exportOverlayMinimized.value = false
     timelineEngine.pause()
     // Hold-to-compare bypasses are RENDER-ONLY preview state; an export must always render
     // the committed look (a compare flag that outlived the panel would silently export the
@@ -5982,12 +5986,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           fps = config.frameRate.fps,
           fileSizeBytes = finalFile.length()
         )
-        videoExporter.completeExternalExport(finalFile, timelineSnapshot.totalDurationMs, exportWallClockMs)
+        videoExporter.completeExternalExport(
+          finalFile,
+          timelineSnapshot.totalDurationMs,
+          exportWallClockMs,
+          savedDisplayName = saveResult.displayName.ifBlank { null }
+        )
         if (verifiedFile.absolutePath != finalFile.absolutePath) {
           verifiedFile.delete()
         }
       } catch (e: kotlinx.coroutines.CancellationException) {
         videoExporter.markExternalCancelled()
+        // Cancel used to leave the editor preview suspended (the overlay vanished but the
+        // compositor the export tore down was never rebuilt) - a black/frozen editor until the
+        // user navigated away and back. Restore it exactly like the Done/Close path does.
+        resumeEditorPreviewAfterExport()
         throw e
       } catch (t: Throwable) {
         videoExporter.failExternalExport(t.message ?: "Export failed.")
@@ -6227,6 +6240,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   override fun onCleared() {
     super.onCleared()
+    // The export must not outlive its ViewModel: viewModelScope dies here, so a still-running
+    // export would burn GPU/codec resources on a dead coroutine and then DELETE the finished file
+    // via the engine's cancellation handler. Cancel the job and the engine first, then release.
+    runCatching { exportJob?.cancel() }
+    runCatching { professionalExportEngine.cancel() }
     persistLookJob?.cancel()
     autoSaveJob?.cancel()
     trackingAutoDismissJob?.cancel()

@@ -93,7 +93,10 @@ object TimelineAudioMixer {
   /**
    * Mixes [tracks] into [out] (interleaved 16-bit, [channels], [targetSampleRate]).
    *
-   * @param out destination buffer of `totalFrames * channels` samples; written, never read.
+   * @param out destination buffer of `totalFrames * channels` samples; written, never read. May be
+   *   null for the streaming pipeline: the mix is then delivered chunk by chunk through
+   *   [onChunkReady] and no whole-timeline buffer is allocated (a ten-minute stereo project no
+   *   longer parks ~115 MB of PCM on the heap before the first sample is encoded).
    * @param decodeWindow decodes one [AudioMixWindowRequest]. Returning null means "this window could
    *   not be decoded": those frames stay silent and are counted in
    *   [AudioMixResult.silentFramesPerTrack] / [AudioMixResult.decodeFailuresPerTrack], so the caller
@@ -102,9 +105,15 @@ object TimelineAudioMixer {
    * @param gainAt per-sample linear gain of one track, i.e. [exportMixLinearGain].
    * @param onChunkMixed called after every completed chunk with `(done, total)` - the mix phase's
    *   progress signal, and the watchdog's proof that the mix is still moving.
+   * @param onChunkReady when non-null, called with every completed chunk's PCM
+   *   (`usableFrames * channels` samples, in chunk order) as an independent buffer. The export
+   *   pipeline consumes these directly, so the AAC encoder is fed while the mix is still decoding
+   *   later chunks and the muxer can start as soon as the first chunk has been encoded. Chunks tile
+   *   the timeline exactly once, so concatenating the delivered buffers reproduces [out] bit for bit
+   *   (asserted by the mixer parity tests).
    */
   fun mix(
-    out: ShortArray,
+    out: ShortArray?,
     totalFrames: Int,
     channels: Int,
     targetSampleRate: Int,
@@ -113,7 +122,8 @@ object TimelineAudioMixer {
     decodeWindow: (AudioMixWindowRequest) -> MixPcmWindow?,
     gainAt: (trackIndex: Int, relativeFrame: Int, durationFrames: Int, sampleRate: Int) -> Float,
     isCancelled: () -> Boolean,
-    onChunkMixed: (done: Int, total: Int) -> Unit = { _, _ -> }
+    onChunkMixed: (done: Int, total: Int) -> Unit = { _, _ -> },
+    onChunkReady: ((ShortArray) -> Unit)? = null
   ): AudioMixResult {
     if (totalFrames <= 0 || tracks.isEmpty() || chunks.isEmpty()) {
       return AudioMixResult(0, cancelled = false, emptyMap(), emptyMap(), 0)
@@ -191,12 +201,29 @@ object TimelineAudioMixer {
         if (missing > 0L) silentFrames[trackIndex] = (silentFrames[trackIndex] ?: 0L) + missing
       }
 
-      val outStart = chunk.startFrame * safeChannels
       val usableFrames = minOf(chunk.frameCount, totalFrames - chunk.startFrame).coerceAtLeast(0)
-      for (i in 0 until usableFrames * safeChannels) {
-        val index = outStart + i
-        if (index in out.indices) out[index] = AudioMixMath.softClip(scratch[i])
+      // Deliver the finished chunk (soft-clipped) to the streaming consumer, and/or copy it into
+      // the whole-timeline buffer. A chunk buffer is only allocated when a consumer actually wants
+      // it, so the legacy whole-buffer path costs exactly what it cost before.
+      val chunkSamples = usableFrames * safeChannels
+      val chunkPcm = if (chunkSamples > 0 && (out == null || onChunkReady != null)) {
+        ShortArray(chunkSamples) { i -> AudioMixMath.softClip(scratch[i]) }
+      } else null
+      if (out != null) {
+        val outStart = chunk.startFrame * safeChannels
+        if (chunkPcm != null) {
+          for (i in 0 until chunkSamples) {
+            val index = outStart + i
+            if (index in out.indices) out[index] = chunkPcm[i]
+          }
+        } else {
+          for (i in 0 until chunkSamples) {
+            val index = outStart + i
+            if (index in out.indices) out[index] = AudioMixMath.softClip(scratch[i])
+          }
+        }
       }
+      if (chunkPcm != null) onChunkReady?.invoke(chunkPcm)
       framesMixed += usableFrames
       chunksMixed++
       onChunkMixed(chunksMixed, chunks.size)

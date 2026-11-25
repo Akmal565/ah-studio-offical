@@ -1,30 +1,16 @@
 package com.example
 
 import com.example.engine.export.AsyncFramePipelineMetrics
-import com.example.engine.export.FramePacketQueue
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.atomic.AtomicBoolean
 
+/**
+ * FramePacketQueue was deleted with the streaming-audio rework (the pipeline hands audio chunks to
+ * the encoder feed through a bounded `ArrayBlockingQueue` owned by [com.example.engine.export.AsyncFramePipelineEngine];
+ * the old queue had no production caller left). The metrics contract it used to share this file with
+ * is still locked here.
+ */
 class AsyncFramePipelineEngineTest {
-  @Test fun `bounded queue preserves frame order`() {
-    val queue = FramePacketQueue<Int>(3)
-    val cancelled = AtomicBoolean(false)
-    queue.put(0, cancelled); queue.put(1, cancelled); queue.put(2, cancelled)
-    assertEquals(0, queue.take(cancelled))
-    assertEquals(1, queue.take(cancelled))
-    assertEquals(2, queue.take(cancelled))
-    assertEquals(0, queue.depth())
-  }
-
-  @Test fun `queue remains bounded`() {
-    val queue = FramePacketQueue<Int>(3)
-    val cancelled = AtomicBoolean(false)
-    repeat(3) { assertTrue(queue.put(it, cancelled)) }
-    assertEquals(3, queue.depth())
-  }
-
   @Test fun `metrics expose zero copy counters`() {
     val metrics = AsyncFramePipelineMetrics()
     metrics.decodedFrames.incrementAndGet()

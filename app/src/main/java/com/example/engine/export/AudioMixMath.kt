@@ -22,13 +22,6 @@ data class DecodedPcm(
   val channels: Int
 )
 
-/** Audio format the export muxes. */
-data class TimelineAudioFormat(
-  val sampleRate: Int = 48000,
-  val channelCount: Int = 2,
-  val bitrate: Int = 192000
-)
-
 /**
  * One audio source of the timeline, flattened out of `VideoClip` / `AudioClip` into exactly what the
  * mixer needs (and nothing Android).

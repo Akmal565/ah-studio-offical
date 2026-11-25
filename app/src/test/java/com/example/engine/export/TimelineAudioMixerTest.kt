@@ -354,4 +354,62 @@ class TimelineAudioMixerTest {
     assertEquals(0, result.framesMixed)
     assertFalse(result.cancelled)
   }
+
+  // ------------------------------------------------------------------ streaming hand-off
+
+  /**
+   * The export pipeline consumes the mix as a chunk STREAM (each chunk goes straight to the AAC
+   * encoder while the mix is still decoding later ones), so the streamed form must reproduce the
+   * whole-buffer mix bit for bit: chunks tile the timeline exactly once, in order, with no gap and
+   * no doubled sample at a boundary. This is the contract between [TimelineAudioMixer] and the
+   * pipeline's AH-AudioFeed thread.
+   */
+  @Test
+  fun streamedChunksReproduceTheWholeBufferMixExactly() {
+    val t1 = track(id = "t0", timelineStartMs = 500L, durationMs = 3_500L)
+    val t2 = track(id = "t1", timelineStartMs = 0L, durationMs = 2_000L, volume = 0.6f)
+    val decoder1 = FakeDecoder(t1)
+    val decoder2 = FakeDecoder(t2)
+    val totalFrames = 120_000 // 2.5 s: the first clip runs past the end, the second ends mid-timeline
+    val chunkFrames = 40_000
+
+    // The whole-buffer reference mix.
+    val (wholeBuffer, wholeResult) = mix(listOf(t1, t2), totalFrames, chunkFrames, load = { request ->
+      if (request.trackIndex == 0) decoder1.decode(request) else decoder2.decode(request)
+    })
+    assertEquals(totalFrames, wholeResult.framesMixed)
+
+    // The streaming mix: out = null, chunks collected through onChunkReady.
+    val streamedChunks = mutableListOf<ShortArray>()
+    val streamResult = TimelineAudioMixer.mix(
+      out = null,
+      totalFrames = totalFrames,
+      channels = channels,
+      targetSampleRate = targetRate,
+      tracks = listOf(t1, t2),
+      chunks = AudioMixPlan.chunks(totalFrames, chunkFrames),
+      decodeWindow = { request ->
+        if (request.trackIndex == 0) decoder1.decode(request) else decoder2.decode(request)
+      },
+      gainAt = { _, _, _, _ -> 1f },
+      isCancelled = { false },
+      onChunkMixed = { _, _ -> },
+      onChunkReady = { chunk -> streamedChunks += chunk }
+    )
+
+    // Same bookkeeping as the whole-buffer form...
+    assertEquals(wholeResult.framesMixed, streamResult.framesMixed)
+    assertEquals(wholeResult.chunksMixed, streamResult.chunksMixed)
+    // ...the chunks concatenate to exactly the whole-buffer output...
+    val totalStreamed = streamedChunks.sumOf { it.size }
+    assertEquals(wholeBuffer.size, totalStreamed)
+    var offset = 0
+    for ((index, chunk) in streamedChunks.withIndex()) {
+      for (i in chunk.indices) {
+        assertEquals("streamed chunk $index differs at sample $offset", wholeBuffer[offset], chunk[i])
+        offset++
+      }
+    }
+    assertEquals(wholeBuffer.size, offset)
+  }
 }

@@ -84,7 +84,13 @@ sealed class ExportState {
     val durationMs: Long,
     val fileSizeBytes: Long,
     /** Real wall-clock duration of the export run (0 when unknown/legacy caller). */
-    val wallClockMs: Long = 0L
+    val wallClockMs: Long = 0L,
+    /**
+     * DISPLAY_NAME of the MediaStore entry the file was published under ("My Video_1234.mp4"),
+     * when the export was saved to the device gallery. The Success card shows this instead of the
+     * temp/cache file name, which under scoped storage is NOT the name the gallery shows.
+     */
+    val savedDisplayName: String? = null
   ) : ExportState()
   data class Error(
     val message: String,
@@ -574,12 +580,13 @@ class VideoExporter(private val context: Context) {
     }
   }
 
-  fun completeExternalExport(file: File, durationMs: Long, wallClockMs: Long = 0L) {
+  fun completeExternalExport(file: File, durationMs: Long, wallClockMs: Long = 0L, savedDisplayName: String? = null) {
     _exportState.value = ExportState.Success(
       file = file,
       durationMs = durationMs,
       fileSizeBytes = file.length(),
-      wallClockMs = wallClockMs
+      wallClockMs = wallClockMs,
+      savedDisplayName = savedDisplayName
     )
     // Real event: notify the in-app notification centre that an export finished.
     NotificationRepository.addNotification(

@@ -32,43 +32,79 @@ object AdvancedAudioProcessor {
 
   /**
    * Processes a 44.1kHz 16-bit stereo PCM buffer in-place or returning a transformed buffer.
+   *
+   * Optional [onStageProgress] reports `(completedStages, totalStages)` between whole-buffer DSP
+   * passes and [isCancelled] is checked before every stage: the export mix runs this over a clip's
+   * entire trim window, and a several-second multi-stage pass was invisible to the panel and to
+   * cancellation until it finished. Both default to no-op so existing callers are unaffected.
    */
   fun processPcmBuffer(
     pcm: ShortArray,
     sampleRate: Int = 44100,
     channels: Int = 2,
-    effects: AudioEffectsSettings
+    effects: AudioEffectsSettings,
+    onStageProgress: (completedStages: Int, totalStages: Int) -> Unit = { _, _ -> },
+    isCancelled: () -> Boolean = { false }
   ): ShortArray {
     if (pcm.isEmpty()) return pcm
+    val totalStages = listOf(
+      effects.noiseReductionDb > 0.0f,
+      effects.lowGainDb != 0.0f || effects.midGainDb != 0.0f || effects.highGainDb != 0.0f,
+      effects.voiceEffect != VoiceEffect.NONE || effects.pitchShiftSemitones != 0.0f,
+      effects.normalizeVolume,
+      effects.enhanceGainDb > 0.0f
+    ).count { it }
     var output = pcm
+    var completedStages = 0
+    fun stageDone() {
+      completedStages++
+      onStageProgress(completedStages, totalStages.coerceAtLeast(1))
+    }
 
     // 1. Noise Reduction / Suppression (Spectral Gate)
     if (effects.noiseReductionDb > 0.0f) {
+      checkNotCancelled(isCancelled)
       output = applyNoiseGate(output, effects.noiseReductionDb)
+      stageDone()
     }
 
     // 2. Multi-Band Equalizer (Bass, Mid, Treble)
     if (effects.lowGainDb != 0.0f || effects.midGainDb != 0.0f || effects.highGainDb != 0.0f) {
+      checkNotCancelled(isCancelled)
       output = applyEqualizer(output, sampleRate, channels, effects.lowGainDb, effects.midGainDb, effects.highGainDb)
+      stageDone()
     }
 
     // 3. Voice Effects & Pitch Shift
     if (effects.voiceEffect != VoiceEffect.NONE || effects.pitchShiftSemitones != 0.0f) {
+      checkNotCancelled(isCancelled)
       output = applyVoiceEffect(output, sampleRate, channels, effects.voiceEffect, effects.pitchShiftSemitones)
+      stageDone()
     }
 
     // 4. Volume Normalization
     if (effects.normalizeVolume) {
+      checkNotCancelled(isCancelled)
       output = normalizePcm(output)
+      stageDone()
     }
 
     // 5. ENHANCE VOICE loudness boost: guaranteed, limited volume increase. Runs LAST so the
     //    limiter sees the final signal and can never be pushed back into clipping by a later stage.
     if (effects.enhanceGainDb > 0.0f) {
+      checkNotCancelled(isCancelled)
       output = applyEnhanceBoost(output, effects.enhanceGainDb)
+      stageDone()
     }
 
     return output
+  }
+
+  /** Cancellation between whole-buffer stages: a cancelled export must not keep burning CPU in DSP. */
+  private fun checkNotCancelled(isCancelled: () -> Boolean) {
+    if (isCancelled()) {
+      throw java.util.concurrent.CancellationException("Audio effect processing cancelled")
+    }
   }
 
   private fun applyNoiseGate(pcm: ShortArray, reductionDb: Float): ShortArray {

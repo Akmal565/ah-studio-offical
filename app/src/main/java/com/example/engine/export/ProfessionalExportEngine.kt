@@ -474,27 +474,21 @@ class ProfessionalExportEngine(private val context: Context) {
             // the frame formula, so every pre-roll stage was indistinguishable from "rendering but no
             // frame yet" - all of them read 5 % (see [ExportPhase]).
             // [AsyncFramePipelineEngine.reportedPhase], not [AsyncFramePipelineEngine.currentPhase]:
-            // while the PCM mix is still running the export is genuinely waiting for audio, and
-            // showing the setup stage that runs beside the mix is what made a long mix read as a
-            // frozen 5 % ring with no stage name.
+            // while the PCM mix is still producing chunks before the first frame, the audio path is
+            // the only one with visible progress, so the mix stage is what the panel names.
             val phase = pipeline.reportedPhase
             val phaseFraction = pipeline.reportedPhaseFraction
-            // While the mix is what the export is waiting for, its own progress is the honest
-            // progress - otherwise the ring is pinned to the 5 % pre-roll ceiling for as long as the
-            // audio takes, which is exactly the reported "stuck at 5 %". It owns a bounded slice
-            // ([ExportProgressModel.MIX_CEILING]), so it can never claim the band the frame counter
-            // owns; the monotonic clamp below keeps the ring from walking back once frames arrive.
-            val mappedRaw = if (phase == ExportPhase.MIXING_AUDIO) {
-              ExportProgressModel.mixBoundFraction(phaseFraction)
-            } else {
-              ExportProgressModel.overall(phase, phaseFraction, done, total)
-            }
-            // The clamp is only for the band that really can move backwards (a retry attempt resets
-            // the frame counters, so the frame formula walks back); the mix's slice is a pre-roll
-            // value the frame band already exceeds, so it must not raise the reported maximum or the
-            // ring would stay at the mix's ceiling for the whole encode.
-            val mapped = if (phase.isFrameStage) max(mappedRaw, reportedMax) else mappedRaw
-            if (phase.isFrameStage) reportedMax = max(reportedMax, mapped)
+            // One mapping for every phase. The mix stays inside its pre-roll slice, so the mapping
+            // itself is monotonic across phase changes (see [ExportProgressModel.overall]) - the
+            // reported "Audio Mixing 45 % -> 4 %" regression was a special mix band (5 %..40 %)
+            // handing over to a frame band that restarts at 5 %, which this no longer has.
+            val mappedRaw = ExportProgressModel.overall(phase, phaseFraction, done, total)
+            // Global monotonic clamp for the whole export: hold the highest fraction shown so far.
+            // It keeps the ring steady through a retry attempt (fresh frame counters would walk it
+            // back to the pre-roll floor) and through any residual phase hand-off. "Never reset
+            // progress when a phase changes" is a hard requirement of the export contract.
+            val mapped = max(mappedRaw, reportedMax)
+            reportedMax = mapped
             val fps = pipeline.activePlan?.fps ?: plan.frameRate
             val renderedMs = ((done.toDouble() / max(1, fps)) * 1000L).toLong()
             val wallMs = (System.currentTimeMillis() - renderStartMs).coerceAtLeast(1L)

@@ -12,16 +12,13 @@ import com.example.domain.model.Timeline
 import com.example.domain.model.TrackType
 import com.example.engine.audio.PitchSafeStretch
 import com.example.engine.controller.PreviewMixPolicy
-import com.example.engine.media.MediaRelinkManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
-import kotlin.math.pow
 
-// `DecodedPcm`, `TimelineAudioFormat` and `AudioTrackDescriptor` live in the pure `AudioMixMath.kt`
+// `DecodedPcm` and `AudioTrackDescriptor` live in the pure `AudioMixMath.kt`
 // so the mixer's arithmetic can be unit tested on a plain JVM (same package, so every caller and
 // test that used them here is unaffected).
 
@@ -44,20 +41,11 @@ class AudioExportProcessor(
          */
         const val DEFAULT_DECODE_DEADLINE_MS = 30_000L
         /**
-         * How long an audio worker may wait for the video side to start the muxer before the export
-         * is failed. `MediaMuxer.start()` is a platform call with no timeout of its own, so the two
-         * waits for it used to be `while (!isMuxerStarted) Thread.sleep(..)` - a spin that never
-         * ends if the video encoder never reaches EOS, i.e. exactly the frozen-at-5 %
-         * symptom. Waits are bounded so the failure has a reason and a name.
+         * PCM grows by doubling from here (samples, not frames).
          */
-        const val MUXER_START_DEADLINE_MS = 60_000L
-        /** PCM grows by doubling from here (samples, not frames). */
         private const val INITIAL_PCM_SAMPLES = 1 shl 16
         /** Upper bound for the pre-sized window buffer (8M samples = 16 MB); growth handles more. */
         private const val MAX_PREALLOC_SAMPLES = 8 shl 20
-
-        /** No-output bound of the audio encode drain: past this the encoder is wedged, not slow. */
-        private const val ENCODER_OUTPUT_STALL_MS = 30_000L
 
         /** android.media.AudioFormat.ENCODING_PCM_16BIT - the only PCM layout a short buffer can hold. */
         const val PCM_ENCODING_16BIT = 2
@@ -100,57 +88,6 @@ class AudioExportProcessor(
         return -1
     }
 
-    /**
-     * Detects the native audio format (sample rate, channel count, bitrate) from input media clips.
-     */
-    fun detectTimelineAudioFormat(timeline: Timeline): TimelineAudioFormat {
-        val ctx = context
-        val candidateUris = (timeline.videoClips.filter { it.isVideo && it.hasAudio && it.uri.isNotBlank() }.map { it.uri } +
-            timeline.overlayClips.filter { it.isVideo && it.hasAudio && it.uri.isNotBlank() }.map { it.uri } +
-            timeline.audioClips.filter { it.uri.isNotBlank() }.map { it.uri })
-
-        for (uriString in candidateUris) {
-            if (ctx != null && !MediaRelinkManager.isRealPlayableMedia(ctx, uriString)) continue
-            val extractor = MediaExtractor()
-            try {
-                val uri = Uri.parse(uriString)
-                if (ctx != null && (uri.scheme == "content" || uri.scheme == "file")) {
-                    extractor.setDataSource(ctx, uri, null)
-                } else {
-                    val f = File(uriString)
-                    if (f.exists()) extractor.setDataSource(f.absolutePath) else extractor.setDataSource(uriString)
-                }
-
-                for (i in 0 until extractor.trackCount) {
-                    val format = extractor.getTrackFormat(i)
-                    val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-                    if (mime.startsWith("audio/")) {
-                        val sr = if (format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) format.getInteger(MediaFormat.KEY_SAMPLE_RATE) else 48000
-                        val ch = if (format.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) else 2
-                        val br = if (format.containsKey(MediaFormat.KEY_BIT_RATE)) {
-                            format.getInteger(MediaFormat.KEY_BIT_RATE).coerceIn(64000, 320000)
-                        } else {
-                            if (ch == 1) 128000 else 192000
-                        }
-                        this.sampleRate = sr.coerceIn(22050, 96000)
-                        this.channelCount = ch.coerceIn(1, 2)
-                        this.bitrate = br
-                        Log.i(TAG, "Detected timeline audio format from $uriString: ${this.sampleRate} Hz, ${this.channelCount} ch, ${this.bitrate} bps")
-                        return TimelineAudioFormat(this.sampleRate, this.channelCount, this.bitrate)
-                    }
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Could not extract format info for $uriString", e)
-            } finally {
-                try { extractor.release() } catch (ignored: Exception) {}
-            }
-        }
-        this.sampleRate = 48000
-        this.channelCount = 2
-        this.bitrate = 192000
-        return TimelineAudioFormat(48000, 2, 192000)
-    }
-
     fun hasActiveAudio(timeline: Timeline): Boolean {
         val hasClipSolo = timeline.audioClips.any { it.isSolo }
         val hasAudibleVideoClips = timeline.videoClips.any {
@@ -168,26 +105,106 @@ class AudioExportProcessor(
     }
 
     /**
-     * Mixes the timeline's audio into one interleaved 16-bit buffer.
+     * Result of a chunk-streaming timeline mix.
      *
-     * Chunked, bounded and observable: see [TimelineAudioMixer] and [AudioMixPlan]. The previous
-     * implementation allocated the whole timeline twice (a float accumulator *and* a short output
-     * buffer) and started the render loop only after all of it was done - which, on a ten minute
-     * project, is both the memory peak of the export and the phase the progress panel sat in at 5 %
-     * with nothing but "encoded 0 / N frames" on screen.
+     * The chunks themselves are delivered through the streaming callback as they are mixed; this
+     * record is the bookkeeping the pipeline needs after (or while) the stream ends.
+     */
+    data class AudioMixStream(
+        /** Timeline frames mixed (sum of the delivered chunk lengths). */
+        val framesMixed: Int,
+        /** Chunks delivered so far / planned. */
+        val chunksMixed: Int,
+        val chunksTotal: Int,
+        /** True when the mix stopped because the caller cancelled it (not an export failure). */
+        val cancelled: Boolean,
+        /** Per track: windows the decoder could not deliver at all (fatal for the export). */
+        val decodeFailuresPerTrack: Map<Int, Int>,
+        /** Per track: timeline frames past the end of a shorter source (mixed as silence). */
+        val silentFramesPerTrack: Map<Int, Long>
+    )
+
+    /**
+     * Mixes the timeline's audio and streams it out chunk by chunk while it is still being mixed.
      *
+     * This is the export pipeline's audio path: the mix itself no longer materialises the whole
+     * timeline as one PCM array before the first sample is encoded, and the AAC encoder - whose
+     * output format gates the muxer - is fed after the FIRST chunk instead of after the ENTIRE
+     * mix. That is what used to pin the export behind the audio for minutes: the muxer could not
+     * start until the whole-timeline PCM existed, the video encoder throttled behind it, and the
+     * panel froze at the pre-roll ring.
+     *
+     * [onChunkReady] is called with every completed chunk in timeline order. The engine retains
+     * the delivered chunks in a replayable stream so a retry attempt can re-encode them without
+     * re-running the mix - the same total memory the old whole-timeline buffer held, but
+     * observable while the mix runs instead of only at the end.
+     *
+     * @param onChunkReady called with every completed chunk's interleaved 16-bit PCM
+     *   (`frames * channels` samples, 48 kHz stereo by default), in timeline order. Chunks tile the
+     *   timeline exactly once, so concatenating them reproduces the whole-buffer mix bit for bit.
      * @param onProgress `(0..1)` of the mix, reported once per chunk: the export panel advances
      *   during the mix, and the stall watchdog can see that the mix is still moving.
-     * @param isCancelled checked before every chunk (and inside every decode), so cancelling a long
-     *   project's mix returns in milliseconds instead of minutes.
      * @param onWindowProcessed called with `(windowEndMs, totalDurationMs)` for every decoded window
-     *   of every track, before the chunk progress above: a single effect-carrying clip is decoded as
-     *   ONE window (see [AudioMixPlan.isStreamable]), so without this heartbeat a long clip's bake is
-     *   one indivisible stretch of silence in the panel. Used for the "still working", not "progress".
+     *   of every track and every step of a long whole-buffer bake - the "still working" heartbeat.
+     * @param onDecodeHeartbeat liveness-only signal from inside the media decodes (called on every
+     *   decoder loop iteration): a long window decode keeps the no-progress guards fed without
+     *   claiming progress it cannot measure.
      * @param decodeDeadlineMs per-window decode deadline. 0 disables it (used by analysis callers).
      * @throws ExportPipelineException when a track the user added cannot be decoded at all - the
      *   export never silently replaces a track with silence. Gaps past the end of a shorter source
      *   are not failures; they are mixed as silence and reported.
+     */
+    suspend fun mixTimelineAudioStreaming(
+        timeline: Timeline,
+        totalDurationMs: Long,
+        targetSampleRate: Int = 48000,
+        targetChannelCount: Int = 2,
+        isCancelled: () -> Boolean = { false },
+        onProgress: (Float) -> Unit = {},
+        onWindowProcessed: (Long, Long) -> Unit = { _, _ -> },
+        onChunkReady: (ShortArray) -> Unit,
+        onDecodeHeartbeat: () -> Unit = {},
+        decodeDeadlineMs: Long = DEFAULT_DECODE_DEADLINE_MS
+    ): AudioMixStream = withContext(Dispatchers.IO) {
+        this@AudioExportProcessor.sampleRate = targetSampleRate
+        this@AudioExportProcessor.channelCount = targetChannelCount
+        val totalFramesL = ((totalDurationMs / 1000.0) * targetSampleRate).toLong()
+        if (totalFramesL <= 0L) {
+            return@withContext AudioMixStream(0, 0, 0, false, emptyMap(), emptyMap())
+        }
+        if (totalFramesL > Int.MAX_VALUE.toLong()) {
+            throw ExportPipelineException(
+                "The project is too long to mix (${totalDurationMs / 1000L}s of audio at " +
+                    "${targetSampleRate}Hz). Trim or split the project before exporting.",
+                retryable = false
+            )
+        }
+        runTimelineMix(
+            out = null,
+            totalFrames = totalFramesL.toInt(),
+            targetSampleRate = targetSampleRate,
+            targetChannelCount = targetChannelCount,
+            timeline = timeline,
+            totalDurationMs = totalDurationMs,
+            isCancelled = isCancelled,
+            onProgress = onProgress,
+            onWindowProcessed = onWindowProcessed,
+            onChunkReady = onChunkReady,
+            onDecodeHeartbeat = onDecodeHeartbeat,
+            decodeDeadlineMs = decodeDeadlineMs
+        )
+    }
+
+    /**
+     * Mixes the timeline's audio into one interleaved 16-bit buffer.
+     *
+     * The whole-buffer form of [mixTimelineAudioStreaming]: the same shared mix core runs with an
+     * output array, the chunks are written into it, and the result is returned at the end. Kept for
+     * analysis callers and tests that want the complete PCM; the export pipeline itself consumes
+     * the streaming form so the audio can be encoded while the mix is still running.
+     *
+     * @throws ExportPipelineException on a track that cannot be decoded, or a project too long to
+     *   hold in memory.
      */
     suspend fun mixTimelineAudio(
         timeline: Timeline,
@@ -216,23 +233,58 @@ class AudioExportProcessor(
             )
         }
         val totalFrames = totalFramesL.toInt()
-
         val mixedPcm = ShortArray(totalFrames * targetChannelCount)
+        val stream = runTimelineMix(
+            out = mixedPcm,
+            totalFrames = totalFrames,
+            targetSampleRate = targetSampleRate,
+            targetChannelCount = targetChannelCount,
+            timeline = timeline,
+            totalDurationMs = totalDurationMs,
+            isCancelled = isCancelled,
+            onProgress = onProgress,
+            onWindowProcessed = onWindowProcessed,
+            onChunkReady = null,
+            onDecodeHeartbeat = {},
+            decodeDeadlineMs = decodeDeadlineMs
+        )
+        if (stream.cancelled) return@withContext ShortArray(0)
+        mixedPcm
+    }
 
+    /**
+     * The one timeline-mix implementation. `out == null` streams chunks through [onChunkReady]
+     * instead of materialising the whole timeline; `out != null` is the whole-buffer form the
+     * analysis callers and tests use. Everything else - track collection, chunking, decode, error
+     * mapping, diagnostics - is shared, so the two forms cannot drift.
+     */
+    private fun runTimelineMix(
+        out: ShortArray?,
+        totalFrames: Int,
+        targetSampleRate: Int,
+        targetChannelCount: Int,
+        timeline: Timeline,
+        totalDurationMs: Long,
+        isCancelled: () -> Boolean,
+        onProgress: (Float) -> Unit,
+        onWindowProcessed: (Long, Long) -> Unit,
+        onChunkReady: ((ShortArray) -> Unit)?,
+        onDecodeHeartbeat: () -> Unit,
+        decodeDeadlineMs: Long
+    ): AudioMixStream {
+        val startedMs = System.currentTimeMillis()
         val tracks = collectAudioTracks(timeline)
         if (tracks.isEmpty()) {
             // Nothing exportable to decode (no source passed `isExportableAudioUri`, or every lane is
-            // muted): the mix is silence, and that is the shape every caller expects - a full-length
-            // buffer for a positive duration. The pipeline only calls this when `hasActiveAudio` is
-            // true, i.e. when a real source does exist; a timeline that reaches this branch has no
-            // audio to write, and [ExportPipelineException] is deliberately *not* thrown for it (the
-            // old mixer returned the same silent buffer).
+            // muted): the mix is silence. The pipeline only streams when `hasActiveAudio` is true,
+            // i.e. when a real source does exist; a timeline that reaches this branch has no audio to
+            // write, and [ExportPipelineException] is deliberately *not* thrown for it (the old mixer
+            // returned the same silent buffer).
             Log.w(TAG, "Timeline has no exportable audio source; the mix is silence.")
-            return@withContext mixedPcm
+            return AudioMixStream(0, 0, 0, false, emptyMap(), emptyMap())
         }
         val chunkFrames = AudioMixPlan.chunkFrames(targetSampleRate)
         val chunks = AudioMixPlan.chunks(totalFrames, chunkFrames)
-        val startedMs = System.currentTimeMillis()
 
         // End of the successfully decoded material of each track, so a window that lands entirely
         // past a shorter source is "the source ended" (silence, and honest reporting) rather than a
@@ -241,7 +293,7 @@ class AudioExportProcessor(
 
         val result = try {
             TimelineAudioMixer.mix(
-                out = mixedPcm,
+                out = out,
                 totalFrames = totalFrames,
                 channels = targetChannelCount,
                 targetSampleRate = targetSampleRate,
@@ -256,7 +308,7 @@ class AudioExportProcessor(
                     } else {
                         decodeWindowFor(
                             tracks[request.trackIndex], request, isCancelled, decodeDeadlineMs,
-                            decodedUntilMs, onWindowProcessed, totalDurationMs
+                            decodedUntilMs, onWindowProcessed, totalDurationMs, onDecodeHeartbeat
                         )
                     }
                     if (decoded == null && isCancelled()) {
@@ -274,7 +326,8 @@ class AudioExportProcessor(
                 isCancelled = isCancelled,
                 onChunkMixed = { done, total ->
                     if (total > 0) onProgress((done.toFloat() / total.toFloat()).coerceIn(0f, 1f))
-                }
+                },
+                onChunkReady = onChunkReady
             )
         } finally {
             clearCache()
@@ -282,7 +335,9 @@ class AudioExportProcessor(
 
         // A cancel anywhere (including inside the final decode) is not a failure: report it the way
         // the pipeline expects and let the render loop's own cancel path take over.
-        if (result.cancelled || isCancelled()) return@withContext ShortArray(0)
+        if (result.cancelled || isCancelled()) {
+            return AudioMixStream(result.framesMixed, result.chunksMixed, chunks.size, true, emptyMap(), emptyMap())
+        }
 
         // A window that could not be decoded is an export error, not silence: the previous
         // implementation failed the export when a track's audio could not be decoded, and a silent
@@ -310,9 +365,12 @@ class AudioExportProcessor(
             "audio-mix-chunked",
             System.currentTimeMillis() - startedMs,
             "tracks=${tracks.size} chunks=${result.chunksMixed}/${chunks.size} frames=${result.framesMixed} " +
-                "chunkMs=${AudioMixPlan.DEFAULT_CHUNK_MS} deadlineMs=$decodeDeadlineMs"
+                "chunkMs=${AudioMixPlan.DEFAULT_CHUNK_MS} deadlineMs=$decodeDeadlineMs streaming=${out == null}"
         )
-        mixedPcm
+        return AudioMixStream(
+            result.framesMixed, result.chunksMixed, chunks.size, false,
+            result.decodeFailuresPerTrack, result.silentFramesPerTrack
+        )
     }
 
     /**
@@ -326,12 +384,10 @@ class AudioExportProcessor(
      * whole-buffer operations and a chunked version would change the sound.
      *
      * A whole-window track is expensive in a way that is invisible to the caller: the decode and the
-     * full-length Audio Effects bake happen **inside** this one call, they run before the muxer can
-     * start (the muxer waits for the audio track), and progress is only reported once per completed
-     * mix chunk - i.e. not at all until the whole clip is done. A three minute clip through a
-     * pitch/formant preset is minutes of DSP on a phone; that is the window in which the export
-     * panel showed the frame floor and nothing else. [onWindowProcessed] is the heartbeat that makes
-     * that stretch visible, and the mix's own progress is what [ExportPhase.MIXING_AUDIO] reports.
+     * full-length Audio Effects bake happen **inside** this one call. [onWindowProcessed] is the
+     * heartbeat that makes that stretch visible (the streaming pipeline delivers the earlier chunks
+     * while later tracks bake, so the muxer no longer waits for the whole mix), and
+     * [onDecodeHeartbeat] keeps the no-progress guards fed inside the media decode itself.
      */
     private fun decodeWindowFor(
         track: AudioTrackDescriptor,
@@ -340,16 +396,26 @@ class AudioExportProcessor(
         deadlineMs: Long,
         decodedUntilMs: HashMap<Int, Long>,
         onWindowProcessed: (Long, Long) -> Unit = { _, _ -> },
-        totalDurationMs: Long = 0L
+        totalDurationMs: Long = 0L,
+        onDecodeHeartbeat: () -> Unit = {}
     ): MixPcmWindow? {
         if (request.fullWindow) {
             val trackEndMs = track.timelineStartMs + track.durationMs
             val totalMs = totalDurationMs.coerceAtLeast(trackEndMs).coerceAtLeast(1L)
+            // A whole-window decode covers the clip's entire trim window in ONE MediaCodec session.
+            // The default 30 s window deadline is right for a 5 s chunk but wrong for a three-minute
+            // effect clip: healthy media on slow storage was failing as "Could not decode audio".
+            // The decode now gets at least its own duration (capped at ten minutes), and the decode
+            // heartbeat keeps the no-progress guards fed for anything slower.
+            val wholeWindowDeadlineMs = maxOf(
+                deadlineMs,
+                minOf(track.durationMs.coerceAtLeast(1_000L), 10 * 60_000L)
+            )
             val decoded = runCatching {
-                // The effect bake of this clip is the longest single step of the mix, and it happens
-                // before the muxer can start. Its own progress is forwarded as a heartbeat so the
-                // panel (and the stall watchdog) can tell "baking a long clip" from "stuck".
-                decodeTrackOrFail(track, deadlineMs, isCancelled) { fraction ->
+                // The effect bake of this clip is the longest single step of the mix. Its own
+                // progress is forwarded as a heartbeat so the panel (and the stall watchdog) can
+                // tell "baking a long clip" from "stuck".
+                decodeTrackOrFail(track, wholeWindowDeadlineMs, isCancelled) { fraction ->
                     onWindowProcessed(
                         track.timelineStartMs + (track.durationMs * fraction.toDouble()).toLong(),
                         totalMs
@@ -366,7 +432,10 @@ class AudioExportProcessor(
             }
             return window
         }
-        val decoded = decodePcmFromMedia(track.uri, request.startMs, request.endMs, deadlineMs, isCancelled)
+        val decoded = decodePcmFromMedia(
+            track.uri, request.startMs, request.endMs, deadlineMs, isCancelled,
+            onDecodeHeartbeat = onDecodeHeartbeat
+        )
         if (decoded == null || decoded.samples.isEmpty()) {
             val lastCovered = decodedUntilMs[request.trackIndex]
             if (lastCovered != null && request.startMs >= lastCovered) {
@@ -397,40 +466,6 @@ class AudioExportProcessor(
             windowStartMs = request.startMs,
             originSample = AudioMixPlan.windowOriginSample(track, request.startMs, decoded.sampleRate)
         )
-    }
-
-    /**
-     * Mixes the timeline and writes it straight into [audioEncoder] / [muxer].
-     *
-     * Kept for callers that own the muxer themselves; the mix itself is the same chunked, bounded
-     * [mixTimelineAudio] the export pipeline uses, so this path cannot drift from it (it used to
-     * carry its own copy of the whole-timeline float buffer).
-     */
-    suspend fun renderMixedAudioToMuxer(
-        timeline: Timeline,
-        totalDurationMs: Long,
-        audioEncoder: MediaCodec,
-        muxer: MediaMuxer,
-        muxerLock: Any,
-        getAudioTrackIndex: () -> Int,
-        setAudioTrackIndex: (Int) -> Unit,
-        isMuxerStarted: () -> Boolean,
-        onMuxerReadyCheck: () -> Unit,
-        targetSampleRate: Int = 48000,
-        targetChannelCount: Int = 2
-    ): Boolean = withContext(Dispatchers.IO) {
-        val finalPcm = mixTimelineAudio(
-            timeline = timeline,
-            totalDurationMs = totalDurationMs,
-            targetSampleRate = targetSampleRate,
-            targetChannelCount = targetChannelCount
-        )
-        if (finalPcm.isEmpty()) return@withContext false
-        encodeAndMuxPcm(
-            finalPcm, targetSampleRate, targetChannelCount, audioEncoder, muxer, muxerLock,
-            getAudioTrackIndex, setAudioTrackIndex, isMuxerStarted, onMuxerReadyCheck
-        )
-        true
     }
 
     private fun collectAudioTracks(timeline: Timeline): List<AudioTrackDescriptor> {
@@ -565,15 +600,26 @@ class AudioExportProcessor(
                 retryable = false
             )
 
-        // Apply audio reversal if enabled
+        // Apply audio reversal if enabled. The whole-buffer flip used to run with no callback and
+        // no cancellation - after the fraction reset the panel froze on it for the whole pass and
+        // cancelling an export could not stop it. It now reports its progress through the same
+        // bake heartbeat and stops within one frame block of a cancellation.
         if (track.isReversed && decoded.samples.isNotEmpty()) {
             val channels = decoded.channels.coerceAtLeast(1)
             val frames = decoded.samples.size / channels
             val revSamples = ShortArray(decoded.samples.size)
+            var lastBeatFrame = 0
             for (f in 0 until frames) {
+                if (isCancelled()) {
+                    throw java.util.concurrent.CancellationException("Audio reversal cancelled for '${track.title}'")
+                }
                 val srcF = frames - 1 - f
                 for (ch in 0 until channels) {
                     revSamples[f * channels + ch] = decoded.samples[srcF * channels + ch]
+                }
+                if (f - lastBeatFrame >= 65536) {
+                    lastBeatFrame = f
+                    onBakeProgress(f.toFloat() / frames.coerceAtLeast(1))
                 }
             }
             decoded = decoded.copy(samples = revSamples)
@@ -590,11 +636,18 @@ class AudioExportProcessor(
             fx.normalizeVolume ||
             fx.enhanceGainDb > 0f
         ) {
+            // Same contract as the Audio Effects tool chain below: per-stage progress through the
+            // bake heartbeat, cancellation honored between stages, so a long DSP pass is visible
+            // and cancellable instead of a silent freeze.
             val processed = com.example.engine.audio.AdvancedAudioProcessor.processPcmBuffer(
                 pcm = decoded.samples,
                 sampleRate = decoded.sampleRate,
                 channels = decoded.channels,
-                effects = fx
+                effects = fx,
+                onStageProgress = { stageIndex, stageCount ->
+                    if (stageCount > 0) onBakeProgress(stageIndex.toFloat() / stageCount.coerceAtLeast(1))
+                },
+                isCancelled = isCancelled
             )
             decoded = decoded.copy(samples = processed)
         }
@@ -606,10 +659,9 @@ class AudioExportProcessor(
         if (decoded.samples.isNotEmpty() && toolParams != null &&
             toolParams != com.ahstudio.audio.master.effects.AudioEffectParameters.NEUTRAL
         ) {
-            // Reporting the bake's own progress matters because this runs BEFORE the muxer can start
-            // (the muxer waits for the audio track), i.e. during the pre-roll window in which the
-            // panel has no frame to count. A two-minute clip through a pitch/formant preset is
-            // seconds of DSP on a phone; without a heartbeat it is indistinguishable from a hang.
+            // Reporting the bake's own progress matters: a two-minute clip through a pitch/formant
+            // preset is seconds of DSP on a phone; without a heartbeat it is indistinguishable
+            // from a hang.
             decoded = decoded.copy(samples = com.ahstudio.audio.master.effects.AudioEffectChainRunner.renderShorts(
                 parameters = toolParams,
                 pcm = decoded.samples,
@@ -621,11 +673,20 @@ class AudioExportProcessor(
         }
 
         // Speed changes duration but not pitch, like the Media3 preview (pitch fixed at 1.0).
-        // The mixer then reads this buffer 1:1 on the timeline.
+        // The mixer then reads this buffer 1:1 on the timeline. WSOLA used to be the single
+        // longest silent, uncancellable stretch of the whole mix; it now reports per hop and
+        // stops within one hop of a cancellation.
         val trackSpeed = track.speed.coerceIn(0.25f, 4.0f)
         if (!PitchSafeStretch.isUnity(trackSpeed) && decoded.samples.isNotEmpty()) {
+            if (isCancelled()) {
+                throw java.util.concurrent.CancellationException("Audio speed stretch cancelled for '${track.title}'")
+            }
             decoded = decoded.copy(
-                samples = PitchSafeStretch.applySpeed(decoded.samples, decoded.channels, decoded.sampleRate, trackSpeed)
+                samples = PitchSafeStretch.applySpeed(
+                    decoded.samples, decoded.channels, decoded.sampleRate, trackSpeed,
+                    isCancelled = isCancelled,
+                    onProgress = { fraction -> onBakeProgress(fraction) }
+                )
             )
         }
 
@@ -650,19 +711,28 @@ class AudioExportProcessor(
     /**
      * @param deadlineMs wall-clock budget of this decode (0 = unbounded). A decode that overruns it
      *   gives up and returns null with the counter state in the log, instead of looping forever.
+     *   The clock starts BEFORE `setDataSource`/codec open: those vendor calls have blocked for
+     *   minutes on wedged storage or codecs, and they used to sit outside every deadline.
      * @param isCancelled checked on every loop iteration, so cancelling an export does not wait for
      *   the remaining minutes of audio to be decoded.
+     * @param onDecodeHeartbeat liveness signal called on every decoder loop iteration - a long but
+     *   healthy decode keeps the export's no-progress guards fed without claiming progress.
      */
     private fun decodePcmFromMedia(
         uriString: String,
         windowStartMs: Long = 0L,
         windowEndMs: Long = Long.MAX_VALUE,
         deadlineMs: Long = DEFAULT_DECODE_DEADLINE_MS,
-        isCancelled: () -> Boolean = { false }
+        isCancelled: () -> Boolean = { false },
+        onDecodeHeartbeat: () -> Unit = {}
     ): DecodedPcm? {
         val ctx = context ?: return null
         val extractor = MediaExtractor()
         var decoder: MediaCodec? = null
+        // The deadline covers the WHOLE decode - including `setDataSource` and the codec open,
+        // which run before the sample loop and used to be invisible to every bound.
+        val deadlineAt = if (deadlineMs > 0L) android.os.SystemClock.elapsedRealtime() + deadlineMs else 0L
+        fun deadlineExceeded(): Boolean = deadlineAt > 0L && android.os.SystemClock.elapsedRealtime() > deadlineAt
         try {
             val uri = Uri.parse(uriString)
             if (uri.scheme == "content" || uri.scheme == "file") {
@@ -670,6 +740,10 @@ class AudioExportProcessor(
             } else {
                 val f = File(uriString)
                 if (f.exists()) extractor.setDataSource(f.absolutePath) else extractor.setDataSource(uriString)
+            }
+            if (deadlineExceeded()) {
+                Log.e(TAG, "Audio decode deadline (${deadlineMs}ms) exceeded for $uriString while opening the data source; treating this window as undecodable.")
+                return null
             }
 
             val audioTrack = selectAudioTrack(extractor)
@@ -693,6 +767,10 @@ class AudioExportProcessor(
             decoder = MediaCodec.createDecoderByType(mime)
             decoder.configure(format, null, null, 0)
             decoder.start()
+            if (deadlineExceeded()) {
+                Log.e(TAG, "Audio decode deadline (${deadlineMs}ms) exceeded for $uriString while opening the codec; treating this window as undecodable.")
+                return null
+            }
 
             // How the PCM bytes must be READ is decided by the decoder's output format, never by the
             // container. A codec that outputs 32-bit float (the default of several devices for
@@ -745,7 +823,6 @@ class AudioExportProcessor(
             // cancellation or the decode deadline ends it).
             var inputEosQueued = false
             var outputEosSeen = false
-            val deadlineAt = if (deadlineMs > 0L) android.os.SystemClock.elapsedRealtime() + deadlineMs else 0L
             var timedOut = false
             var cancelledEarly = false
 
@@ -781,6 +858,7 @@ class AudioExportProcessor(
             }
 
             while (!outputEosSeen && !reachedWindowEnd) {
+                onDecodeHeartbeat()
                 if (isCancelled()) {
                     cancelledEarly = true
                     break
@@ -903,144 +981,6 @@ class AudioExportProcessor(
 
     private fun outputFormatChannels(f: MediaFormat, fallback: Int): Int =
         if (f.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) f.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1) else fallback
-
-    private fun encodeAndMuxPcm(
-        pcm: ShortArray,
-        sampleRate: Int,
-        channels: Int,
-        encoder: MediaCodec,
-        muxer: MediaMuxer,
-        muxerLock: Any,
-        getAudioTrackIndex: () -> Int,
-        setAudioTrackIndex: (Int) -> Unit,
-        isMuxerStarted: () -> Boolean,
-        onMuxerReadyCheck: () -> Unit
-    ) {
-        // pcm.size * 2 overflowed Int for buffers past ~1G samples; the mix side caps that now,
-        // but this path also takes caller-provided PCM - fail with a name instead of a
-        // NegativeArraySizeException from allocateDirect.
-        if (pcm.size.toLong() * 2L > (Int.MAX_VALUE - 8).toLong()) {
-            throw IllegalArgumentException("PCM buffer too large to encode (${pcm.size} samples).")
-        }
-        val byteBuf = ByteBuffer.allocateDirect(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-        val shortBuf = byteBuf.asShortBuffer()
-        shortBuf.put(pcm)
-        byteBuf.position(0)
-
-        val bufferInfo = MediaCodec.BufferInfo()
-        var inputOffset = 0
-        val totalBytes = pcm.size * 2
-        // EOS is tracked on BOTH sides with a no-output stall bound: the old loop ended one pass
-        // after input EOS was queued, discarding whatever encoded AAC was still buffered inside
-        // the encoder (the last several hundred ms of the track), and neither loop had any bound
-        // against a wedged encoder.
-        var inputEosQueued = false
-        var outputEosSeen = false
-        var framesFed = 0L
-        var lastEncoderOutputMs = System.currentTimeMillis()
-        val bytesPerFrame = channels * 2
-
-        while (!outputEosSeen) {
-            if (System.currentTimeMillis() - lastEncoderOutputMs > ENCODER_OUTPUT_STALL_MS) {
-                throw IllegalStateException(
-                    "The AAC encoder stopped producing output for ${ENCODER_OUTPUT_STALL_MS / 1000}s " +
-                        "(fed $framesFed of ${pcm.size / channels} frames); the audio track cannot be finished."
-                )
-            }
-            if (!inputEosQueued) {
-                val inIndex = encoder.dequeueInputBuffer(TIMEOUT_US)
-                if (inIndex >= 0) {
-                    val inBuf = encoder.getInputBuffer(inIndex)
-                    if (inBuf != null) {
-                        inBuf.clear()
-                        val bytesToCopy = inBuf.remaining().coerceAtMost(totalBytes - inputOffset)
-                        if (bytesToCopy > 0) {
-                            // Whole frames only: a partial frame is not sample-aligned, and the old
-                            // float PTS accumulation truncated <=1us per buffer (~9ms/hour drift).
-                            // A Long frame counter keeps PTS exact for the whole stream.
-                            val alignedBytes = bytesToCopy - (bytesToCopy % bytesPerFrame)
-                            if (alignedBytes > 0) {
-                                byteBuf.position(inputOffset)
-                                byteBuf.limit(inputOffset + alignedBytes)
-                                inBuf.put(byteBuf)
-                                inputOffset += alignedBytes
-                                // PTS of a buffer is its FIRST frame's time: the counter must be read
-                                // BEFORE it is advanced. Queuing the END time shifted every buffer by
-                                // one buffer length (a whole A/V offset on this path).
-                                val bufferPtsUs = framesFed * 1_000_000L / sampleRate
-                                framesFed += alignedBytes / bytesPerFrame
-                                encoder.queueInputBuffer(inIndex, 0, alignedBytes, bufferPtsUs, 0)
-                            } else {
-                                // Buffer smaller than one frame cannot make progress: end the stream here.
-                                inputEosQueued = true
-                                encoder.queueInputBuffer(inIndex, 0, 0, framesFed * 1_000_000L / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            }
-                        } else {
-                            inputEosQueued = true
-                            encoder.queueInputBuffer(inIndex, 0, 0, framesFed * 1_000_000L / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        }
-                    }
-                }
-            }
-
-            // Drain loop: INFO_OUTPUT_FORMAT_CHANGED (-2) and INFO_TRY_AGAIN_LATER (-1) are
-            // negative, so the old "while (outIndex >= 0)" loop could never run the format-change
-            // branch and the audio track was never added to the muxer on this path. It keeps
-            // cycling (bounded by the stall check above) until the encoder's own EOS arrives.
-            var outIndex = encoder.dequeueOutputBuffer(bufferInfo, TIMEOUT_US)
-            while (true) {
-                when {
-                    outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        synchronized(muxerLock) {
-                            val trackIdx = muxer.addTrack(encoder.outputFormat)
-                            setAudioTrackIndex(trackIdx)
-                            onMuxerReadyCheck()
-                        }
-                        lastEncoderOutputMs = System.currentTimeMillis()
-                        outIndex = encoder.dequeueOutputBuffer(bufferInfo, 0)
-                    }
-                    outIndex >= 0 -> {
-                        val encoded = encoder.getOutputBuffer(outIndex)
-                        val eosFrame = (bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
-                        if (encoded != null && bufferInfo.size > 0) {
-                            // The muxer belongs to the video side, and a sample that cannot be written
-                            // because the muxer never started must fail the export instead of parking
-                            // this thread (and with it the export) forever.
-                            val muxerDeadlineMs = System.currentTimeMillis() + MUXER_START_DEADLINE_MS
-                            while (!isMuxerStarted()) {
-                                if (System.currentTimeMillis() > muxerDeadlineMs) {
-                                    throw IllegalStateException(
-                                        "The MP4 muxer was not started within ${MUXER_START_DEADLINE_MS}ms; " +
-                                            "the encoded audio could not be written."
-                                    )
-                                }
-                                Thread.sleep(5)
-                            }
-                            synchronized(muxerLock) {
-                                val trackIdx = getAudioTrackIndex()
-                                if (trackIdx >= 0 && isMuxerStarted()) {
-                                    try {
-                                        muxer.writeSampleData(trackIdx, encoded, bufferInfo)
-                                    } catch (e: Exception) {
-                                        Log.w(TAG, "Safe catch during audio muxer writeSampleData: ${e.message}")
-                                    }
-                                }
-                            }
-                        }
-                        encoder.releaseOutputBuffer(outIndex, false)
-                        lastEncoderOutputMs = System.currentTimeMillis()
-                        if (eosFrame) {
-                            outputEosSeen = true
-                            break
-                        }
-                        outIndex = encoder.dequeueOutputBuffer(bufferInfo, 0)
-                    }
-                    else -> break // INFO_TRY_AGAIN_LATER: nothing drained this round; the outer loop re-feeds/re-polls
-                }
-            }
-        }
-    }
-
 }
 
 // The audio-mix maths that used to live here - `softClipSample`, `isPlaceholderCatalogUri`,

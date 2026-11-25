@@ -131,10 +131,10 @@ fun FloatingExportProgressOverlay(
 
   var showSaveAsTemplateDialog by remember { mutableStateOf(false) }
 
-  // A new render resets any previous minimize so the fresh run is visible immediately.
-  LaunchedEffect(state) {
-    if (state is ExportState.Rendering) viewModel.restoreExportOverlay()
-  }
+  // A new render resets any previous minimize. This is NOT done here as a LaunchedEffect on
+  // `state`: the state object is a fresh copy every 200 ms tick, so the effect re-ran on every
+  // tick and undid a minimize within 200 ms (the Hide button and back-press were effectively
+  // dead). The reset happens once per run, inside StudioViewModel.startExport.
 
   BackHandler(enabled = state !is ExportState.Idle) {
     when (state) {
@@ -453,7 +453,10 @@ private fun SuccessCard(
           Column {
             Text("Saved to Device Gallery", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             Text(
-              "Movies/VideoStudio/${state.file.name}",
+              // The real gallery DISPLAY_NAME (MediaStore) when known; the temp file name only as
+              // a fallback. The old card always printed a fabricated "Movies/VideoStudio/" prefix
+              // around the cache file name, which is not the name the gallery actually shows.
+              state.savedDisplayName ?: state.file.name,
               color = TextSecondary,
               fontSize = 10.sp,
               maxLines = 1

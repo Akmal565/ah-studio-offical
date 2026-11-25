@@ -36,12 +36,31 @@ object PitchSafeStretch {
   /**
    * Plays [pcm] at [speed] (2.0 = twice as fast, half as long) without changing its pitch.
    * [pcm] is interleaved with [channels] channels; the result has the same channel count.
+   *
+   * WSOLA is the single longest whole-buffer stage of an effect-carrying clip's export mix, so it
+   * reports its progress through [onProgress] (0..1 of the output) and stops within one
+   * overlap-add hop of a cancellation by throwing [java.util.concurrent.CancellationException].
+   * Both parameters default to no-op so existing callers are unaffected.
    */
-  fun applySpeed(pcm: ShortArray, channels: Int, sampleRate: Int, speed: Float): ShortArray =
-    stretch(pcm, channels, sampleRate, 1.0 / speed.coerceAtLeast(0.01f))
+  fun applySpeed(
+    pcm: ShortArray,
+    channels: Int,
+    sampleRate: Int,
+    speed: Float,
+    isCancelled: () -> Boolean = { false },
+    onProgress: (Float) -> Unit = {}
+  ): ShortArray =
+    stretch(pcm, channels, sampleRate, 1.0 / speed.coerceAtLeast(0.01f), isCancelled, onProgress)
 
   /** [factor] is output length / input length: above 1 slows down, below 1 speeds up. */
-  fun stretch(pcm: ShortArray, channels: Int, sampleRate: Int, factor: Double): ShortArray {
+  fun stretch(
+    pcm: ShortArray,
+    channels: Int,
+    sampleRate: Int,
+    factor: Double,
+    isCancelled: () -> Boolean = { false },
+    onProgress: (Float) -> Unit = {}
+  ): ShortArray {
     val ch = channels.coerceAtLeast(1)
     val inFrames = pcm.size / ch
     if (inFrames == 0 || abs(factor - 1.0) < UNITY_TOLERANCE) return pcm
@@ -66,9 +85,17 @@ object PitchSafeStretch {
     val out = FloatArray((outFrames + frame) * ch)
     var prevChosen = 0
     var k = 0
+    var lastProgressHop = 0
     while (true) {
       val outPos = k * hopS
       if (outPos >= outFrames) break
+      if (isCancelled()) {
+        throw java.util.concurrent.CancellationException("Audio speed stretch cancelled")
+      }
+      if (k - lastProgressHop >= 128) {
+        lastProgressHop = k
+        onProgress(outPos.toFloat() / outFrames.coerceAtLeast(1))
+      }
       val nominal = (outPos / f).roundToInt()
       val lo = (nominal - maxDelta).coerceAtLeast(0)
       val hi = (nominal + maxDelta).coerceAtMost(inFrames - frame).coerceAtLeast(0)
@@ -86,6 +113,7 @@ object PitchSafeStretch {
     for (i in result.indices) {
       result[i] = out[i].roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
     }
+    onProgress(1f)
     return result
   }
 

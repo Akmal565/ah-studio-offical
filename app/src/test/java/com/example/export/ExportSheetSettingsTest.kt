@@ -1,9 +1,9 @@
 package com.example.export
 
+import com.example.domain.model.ExportQuality
 import com.example.domain.model.FrameRate
 import com.example.domain.model.Resolution
 import com.example.engine.export.ExportConfig
-import com.example.engine.export.ExportQuality
 import com.example.engine.export.CodecProfile
 import com.example.ui.components.export.ExportSheetSpec
 import org.junit.Assert.assertEquals

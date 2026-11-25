@@ -124,27 +124,59 @@ class ExportPipelineException(
 ) : RuntimeException(message, cause)
 
 /**
- * Thread-safe bounded queue for pipeline frame synchronization.
+ * The replayable hand-off between the mix thread (AH-AudioMix) and the per-attempt AAC feed
+ * threads (AH-AudioFeed).
+ *
+ * The mix publishes every completed chunk here and the feed of EACH attempt consumes them through
+ * its own cursor: attempt 1 streams chunks while the mix is still producing later ones (the AAC
+ * encoder announces its format after the first chunk, the muxer starts, and video never parks in
+ * RAM behind a whole-timeline mix); a retry attempt re-reads the same chunks from position 0
+ * instead of re-running the mix (the old design re-fed the shared whole-timeline PCM, and the
+ * retry ladder depends on that being free). The archive holds the delivered chunks for the
+ * lifetime of the export - the same memory the old whole-timeline PCM buffer held - and is freed
+ * when the export ends.
  */
-class FramePacketQueue<T>(val capacity: Int) {
-  private val queue = java.util.concurrent.ArrayBlockingQueue<T>(capacity)
+private class AudioChunkStream {
+  private val lock = Any()
+  private val chunks = ArrayList<ShortArray>()
+  @Volatile private var closed = false
 
-  fun put(item: T, cancelled: AtomicBoolean): Boolean {
-    while (!cancelled.get()) {
-      if (queue.offer(item, 50, TimeUnit.MILLISECONDS)) return true
+  /** Adds one chunk and wakes a waiting consumer. Never blocks the mix thread. */
+  fun publish(chunk: ShortArray) {
+    synchronized(lock) {
+      chunks.add(chunk)
+      lock.notifyAll()
     }
-    return false
   }
 
-  fun take(cancelled: AtomicBoolean): T? {
-    while (!cancelled.get()) {
-      val item = queue.poll(50, TimeUnit.MILLISECONDS)
-      if (item != null) return item
+  /** Marks the end of the stream (success, failure or cancellation) and wakes all consumers. */
+  fun close() {
+    synchronized(lock) {
+      closed = true
+      lock.notifyAll()
     }
-    return null
   }
 
-  fun depth(): Int = queue.size
+  /**
+   * Next chunk at [cursor], returned as `cursor+1 to chunk`, or `cursor to null` at end of stream
+   * or when [shouldStop] turns true. Waits on the monitor in 1 s slices and runs [onWait] between
+   * slices, so the consumer's liveness rules (watchdog verdict, mix budgets) keep running while
+   * the feed waits for a slow mix.
+   */
+  fun take(cursor: Int, shouldStop: () -> Boolean, onWait: () -> Unit): Pair<Int, ShortArray?> {
+    synchronized(lock) {
+      while (true) {
+        if (cursor < chunks.size) return cursor + 1 to chunks[cursor]
+        if (closed || shouldStop()) return cursor to null
+        try {
+          lock.wait(1_000L)
+        } catch (_: InterruptedException) {
+          return cursor to null
+        }
+        onWait()
+      }
+    }
+  }
 }
 
 /**
@@ -348,7 +380,10 @@ class AsyncFramePipelineEngine(private val context: Context) {
   val reportedPhase: ExportPhase
     get() {
       val phase = currentPhase
-      if (!audioMixPending || phase.isFrameStage) return phase
+      if (!audioMixPending) return phase
+      // Once frames actually flow, the frame stage wins: the streaming mix runs beside the encode
+      // and the honest state is "rendering" (the muxer started long before the mix finished).
+      if (phase.isFrameStage && metrics.gpuFrames.get() > 0L) return phase
       return ExportPhase.MIXING_AUDIO
     }
 
@@ -396,7 +431,14 @@ class AsyncFramePipelineEngine(private val context: Context) {
     get() = if (reportedPhase == ExportPhase.MIXING_AUDIO) audioMixFraction else phaseFraction
 
   private fun reportAudioMixFraction(fraction: Float) {
-    audioMixFraction = fraction.coerceIn(0f, 1f)
+    val clamped = fraction.coerceIn(0f, 1f)
+    // Monotonic on purpose. The slot is fed by two honest but incommensurable scales - a whole-clip
+    // bake's TIMELINE position (a first track ending at 45% of the timeline reports 45%) and the
+    // CHUNK counter (the first 5 s chunk of a 2-minute project reports 4%) - and the reported
+    // "Audio Mixing 45% -> 4%" regression was exactly one scale overwriting the other. Taking the
+    // max makes the panel's "Audio Mixing (NN%)" advance-only; the chunk counter catches up as
+    // chunks complete and the phase change is clamped again by the engine's own reportedMax.
+    if (clamped > audioMixFraction) audioMixFraction = clamped
     lastHeartbeatMs = System.currentTimeMillis()
   }
 
@@ -469,66 +511,90 @@ class AsyncFramePipelineEngine(private val context: Context) {
       // Mix audio on its own thread so encoder/EGL setup is not blocked behind PCM decode
       // (that stall is what left the progress ring at 5% for minutes).
       //
-      // The mix reports its own progress once per chunk (plus the phase heartbeats below), which is
-      // what makes the panel move through a long project's mix instead of freezing on the pre-roll
-      // floor, and what lets the stall watchdog tell "still mixing" from "stuck mixing".
+      // The mix is STREAMED into a replayable chunk stream: every completed chunk is handed to the
+      // AAC feed thread while the mix is still working on later chunks. That is what makes audio
+      // and video progress together instead of "mix everything first, then restart progress for
+      // video": the AAC encoder announces its output format after the FIRST chunk, the muxer
+      // starts, and encoded video no longer parks in RAM behind a whole-timeline PCM mix. The old
+      // design blocked the muxer for the entire mix, throttled the video encoder, froze both frame
+      // counters and read as "Audio Mixing 45% -> 4% stuck".
+      //
+      // The mix reports its own progress once per chunk (plus the bake/decode heartbeats), which
+      // makes the panel move through a long project's mix and lets the stall watchdog tell
+      // "still mixing" from "stuck mixing".
       var hasAudio = audioProcessor.hasActiveAudio(timeline)
-      val mixResult = AtomicReference<ShortArray>(ShortArray(0))
       val mixError = AtomicReference<Throwable?>(null)
-      val mixLatch = CountDownLatch(1)
+      // Replayable chunk hand-off between AH-AudioMix and the per-attempt AAC feed (see
+      // [AudioChunkStream]): the first attempt streams chunks while the mix is still running,
+      // a retry re-reads them instead of re-running the mix.
+      val audioStream = AudioChunkStream()
       if (hasAudio) {
-        // The mix is a real stage of the export and is reported as one.
-        //
-        // Before this, the mix never entered [ExportPhase.MIXING_AUDIO]: its progress callback only
-        // moved `phaseFraction`, which the panel and the watchdog read *for the phase the attempt is
-        // actually in* (LOADING_ASSETS / OPENING_ENCODER / ...). So the audio path could report a
-        // perfectly healthy mix while the ring sat on the 5 % pre-roll floor with no frame to count -
-        // and a clip whose Audio Effects bake takes minutes (whole-buffer DSP, see
-        // `AudioExportProcessor.decodeWindowFor`) was completely invisible. Now the panel names the
-        // stage, the fraction it shows is the mix's own progress, and the watchdog judges the mix by
-        // `MIXING_AUDIO`'s budget (30 min hard / 60 s without progress) instead of a stage that is
-        // waiting for it.
+        // The mix is a real stage of the export and is reported as one: the panel names
+        // [ExportPhase.MIXING_AUDIO], the fraction it shows is the mix's own progress, and the
+        // watchdog judges the mix by `MIXING_AUDIO`'s budget instead of a stage that is waiting
+        // for it.
         audioMixStartedMs = System.currentTimeMillis()
         audioMixPending = true
         enterPhase(ExportPhase.MIXING_AUDIO)
         Thread({
           try {
-            mixResult.set(
-              runBlocking {
-                audioProcessor.mixTimelineAudio(
-                  timeline = timeline,
-                  totalDurationMs = durationMs,
-                  isCancelled = { userCancelled.get() || mixCancelled.get() },
-                  onProgress = { fraction ->
-                    // Liveness of the background audio path (read by the audio-feed await and the
-                    // watchdog's backpressure rule), as well as the phase fraction.
-                    lastAudioPipelineProgressMs = System.currentTimeMillis()
-                    reportAudioMixFraction(fraction)
-                  },
-                  onWindowProcessed = { doneMs, totalMs ->
-                    // Heartbeat for every decoded window (and for every step of a long Audio Effects
-                    // bake). The export's own pre-roll stages that overlap the mix keep the panel
-                    // describing the mix, so a project that is still baking audio never looks stuck.
-                    lastAudioPipelineProgressMs = System.currentTimeMillis()
-                    if (totalMs > 0L) {
-                      reportAudioMixFraction(doneMs.toFloat() / totalMs.toFloat())
-                    }
+            val stream = runBlocking {
+              audioProcessor.mixTimelineAudioStreaming(
+                timeline = timeline,
+                totalDurationMs = durationMs,
+                isCancelled = { userCancelled.get() || mixCancelled.get() },
+                onProgress = { fraction ->
+                  // Liveness of the background audio path (read by the feed's chunk wait and the
+                  // watchdog's backpressure rule), as well as the phase fraction.
+                  lastAudioPipelineProgressMs = System.currentTimeMillis()
+                  reportAudioMixFraction(fraction)
+                },
+                onWindowProcessed = { doneMs, totalMs ->
+                  // Heartbeat for every decoded window (and for every step of a long Audio Effects
+                  // bake). The export's own pre-roll stages that overlap the mix keep the panel
+                  // describing the mix, so a project that is still baking audio never looks stuck.
+                  lastAudioPipelineProgressMs = System.currentTimeMillis()
+                  if (totalMs > 0L) {
+                    reportAudioMixFraction(doneMs.toFloat() / totalMs.toFloat())
                   }
-                )
-              }
+                },
+                onChunkReady = { chunk ->
+                  // Publish to the feed. The mix runs at full speed and the FEED paces delivery
+                  // to the encoder against the video render progress, so the MP4's tracks stay
+                  // interleaved while the muxer is already started.
+                  audioStream.publish(chunk)
+                  lastAudioPipelineProgressMs = System.currentTimeMillis()
+                },
+                onDecodeHeartbeat = {
+                  // Liveness inside the media decodes: a long but healthy window decode keeps the
+                  // no-progress guards fed without claiming progress it cannot measure.
+                  lastAudioPipelineProgressMs = System.currentTimeMillis()
+                }
+              )
+            }
+            ExportDiagnostics.stage(
+              "audio-mix",
+              System.currentTimeMillis() - audioMixStartedMs,
+              "active=$hasAudio frames=${stream.framesMixed} chunks=${stream.chunksMixed}/${stream.chunksTotal} " +
+                "channels=2 rate=48000 streaming=true cancelled=${stream.cancelled}"
             )
           } catch (t: Throwable) {
-            mixError.set(t)
+            if (userCancelled.get() || mixCancelled.get()) {
+              // Cancellation (user or attempt teardown) is not a mix error: the feed thread sees
+              // the same flags and stops on its own.
+              Log.i(tag, "Audio mix ended with the export: ${t.message}")
+            } else {
+              mixError.set(t)
+            }
           } finally {
             audioMixPending = false
-            mixLatch.countDown()
+            // End-of-stream: wakes every waiting consumer; they read the outcome from mixError.
+            audioStream.close()
           }
         }, "AH-AudioMix").apply {
           isDaemon = true
           start()
         }
-      } else {
-        mixLatch.countDown()
       }
 
       // Pick codec/size/fps/bitrate the device encoder really supports (4K degrades gracefully).
@@ -562,8 +628,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
             plan = plan,
             durationMs = durationMs,
             hasAudio = hasAudio,
-            mixLatch = mixLatch,
-            mixResult = mixResult,
+            mixStream = audioStream,
             mixError = mixError,
             audioSampleRate = audioSampleRate,
             audioChannels = audioChannels,
@@ -945,8 +1010,8 @@ class AsyncFramePipelineEngine(private val context: Context) {
     plan: EncoderPlan,
     durationMs: Long,
     hasAudio: Boolean,
-    mixLatch: CountDownLatch,
-    mixResult: AtomicReference<ShortArray>,
+    /** Replayable chunk stream from AH-AudioMix (per-attempt cursor; null chunk = end of stream). */
+    mixStream: AudioChunkStream,
     mixError: AtomicReference<Throwable?>,
     audioSampleRate: Int,
     audioChannels: Int,
@@ -1004,6 +1069,20 @@ class AsyncFramePipelineEngine(private val context: Context) {
     var watchdog: AttemptWatchdog? = null
     val renderStarted = AtomicBoolean(false)
     val renderCompleteLatch = CountDownLatch(1)
+
+    // The stall watchdog is armed at ATTEMPT ENTRY, not at the first frame. Everything before the
+    // render loop (image preload, encoder/EGL/audio-encoder/muxer setup, tracker prewarm, and the
+    // background mix's first chunks) is now judged by its own phase budget with a named verdict -
+    // previously a wedge in any pre-roll step sat at the ~4-5 % ring for minutes with no verdict,
+    // because the watchdog only existed from RENDERING on. All reads are pre-render-safe (the
+    // encoder accessor is null until the codec exists) and the stop/unblock behaviour is unchanged.
+    watchdog = AttemptWatchdog(
+      stop = stop,
+      isPaused = isPaused,
+      swapPending = swapPending,
+      videoEncoder = { videoEncoderRef },
+      done = AtomicBoolean(false)
+    ).start()
 
     val decoders = mutableMapOf<String, HardwareClipDecoder>()
     val imageBitmaps = mutableMapOf<String, Bitmap>()
@@ -1320,7 +1399,13 @@ class AsyncFramePipelineEngine(private val context: Context) {
               if (videoBackpressured) {
                 if (audioBackpressureSinceMs == 0L) audioBackpressureSinceMs = System.currentTimeMillis()
                 val backpressuredForMs = System.currentTimeMillis() - audioBackpressureSinceMs
-                if (backpressuredForMs > phaseBudget(ExportPhase.MIXING_AUDIO).hardMs + 120_000L) {
+                // Belt-and-braces abort at 5 minutes. With the streaming mix the audio track
+                // arrives after the first chunk, so a backpressure window of this length means
+                // the audio path is wedged; the watchdog's awaitingAudioMix rule already fails the
+                // attempt on a 60 s audio no-progress - this bound covers a drain thread whose
+                // audio section never runs again. (The old bound was the mix's 30 min budget plus
+                // 2 min, which let a stuck export sit at the ~5 % ring for half an hour.)
+                if (backpressuredForMs > 5 * 60_000L) {
                   throw ExportPipelineException(
                     "The muxer never received the audio track (video backlog " +
                       "${coordinator.pendingVideoBacklogBytes() / (1024L * 1024L)}MB, waited " +
@@ -1415,130 +1500,161 @@ class AsyncFramePipelineEngine(private val context: Context) {
           failure.compareAndSet(null, t)
           stop.set(true)
         } finally {
+          // The flag must not outlive the drain thread: if this thread dies while throttled (or the
+          // next iteration never runs), the watchdog would keep judging the attempt by audio
+          // heartbeats only and never apply the frame-clock rules again.
+          audioBackpressureSinceMs = 0L
           drainDone.countDown()
         }
       }
 
-      // 7. Audio feeding (PCM -> AAC encoder) on its own thread, with sample-exact timestamps.
-      // The PCM mix is awaited HERE, not before the render loop: video frames encode while the
-      // mix is still running, and the muxer - which cannot start until the audio track exists -
-      // buffers the early video samples (bounded by the drain's backpressure above).
+      // 7. Audio feeding (PCM chunks -> AAC encoder) on its own thread, with sample-exact timestamps.
+      //
+      // This thread CONSUMES the streaming mix: chunks arrive on the bounded queue while the mix is
+      // still decoding later ones, so the AAC encoder announces its output format after the first
+      // chunk, the muxer starts, and video frames encode against a live audio track - audio and
+      // video progress together. The old design awaited the ENTIRE whole-timeline PCM mix here
+      // before feeding a single sample; that wait, with the drain's backpressure parking the render
+      // loop in eglSwapBuffers and both frame counters frozen, is exactly the reported
+      // "Audio Mixing 45% -> 4% -> stuck forever".
       lastAudioPipelineProgressMs = System.currentTimeMillis()
-
-      /** Feeds PCM up to [upToFrames] frames; returns the fed frame count. [waitUs] = input wait. */
-      fun feedAudio(enc: MediaCodec, pcm: ShortArray, fedSoFar: Int, upToFrames: Int, waitUs: Long, maxBuffers: Int = Int.MAX_VALUE): Int {
-        val target = min(upToFrames, pcm.size / audioChannels)
-        var fed = fedSoFar
-        var buffers = 0
-        while (fed < target && !stop.get() && buffers < maxBuffers) {
-          val framesToFeed = min(1024, target - fed)
-          val inputIndex = enc.dequeueInputBuffer(waitUs)
-          if (inputIndex < 0) return fed
-          val inputBuffer = enc.getInputBuffer(inputIndex) ?: return fed
-          inputBuffer.clear()
-          inputBuffer.order(ByteOrder.nativeOrder())
-          val samplesToFeed = framesToFeed * audioChannels
-          val startIdx = fed * audioChannels
-          val shortView = inputBuffer.asShortBuffer()
-          val available = (pcm.size - startIdx).coerceAtLeast(0)
-          val copy = min(samplesToFeed, available)
-          if (copy > 0) shortView.put(pcm, startIdx, copy)
-          if (copy < samplesToFeed) {
-            repeat(samplesToFeed - copy) { shortView.put(0) }
-          }
-          val audioPtsUs = (fed.toLong() * 1_000_000L) / audioSampleRate
-          enc.queueInputBuffer(inputIndex, 0, samplesToFeed * 2, audioPtsUs, 0)
-          fed += framesToFeed
-          buffers++
-        }
-        return fed
-      }
 
       if (aenc != null) {
         Thread({
           val enc = aenc ?: return@Thread
           try {
-            // Stall-aware await of the PCM mix: the same rules the pre-render wait used to apply
-            // (hard budget, no-progress heartbeats, watchdog verdict, cancellation) enforced where
-            // the wait actually lives now - the audio path, never the video pipeline.
-            val awaitStartMs = System.currentTimeMillis()
-            while (!mixLatch.await(1, TimeUnit.SECONDS)) {
-              stallFailure?.let { t -> failure.compareAndSet(null, t); stop.set(true); return@Thread }
-              if (stop.get()) return@Thread
-              val waitedMs = System.currentTimeMillis() - awaitStartMs
-              if (waitedMs > phaseBudget(ExportPhase.MIXING_AUDIO).hardMs) {
-                failure.compareAndSet(null, ExportPipelineException(
-                  "Timed out mixing timeline audio after ${ExportStallWatchdog.seconds(waitedMs)}.",
-                  retryable = false
-                ))
-                stop.set(true)
-                return@Thread
-              }
-              val mixSilentMs = System.currentTimeMillis() - lastAudioPipelineProgressMs
-              if (mixSilentMs > phaseBudget(ExportPhase.MIXING_AUDIO).noProgressMs) {
-                failure.compareAndSet(null, ExportPipelineException(
-                  "Audio mixing stopped making progress for ${ExportStallWatchdog.seconds(mixSilentMs)}.",
-                  retryable = false
-                ))
-                stop.set(true)
-                return@Thread
-              }
-            }
-            if (stop.get()) return@Thread
-            mixError.get()?.let { t ->
-              failure.compareAndSet(null, wrap("Audio mix failed", t))
-              stop.set(true)
-              return@Thread
-            }
-            val masterPcm = mixResult.get() ?: ShortArray(0)
-            ExportDiagnostics.stage(
-              "audio-mix",
-              System.currentTimeMillis() - attemptStartMs,
-              "active=$hasAudio samples=${masterPcm.size} channels=$audioChannels rate=$audioSampleRate"
-            )
-            // A mix that produced no PCM (every track muted/empty) still has to give the muxer its
-            // audio track: feed a short silence so the encoder announces its format and the file
-            // stays a valid A/V MP4 instead of hanging on a track that never arrives.
-            val silenceOnly = masterPcm.size < audioChannels
-            val pcm = if (silenceOnly) ShortArray(2048 * audioChannels) else masterPcm
-            val totalAudioFrames = pcm.size / audioChannels
-            var fedAudioFrames = 0
-            // Feed paced against the video render progress (half a second of lead), so the MP4's
-            // tracks stay interleaved; the encoder's input buffers are the only backpressure. Once
-            // the video reached its EOS the pace cap is lifted and the remainder flushes.
             val paceLeadFrames = audioSampleRate / 2
-            while (fedAudioFrames < totalAudioFrames && !stop.get()) {
-              val pacedTarget = if (videoEos.get()) totalAudioFrames
-              else ((metrics.gpuFrames.get() + 1L) * audioSampleRate / fps).toInt() + paceLeadFrames
-              val before = fedAudioFrames
-              fedAudioFrames = feedAudio(enc, pcm, fedAudioFrames, pacedTarget, 10_000L)
-              if (fedAudioFrames > before) {
-                lastAudioPipelineProgressMs = System.currentTimeMillis()
-              } else if (fedAudioFrames < pacedTarget && fedAudioFrames < totalAudioFrames) {
-                // The encoder is refusing input below the pace cap (its input queue is full or
-                // the drain is congested); give both a moment, then fail if it never recovers.
-                Thread.sleep(10)
-                if (System.currentTimeMillis() - lastAudioPipelineProgressMs > 30_000L) {
-                  failure.compareAndSet(null, ExportPipelineException(
-                    "The audio encoder stopped accepting input (fed $fedAudioFrames of $totalAudioFrames frames)."
-                  ))
-                  stop.set(true)
-                  return@Thread
-                }
-              } else {
+            var fedAudioFrames = 0L
+            // The chunk currently being fed (null = pull the next one from the mix stream).
+            var currentChunk: ShortArray? = null
+            var chunkOffsetFrames = 0
+            // This attempt's cursor into the replayable mix stream: attempt 1 streams the chunks
+            // while the mix still produces them; a retry re-reads the same chunks from position 0.
+            var streamCursor = 0
+            val awaitStartMs = System.currentTimeMillis()
+
+            while (!stop.get()) {
+              // Pace cap: feed at most ~0.5 s ahead of the rendered video so the MP4's tracks stay
+              // interleaved. Once the video reached its EOS the cap is lifted and the tail flushes.
+              val pacedTarget = if (videoEos.get()) Long.MAX_VALUE
+              else ((metrics.gpuFrames.get() + 1L) * audioSampleRate / fps) + paceLeadFrames
+              if (fedAudioFrames >= pacedTarget) {
                 // At the pace cap: the video render progress defines the rate; wait for it.
                 // (This is the overlap's normal resting state, never a failure.)
                 Thread.sleep(10)
+                continue
               }
+              if (currentChunk == null) {
+                val (nextCursor, chunk) = mixStream.take(
+                  cursor = streamCursor,
+                  shouldStop = { stop.get() || stallFailure != null },
+                  onWait = {
+                    // The same liveness rules the whole-mix await always applied (a slow mix is
+                    // legitimate, a stopped one is not), enforced where the wait actually lives.
+                    stallFailure?.let { t -> failure.compareAndSet(null, t); stop.set(true) }
+                    val waitedMs = System.currentTimeMillis() - awaitStartMs
+                    if (waitedMs > phaseBudget(ExportPhase.MIXING_AUDIO).hardMs) {
+                      failure.compareAndSet(null, ExportPipelineException(
+                        "Timed out mixing timeline audio after ${ExportStallWatchdog.seconds(waitedMs)}.",
+                        retryable = false
+                      ))
+                      stop.set(true)
+                    }
+                    val mixSilentMs = System.currentTimeMillis() - lastAudioPipelineProgressMs
+                    if (mixSilentMs > phaseBudget(ExportPhase.MIXING_AUDIO).noProgressMs) {
+                      failure.compareAndSet(null, ExportPipelineException(
+                        "Audio mixing stopped making progress for ${ExportStallWatchdog.seconds(mixSilentMs)}.",
+                        retryable = false
+                      ))
+                      stop.set(true)
+                    }
+                  }
+                )
+                streamCursor = nextCursor
+                if (chunk == null) {
+                  mixError.get()?.let { t ->
+                    failure.compareAndSet(null, wrap("Audio mix failed", t))
+                    stop.set(true)
+                  }
+                  break
+                }
+                currentChunk = chunk
+                chunkOffsetFrames = 0
+                continue
+              }
+              val chunk = currentChunk!!
+              val chunkFramesTotal = chunk.size / audioChannels
+              val framesToFeed = minOf(
+                1024,
+                chunkFramesTotal - chunkOffsetFrames,
+                (pacedTarget - fedAudioFrames).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+              )
+              if (framesToFeed <= 0) continue
+              val inputIndex = enc.dequeueInputBuffer(10_000L)
+              if (inputIndex < 0) {
+                // The encoder is refusing input below the pace cap (its input queue is full or the
+                // drain is congested); give both a moment, then fail if it never recovers.
+                Thread.sleep(10)
+                if (System.currentTimeMillis() - lastAudioPipelineProgressMs > 30_000L) {
+                  failure.compareAndSet(null, ExportPipelineException(
+                    "The audio encoder stopped accepting input (fed $fedAudioFrames frames)."
+                  ))
+                  stop.set(true)
+                  break
+                }
+                continue
+              }
+              val inputBuffer = enc.getInputBuffer(inputIndex)
+              if (inputBuffer == null) {
+                Thread.sleep(10)
+                continue
+              }
+              inputBuffer.clear()
+              inputBuffer.order(ByteOrder.nativeOrder())
+              val samplesToFeed = framesToFeed * audioChannels
+              inputBuffer.asShortBuffer().put(chunk, chunkOffsetFrames * audioChannels, samplesToFeed)
+              val audioPtsUs = (fedAudioFrames * 1_000_000L) / audioSampleRate
+              enc.queueInputBuffer(inputIndex, 0, samplesToFeed * 2, audioPtsUs, 0)
+              fedAudioFrames += framesToFeed
+              chunkOffsetFrames += framesToFeed
+              if (chunkOffsetFrames >= chunkFramesTotal) currentChunk = null
+              lastAudioPipelineProgressMs = System.currentTimeMillis()
+            }
+            if (stop.get()) return@Thread
+            // A mix that delivered no PCM (every track muted/empty) still has to give the muxer its
+            // audio track: feed a short silence so the encoder announces its format and the file
+            // stays a valid A/V MP4 instead of hanging on a track that never arrives. This mirrors
+            // the old whole-buffer behaviour, whose silence-filled mix produced exactly this.
+            if (fedAudioFrames == 0L && mixError.get() == null) {
+              val silence = ShortArray(2048 * audioChannels)
+              var fed = 0L
+              while (fed < silence.size / audioChannels && !stop.get()) {
+                val framesToFeed = minOf(1024, (silence.size / audioChannels - fed).toInt())
+                val inputIndex = enc.dequeueInputBuffer(10_000L)
+                if (inputIndex < 0) {
+                  Thread.sleep(10)
+                  continue
+                }
+                val inputBuffer = enc.getInputBuffer(inputIndex) ?: continue
+                inputBuffer.clear()
+                inputBuffer.order(ByteOrder.nativeOrder())
+                val samplesToFeed = framesToFeed * audioChannels
+                inputBuffer.asShortBuffer().put(silence, (fed * audioChannels).toInt(), samplesToFeed)
+                val audioPtsUs = (fed * 1_000_000L) / audioSampleRate
+                enc.queueInputBuffer(inputIndex, 0, samplesToFeed * 2, audioPtsUs, 0)
+                fed += framesToFeed
+                lastAudioPipelineProgressMs = System.currentTimeMillis()
+              }
+              fedAudioFrames = fed
             }
             if (stop.get()) return@Thread
             val eosDeadline = System.nanoTime() + 30_000_000_000L
             while (!stop.get()) {
               val inputIndex = enc.dequeueInputBuffer(10_000L)
               if (inputIndex >= 0) {
-                val audioPtsUs = (fedAudioFrames.toLong() * 1_000_000L) / audioSampleRate
+                val audioPtsUs = fedAudioFrames * 1_000_000L / audioSampleRate
                 enc.queueInputBuffer(inputIndex, 0, 0, audioPtsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                Log.i(tag, "Audio encoder EOS queued at audioPtsUs=$audioPtsUs")
+                Log.i(tag, "Audio encoder EOS queued at audioPtsUs=$audioPtsUs (fed $fedAudioFrames frames)")
                 break
               }
               if (System.nanoTime() > eosDeadline) {
@@ -1835,13 +1951,6 @@ class AsyncFramePipelineEngine(private val context: Context) {
       // Render loop (GL thread): every frame is drawn into the encoder Surface and its swap submits it.
       enterPhase(ExportPhase.RENDERING)
       renderStarted.set(true)
-      watchdog = AttemptWatchdog(
-        stop = stop,
-        isPaused = isPaused,
-        swapPending = swapPending,
-        videoEncoder = { videoEncoderRef },
-        done = AtomicBoolean(false)
-      ).start()
       phaseStallForTests?.let { spec -> runCatching { applyPhaseStall(spec) } }
       glHandler.post {
         var renderingFrame = -1L

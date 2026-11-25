@@ -295,8 +295,6 @@ fun ExportSettingsSheet(
         androidx.compose.material3.Button(
           onClick = {
             com.example.diagnostics.CrashReport.breadcrumb("export_sheet: export now clicked")
-            viewModel.activeExportPresetLabel =
-              "${ExportSheetSpec.resolutionChipLabel(selectedResolution)} · $bitrateMbps Mbps · ${selectedFps.fps} FPS"
             // Spec order: validate -> build the real config -> dismiss the sheet -> start the
             // existing pipeline (startExport pauses the timeline, suspends the preview, guards
             // re-entrancy, saves to gallery and publishes progress to the floating overlay).

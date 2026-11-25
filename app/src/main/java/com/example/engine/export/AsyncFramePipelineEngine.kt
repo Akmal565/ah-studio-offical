@@ -137,7 +137,7 @@ class ExportPipelineException(
  * when the export ends.
  */
 private class AudioChunkStream {
-  private val lock = Any()
+  private val lock = java.lang.Object()
   private val chunks = ArrayList<ShortArray>()
   @Volatile private var closed = false
 

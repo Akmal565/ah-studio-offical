@@ -1772,6 +1772,23 @@ fun EditorScreen(
   // part in the Scaffold's content layout.
   val autoCaptionsIndicatorState = viewModel.autoCaptionsIndicator.collectAsState().value
   AutoCaptionsFloatingProgress(state = autoCaptionsIndicatorState)
+
+  // Export redesign: the 50%-height Export Settings bottom sheet (opened by the top-bar Export
+  // button / the Export tool route) and the floating export progress overlay that takes over
+  // the screen from the moment Export Now starts the real pipeline until Done / Retry / Close.
+  // Mounted HERE, in the root editor Box scope, where `viewModel` and the sheet-visibility
+  // state live - the redesign had appended these to VideoPreviewSurface, whose scope has
+  // neither (main did not compile).
+  com.example.ui.components.export.ExportSettingsSheet(
+    viewModel = viewModel,
+    visible = showExportSheet,
+    onDismiss = { showExportSheet = false },
+    modifier = Modifier.fillMaxSize()
+  )
+  com.example.ui.components.export.FloatingExportProgressOverlay(
+    viewModel = viewModel,
+    modifier = Modifier.fillMaxSize()
+  )
 }
 }
 
@@ -2735,19 +2752,9 @@ fun VideoPreviewSurface(
       }
 
       // ---- Export redesign -----------------------------------------------------------------
-      // The 50%-height Export Settings bottom sheet (opened by the top-bar Export button / the
-      // Export tool route) and the floating export progress overlay that takes over the screen
-      // from the moment Export Now starts the real pipeline until Done / Retry / Close.
-      com.example.ui.components.export.ExportSettingsSheet(
-        viewModel = viewModel,
-        visible = showExportSheet,
-        onDismiss = { showExportSheet = false },
-        modifier = Modifier.fillMaxSize()
-      )
-      com.example.ui.components.export.FloatingExportProgressOverlay(
-        viewModel = viewModel,
-        modifier = Modifier.fillMaxSize()
-      )
+      // The Export Settings sheet and the floating export progress overlay are mounted at the
+      // root of EditorScreen (single instance, whole-screen scope). This surface previously
+      // hosted them, but its scope has neither `viewModel` nor the sheet visibility state.
     }
   }
 }

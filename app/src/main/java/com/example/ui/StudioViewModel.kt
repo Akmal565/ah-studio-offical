@@ -5782,19 +5782,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   var exportSheetResolution: Resolution by mutableStateOf(
     com.example.ui.components.export.ExportSheetSpec.DEFAULT_RESOLUTION
   )
-    private set
+    // `internal`, not `private`: a private property setter generates the same JVM signature
+    // (setExportSheetResolution) as the public setter fun below and Kotlin fails the build with
+    // a platform declaration clash. Internal setters are name-mangled on the JVM, and the
+    // module-internal write path stays the clamped fun below.
+    internal set
 
   /** Frame rate selected in the export settings sheet (spec default: 30 FPS). */
   var exportSheetFps: FrameRate by mutableStateOf(
     com.example.ui.components.export.ExportSheetSpec.DEFAULT_FPS
   )
-    private set
+    internal set
 
   /** Bitrate in Mbps selected with the sheet's slider (spec default: 12 Mbps, 1..50 range). */
   var exportSheetBitrateMbps: Int by mutableStateOf(
     com.example.ui.components.export.ExportSheetSpec.DEFAULT_BITRATE_MBPS
   )
-    private set
+    internal set
 
   fun setExportSheetResolution(resolution: Resolution) {
     exportSheetResolution = resolution

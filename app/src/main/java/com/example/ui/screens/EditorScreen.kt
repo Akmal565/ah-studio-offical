@@ -147,6 +147,10 @@ fun EditorScreen(
   val activeSampleRate by viewModel.activeSampleRate.collectAsState()
   val activeCanvasColor by viewModel.activeCanvasColor.collectAsState()
   val exportState by viewModel.videoExporter.exportState.collectAsState()
+  // Export redesign: the editor's Export button opens the 50%-height Export Settings bottom
+  // sheet (no navigation); the floating progress overlay renders from exportState while the
+  // export runs, so the user never leaves the editor.
+  var showExportSheet by remember { mutableStateOf(false) }
   val waveformStyle by viewModel.waveformStyle.collectAsState()
   val selectedTransitionCutIndex by viewModel.timelineEngine.selectedTransitionCutIndex.collectAsState()
   val timelineFps by viewModel.timelineEngine.timelineFps.collectAsState()
@@ -548,9 +552,9 @@ fun EditorScreen(
       EditorToolRoute.Split -> viewModel.timelineEngine.splitAtPlayhead()
       EditorToolRoute.Export -> {
         viewModel.saveCurrentProject()
-        // Single lightweight export configuration lives on the Export screen itself;
-        // the duplicate resolution dialog was removed.
-        viewModel.navigateTo(AppScreen.EXPORT)
+        // Export redesign: the 50%-height Export Settings bottom sheet opens over the editor;
+        // progress renders in the floating overlay (no standalone export screen).
+        showExportSheet = true
       }
       EditorToolRoute.TextMenu -> {
         // Tapping the TEXT tool only opens the text submenu (Auto Captions / Add Text /
@@ -599,9 +603,14 @@ fun EditorScreen(
             viewModel.navigateTo(AppScreen.HOME)
           },
           onExportClick = {
-            viewModel.saveCurrentProject()
-            // Single lightweight export configuration lives on the Export screen itself.
-            viewModel.navigateTo(AppScreen.EXPORT)
+            if (exportState is com.example.engine.export.ExportState.Rendering) {
+              // A render is running: the top-bar button (with its live mini ring) restores the
+              // minimized floating progress overlay instead of starting another export.
+              viewModel.restoreExportOverlay()
+            } else {
+              viewModel.saveCurrentProject()
+              showExportSheet = true
+            }
           }
         )
       }
@@ -1860,10 +1869,11 @@ private fun EditorTopBar(
     // Keep the action discoverable while avoiding a wide pill that consumes editor chrome.
     val isRendering = exportState is ExportState.Rendering
     Surface(
-      onClick = { if (!isRendering) onExportClick() },
+      // Always clickable: while a render runs the button RESTORES the minimized floating
+      // progress overlay (the caller branches on exportState) instead of being disabled.
+      onClick = onExportClick,
       shape = CircleShape,
       color = if (!isRendering) Color(0xFF006FE6) else Color(0xFF263244),
-      enabled = !isRendering,
       modifier = Modifier
         .size(34.dp)
         .clip(CircleShape)
@@ -2723,6 +2733,21 @@ fun VideoPreviewSurface(
           )
         }
       }
+
+      // ---- Export redesign -----------------------------------------------------------------
+      // The 50%-height Export Settings bottom sheet (opened by the top-bar Export button / the
+      // Export tool route) and the floating export progress overlay that takes over the screen
+      // from the moment Export Now starts the real pipeline until Done / Retry / Close.
+      com.example.ui.components.export.ExportSettingsSheet(
+        viewModel = viewModel,
+        visible = showExportSheet,
+        onDismiss = { showExportSheet = false },
+        modifier = Modifier.fillMaxSize()
+      )
+      com.example.ui.components.export.FloatingExportProgressOverlay(
+        viewModel = viewModel,
+        modifier = Modifier.fillMaxSize()
+      )
     }
   }
 }

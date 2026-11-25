@@ -27,6 +27,7 @@ import com.example.engine.SelectedTrackElement
 import com.example.engine.TimelineEngine
 import com.example.engine.history.TimelineActionType
 import com.example.engine.audio.AudioEngine
+import com.example.engine.export.CodecProfile
 import com.example.engine.export.ExportConfig
 import com.example.engine.export.ExportState
 import com.example.engine.export.VideoExporter
@@ -80,7 +81,6 @@ enum class AppScreen {
   HOME,
   PROJECTS,
   EDITOR,
-  EXPORT,
   TEMPLATES,
   CREATOR,
   NOTIFICATIONS,
@@ -428,7 +428,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
           }
         }
-        if (_currentScreen.value == AppScreen.EDITOR || _currentScreen.value == AppScreen.EXPORT) {
+        if (_currentScreen.value == AppScreen.EDITOR) {
           try {
             if (audioOnly) {
               playbackEngine.replaceAudioEffectsTimeline(timeline)
@@ -500,7 +500,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // Monitor playback state from TimelineEngine
     viewModelScope.launch {
       timelineEngine.isPlaying.collectLatest { isPlaying ->
-        if (_currentScreen.value == AppScreen.EDITOR || _currentScreen.value == AppScreen.EXPORT) {
+        if (_currentScreen.value == AppScreen.EDITOR) {
           try {
             // Effect tap-preview ownership: a play event we did NOT start, or any pause, ends the
             // bounded ~3s auto preview immediately - the user takes the transport back.
@@ -536,7 +536,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // outlive the actual playback.
     viewModelScope.launch {
       engineController.timelineSyncManager.masterClock.isPlaying.collectLatest { clockPlaying ->
-        if (_currentScreen.value != AppScreen.EDITOR && _currentScreen.value != AppScreen.EXPORT) return@collectLatest
+        if (_currentScreen.value != AppScreen.EDITOR) return@collectLatest
         if (clockPlaying) return@collectLatest
         // Intentional engine-side pauses are handled elsewhere: scrubbing owns the player
         // (resume decided by onScrubStop), the effect auto-preview owns its own ride-along,
@@ -565,7 +565,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // Sync seeking from timeline UI into playback engine
     viewModelScope.launch {
       timelineEngine.currentPositionMs.collectLatest { posMs ->
-        if (_currentScreen.value == AppScreen.EDITOR || _currentScreen.value == AppScreen.EXPORT) {
+        if (_currentScreen.value == AppScreen.EDITOR) {
           try {
             if (!isSyncingFromPlayback && !timelineEngine.isPlaying.value && !timelineEngine.isScrubbing.value && !playbackEngine.isScrubbing) {
               playbackEngine.seekTo(posMs)
@@ -614,27 +614,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     if (screen != AppScreen.EDITOR && playbackEngineDelegate.isInitialized()) {
       playbackEngine.stopAudioEffectsAudition()
     }
-    if (screen != AppScreen.EDITOR && screen != AppScreen.EXPORT) {
+    if (screen != AppScreen.EDITOR) {
       // Leaving the editor with the Filters sheet still open must not strand an uncommitted
       // look: commit it and drop the live override (which also hides the preview HUD).
       flushLiveLook()
       timelineEngine.pause()
-      if (_currentScreen.value == AppScreen.EDITOR || _currentScreen.value == AppScreen.EXPORT) {
+      if (_currentScreen.value == AppScreen.EDITOR) {
         try {
           playbackEngine.pause()
         } catch (_: Throwable) {}
-      }
-    }
-    // Leaving the Export screen dismisses any terminal result (Success / Error). Without this
-    // the previous video's "Export Complete" / "Export Failed" page stayed in memory forever:
-    // a user who exported video A, went back to the editor, edited video B and tapped Export
-    // again would land on A's completed export page (with no visible Start button) instead of
-    // the fresh configuration form. Idempotent + safe during a still-running render.
-    if (_currentScreen.value == AppScreen.EXPORT && screen != AppScreen.EXPORT) {
-      try {
-        videoExporter.dismissTerminalExportResult()
-      } catch (t: Throwable) {
-        android.util.Log.w("StudioViewModel", "dismissTerminalExportResult failed", t)
       }
     }
     _currentScreen.value = screen
@@ -5780,10 +5768,104 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   private var exportJob: Job? = null
 
+  // =============================================================================================
+  // Export Settings bottom sheet + floating export progress (the export UI redesign's single
+  // source of truth). The old standalone Export screen owned its selections in local
+  // `remember { mutableStateOf(...) }` state, so they died with the composition. The sheet's
+  // selections now live HERE on the ViewModel: reopening the sheet during the same editing
+  // session restores exactly what the user last chose, a fresh session (new ViewModel / app
+  // start) begins at the spec defaults, and the floating progress overlay + the sheet both
+  // read/write the same fields - no second configuration store, no duplicate state.
+  // =============================================================================================
+
+  /** Resolution tier selected in the export settings sheet (spec default: 1080p). */
+  var exportSheetResolution: Resolution by mutableStateOf(
+    com.example.ui.components.export.ExportSheetSpec.DEFAULT_RESOLUTION
+  )
+    private set
+
+  /** Frame rate selected in the export settings sheet (spec default: 30 FPS). */
+  var exportSheetFps: FrameRate by mutableStateOf(
+    com.example.ui.components.export.ExportSheetSpec.DEFAULT_FPS
+  )
+    private set
+
+  /** Bitrate in Mbps selected with the sheet's slider (spec default: 12 Mbps, 1..50 range). */
+  var exportSheetBitrateMbps: Int by mutableStateOf(
+    com.example.ui.components.export.ExportSheetSpec.DEFAULT_BITRATE_MBPS
+  )
+    private set
+
+  fun setExportSheetResolution(resolution: Resolution) {
+    exportSheetResolution = resolution
+  }
+
+  fun setExportSheetFps(fps: FrameRate) {
+    exportSheetFps = fps
+  }
+
+  fun setExportSheetBitrateMbps(mbps: Int) {
+    exportSheetBitrateMbps = com.example.ui.components.export.ExportSheetSpec.clampBitrateMbps(mbps)
+  }
+
+  /**
+   * The REAL [ExportConfig] the sheet's Export Now button starts the existing pipeline with.
+   * The bitrate flows through [ExportQuality.CUSTOM] + [ExportConfig.customBitrateKbps], which
+   * the encoder planner consumes verbatim (clamped to the device's encoder range) - the same
+   * verbatim path the old settings page used, so no engine math changes.
+   */
+  fun buildExportConfigFromSheet(): ExportConfig = ExportConfig(
+    resolution = exportSheetResolution,
+    frameRate = exportSheetFps,
+    quality = ExportQuality.CUSTOM,
+    customBitrateKbps = com.example.ui.components.export.ExportSheetSpec.bitrateKbps(exportSheetBitrateMbps),
+    codecProfile = CodecProfile.AUTO
+  )
+
+  /**
+   * True while the user dismissed the floating progress overlay during a still-running export
+   * (system back, or the overlay's minimize action). The editor top-bar's export button then
+   * re-opens the overlay (it already shows the live mini progress ring while a render runs).
+   * A terminal result (Success / Error) always shows the overlay again.
+   */
+  private val _exportOverlayMinimized = MutableStateFlow(false)
+  val exportOverlayMinimized: StateFlow<Boolean> = _exportOverlayMinimized.asStateFlow()
+
+  fun minimizeExportOverlay() {
+    _exportOverlayMinimized.value = true
+  }
+
+  fun restoreExportOverlay() {
+    _exportOverlayMinimized.value = false
+  }
+
+  /**
+   * Dismisses a terminal export result (Success / Error) from the floating overlay's Done /
+   * Close action and restores the editor preview the export suspended. This replaces the old
+   * navigate-away dismissal hook (the export no longer has its own screen to leave).
+   */
+  fun dismissExportResultAndResumeEditor() {
+    try {
+      videoExporter.dismissTerminalExportResult()
+    } catch (t: Throwable) {
+      android.util.Log.w("StudioViewModel", "dismissTerminalExportResult failed", t)
+    }
+    _exportOverlayMinimized.value = false
+    if (_currentScreen.value == AppScreen.EDITOR) {
+      try {
+        playbackEngine.updateTimeline(timelineEngine.timeline.value)
+        playbackEngine.seekTo(timelineEngine.currentPositionMs.value)
+        playbackEngine.prepareForEditorEntry()
+      } catch (t: Throwable) {
+        android.util.Log.w("StudioViewModel", "Editor resume after export failed", t)
+      }
+    }
+  }
+
   /**
    * Label of the export preset the running export was started with ("Fast", "Recommended", ...).
    * Shown in the progress panel next to the resolved resolution so the user always knows which
-   * settings are producing the file. Written by the export screen right before [startExport].
+   * settings are producing the file. Written by the export UI right before [startExport].
    */
   var activeExportPresetLabel: String? by mutableStateOf(null)
 
@@ -5812,7 +5894,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     } catch (t: Throwable) {
       android.util.Log.w("StudioViewModel", "Preview suspension before export failed", t)
     }
-    navigateTo(AppScreen.EXPORT)
+    // NO navigation: the export now runs while the user stays in the editor behind the floating
+    // progress overlay (Export Settings bottom sheet -> Export Now). The old standalone Export
+    // screen is gone; the overlay renders from videoExporter.exportState, which this job keeps
+    // updating exactly as before.
     exportJob = viewModelScope.launch(Dispatchers.Default) {
       runCatching {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_FOREGROUND)

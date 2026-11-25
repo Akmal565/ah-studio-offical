@@ -2,24 +2,16 @@ package com.example.engine.export
 
 import android.content.Context
 import android.media.MediaCodec
-import android.media.MediaCodecList
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.util.Log
 import com.example.domain.model.*
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import com.example.data.repository.AppNotification
 import com.example.data.repository.NotificationRepository
 import java.io.File
@@ -505,145 +497,11 @@ class VideoExporter(private val context: Context) {
   @Volatile
   private var isPaused = false
 
-  /** Human-readable reason of the most recent failed [exportVideo]/[exportTimelineSegment] call. */
-  @Volatile
-  var lastError: String? = null
-    private set
-
   /** True once the user asked to cancel (UI button) and until the next export begins. */
   fun isCancelRequested(): Boolean = isCancelled
 
   /** True while the user has export paused (UI button). */
   fun isPauseRequested(): Boolean = isPaused
-
-  /**
-   * Exports a single media file (optionally trimmed) to an MP4 of [targetWidth]x[targetHeight].
-   *
-   * This is NOT a separate engine: it builds a one-clip timeline and runs it through the one authoritative
-   * pipeline ([AsyncFramePipelineEngine]) — decode -> OES texture -> GPU composition -> encoder input
-   * Surface -> MediaCodec -> MediaMuxer — so every encoded frame really is rendered into the encoder Surface,
-   * rotation metadata is honoured by the GPU compositor, timestamps are frame-index based (monotonic) and
-   * audio is muxed with the video.
-   *
-   * @return true only when a validated MP4 with a real video track was written to [outputFilePath].
-   *   On any failure the output file is removed, [lastError] holds the reason and [exportState] is Error.
-   */
-  suspend fun exportVideo(
-    inputFilePath: String,
-    outputFilePath: String,
-    targetWidth: Int = 1080,
-    targetHeight: Int = 1920,
-    clipStartOffsetUs: Long = 0L,
-    clipDurationUs: Long = Long.MAX_VALUE,
-    onProgress: (Float) -> Unit
-  ): Boolean = withContext(Dispatchers.IO) {
-    isCancelled = false
-    lastError = null
-    val outputFile = File(outputFilePath)
-    fun fail(message: String, cause: Throwable? = null): Boolean {
-      Log.e(tag, "exportVideo failed: $message", cause)
-      lastError = message
-      _exportState.value = ExportState.Error(message = message)
-      try { if (outputFile.exists()) outputFile.delete() } catch (_: Exception) {}
-      return false
-    }
-
-    // 1. Probe the source (real video track required).
-    var srcW = 0
-    var srcH = 0
-    var srcFps = 30
-    var srcDurationUs = 0L
-    var hasAudioTrack = false
-    var rotation = 0
-    val probe = MediaExtractor()
-    try {
-      probe.setDataSource(inputFilePath)
-      var videoFormat: MediaFormat? = null
-      for (i in 0 until probe.trackCount) {
-        val f = probe.getTrackFormat(i)
-        val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
-        if (mime.startsWith("video/") && videoFormat == null) videoFormat = f
-        if (mime.startsWith("audio/")) hasAudioTrack = true
-      }
-      val vf = videoFormat ?: return@withContext fail("Source contains no video track: $inputFilePath")
-      srcW = vf.getInteger(MediaFormat.KEY_WIDTH)
-      srcH = vf.getInteger(MediaFormat.KEY_HEIGHT)
-      if (vf.containsKey(MediaFormat.KEY_FRAME_RATE)) srcFps = vf.getInteger(MediaFormat.KEY_FRAME_RATE)
-      if (vf.containsKey(MediaFormat.KEY_DURATION)) srcDurationUs = vf.getLong(MediaFormat.KEY_DURATION)
-      rotation = com.example.engine.media.MediaMetadataHelper.extractRotation(context, inputFilePath, vf)
-    } catch (e: Exception) {
-      return@withContext fail("Cannot read source media: ${e.message}", e)
-    } finally {
-      try { probe.release() } catch (_: Exception) {}
-    }
-
-    val startMs = (clipStartOffsetUs / 1000L).coerceAtLeast(0L)
-    val availableMs = if (srcDurationUs > 0L) (srcDurationUs / 1000L - startMs) else Long.MAX_VALUE
-    val requestedMs = if (clipDurationUs == Long.MAX_VALUE) Long.MAX_VALUE else clipDurationUs / 1000L
-    val durationMs = minOf(availableMs, requestedMs)
-    if (durationMs <= 0L || durationMs == Long.MAX_VALUE) {
-      return@withContext fail("Clip has no usable duration (start=${startMs}ms, available=${availableMs}ms)")
-    }
-
-    // 2. One-clip timeline (rotation comes from the file; the GPU compositor applies it).
-    val clip = VideoClip(
-      uri = inputFilePath,
-      name = File(inputFilePath).name,
-      isVideo = true,
-      timelineStartMs = 0L,
-      durationMs = durationMs,
-      sourceStartMs = startMs,
-      sourceEndMs = startMs + durationMs,
-      width = srcW,
-      height = srcH,
-      naturalRotation = rotation,
-      hasAudio = hasAudioTrack
-    )
-    val timeline = Timeline(videoClips = listOf(clip))
-    val fps = FrameRate.values().minByOrNull { kotlin.math.abs(it.fps - srcFps.coerceIn(24, 60)) } ?: FrameRate.FPS_30
-    val bitrateKbps = ((targetWidth.toLong() * targetHeight * fps.fps * 0.15f) / 1000L).toInt().coerceIn(3_000, 20_000)
-    val config = ExportConfig(
-      frameRate = fps,
-      quality = ExportQuality.CUSTOM,
-      customBitrateKbps = bitrateKbps
-    )
-
-    // 3. Run the authoritative pipeline.
-    val pipeline = AsyncFramePipelineEngine(context)
-    try {
-      coroutineScope {
-        val total = maxOf(1L, kotlin.math.ceil(durationMs / 1000.0 * fps.fps).toLong())
-        val progressJob = launch(Dispatchers.Default) {
-          while (isActive) {
-            if (isCancelled) pipeline.cancel()
-            onProgress((pipeline.metrics.encodedFrames.get().toFloat() / total).coerceIn(0f, 1f))
-            delay(100L)
-          }
-        }
-        try {
-          pipeline.export(timeline, config, outputFile, sizeOverride = targetWidth to targetHeight,
-            isPaused = { isPaused })
-        } finally {
-          progressJob.cancel()
-        }
-      }
-    } catch (e: CancellationException) {
-      try { if (outputFile.exists()) outputFile.delete() } catch (_: Exception) {}
-      throw e
-    } catch (e: Throwable) {
-      return@withContext fail(e.message ?: e.javaClass.simpleName, e)
-    }
-
-    if (isCancelled) {
-      try { if (outputFile.exists()) outputFile.delete() } catch (_: Exception) {}
-      return@withContext false
-    }
-    if (!validateMp4(outputFile)) {
-      return@withContext fail("Export finished but the MP4 has no valid video track.")
-    }
-    onProgress(1f)
-    true
-  }
 
   fun pauseExport() {
     isPaused = true
@@ -745,25 +603,22 @@ class VideoExporter(private val context: Context) {
   }
 
   /**
-   * The user dismissed a TERMINAL export result (Success or Error) by leaving the Export screen
-   * (back arrow, "Return to Home", "View in App Library", system back press, etc.).
+   * The user dismissed a TERMINAL export result (Success or Error) — the floating overlay's
+   * Done / Close action (export redesign: the export no longer owns a standalone screen).
    *
-   * Without this, the in-memory [ExportState.Success] / [ExportState.Error] lived forever: a user
-   * who exported video A, went back to the editor, edited video B and tapped Export again would
-   * land on the Export screen with A's "Export Complete" / "Export Failed" page still showing,
-   * with no visible Start button — the panel was a stale snapshot of the previous run, not the
-   * fresh configuration form the user expected. Reported as "pehli vedio ka complete export page
-   * ajata ha" (the first video's complete export page reappears).
+   * Without this, the in-memory [ExportState.Success] / [ExportState.Error] lived forever: a
+   * user who exported video A, edited B and tapped Export again would see A's stale completion
+   * card instead of a fresh sheet flow. Reported as "pehli vedio ka complete export page ajata
+   * ha" (the first video's complete export page reappears).
    *
-   * This method clears the terminal UI state back to [ExportState.Idle] so the next Export-screen
-   * entry shows the configuration form. It deliberately does NOT touch [ExportState.Rendering]:
-   * a render still running in the background (user navigated away mid-export via the Close
-   * button on the process page) must keep its state so the user can come back and observe it.
-   * The actual exported file on disk and the [com.example.data.repository.NotificationRepository]
-   * / project-history records are untouched — this only clears the in-memory UI snapshot.
+   * Clears the terminal UI state back to [ExportState.Idle]. It deliberately does NOT touch
+   * [ExportState.Rendering]: a render still running must keep its state so the floating
+   * overlay (or the top-bar mini ring) can keep observing it. The exported file on disk and
+   * the notification/project-history records are untouched — this only clears the in-memory
+   * UI snapshot.
    *
-   * Idempotent: a no-op when the state is already non-terminal (Idle/Rendering), so it is safe to
-   * call from any navigation path without first checking the current state.
+   * Idempotent: a no-op when the state is already non-terminal (Idle/Rendering), so it is safe
+   * to call from any path without first checking the current state.
    */
   fun dismissTerminalExportResult() {
     val s = _exportState.value
@@ -773,57 +628,6 @@ class VideoExporter(private val context: Context) {
     }
   }
 
-
-  /**
-   * Evaluates if any asset in the project has a native resolution significantly below 1080p
-   * when targeting 2K / 4K UHD rendering.
-   */
-  fun checkLowResolutionAssets(timeline: Timeline, targetRes: Resolution): List<String> {
-    if (targetRes != Resolution.RES_2K &&
-        targetRes != Resolution.RES_4K &&
-        targetRes != Resolution.RES_VERTICAL_2K &&
-        targetRes != Resolution.RES_VERTICAL_4K &&
-        targetRes != Resolution.RES_SQUARE_2K
-    ) {
-      return emptyList()
-    }
-
-    val lowRes = mutableListOf<String>()
-    for (clip in timeline.videoClips + timeline.overlayClips) {
-      if (clip.width > 0 && clip.height > 0) {
-        val minDim = min(clip.width, clip.height)
-        if (minDim < 720) {
-          lowRes.add("${clip.name} (${clip.width}×${clip.height})")
-        }
-      }
-    }
-    return lowRes
-  }
-
-  /**
-   * Validates hardware encoder capability for 4K / 2K HEVC and AVC encoding.
-   */
-  fun check4KSupport(): Boolean {
-    return try {
-      val codecList = MediaCodecList(MediaCodecList.REGULAR_CODECS)
-      val hevcMime = MediaFormat.MIMETYPE_VIDEO_HEVC
-      for (info in codecList.codecInfos) {
-        if (info.isEncoder) {
-          try {
-            val caps = info.getCapabilitiesForType(hevcMime)
-            val videoCaps = caps.videoCapabilities
-            if (videoCaps != null && videoCaps.isSizeSupported(3840, 2160)) {
-              return true
-            }
-          } catch (ignored: Exception) {}
-        }
-      }
-      false
-    } catch (e: Exception) {
-      Log.w(tag, "4K encoder probe failed", e)
-      false
-    }
-  }
 
   fun calculateEstimatedSizeBytes(durationMs: Long, config: ExportConfig): Long {
     val durationSec = (durationMs / 1000f).coerceAtLeast(1f)
@@ -849,116 +653,8 @@ class VideoExporter(private val context: Context) {
     return (effectiveBitrate * durationSec / 8).toLong()
   }
 
-  /**
-   * Shifts a clip's source window for a segment export [startMs]..[endMs]. Cutting [startMs] off
-   * the head of a clip that began earlier must advance the source window by the same amount
-   * (scaled by playback speed, mirrored for reversed clips), so the exported segment shows the
-   * same source pictures the preview shows at those timeline positions. Speed-curve clips
-   * approximate their ramp by the constant [speed] (the curve is not re-integrated here).
-   *
-   * @return the shifted `(sourceStartMs, sourceEndMs)` pair, clamped to the original window.
-   */
-  private fun cutSourceWindow(
-    timelineStartMs: Long,
-    durationMs: Long,
-    sourceStartMs: Long,
-    sourceEndMs: Long,
-    speed: Float,
-    isReversed: Boolean,
-    startMs: Long,
-    endMs: Long
-  ): Pair<Long, Long> {
-    val headCutMs = (startMs - timelineStartMs).coerceAtLeast(0L)
-    val tailCutMs = ((timelineStartMs + durationMs) - endMs).coerceAtLeast(0L)
-    val effectiveSpeed = speed.coerceAtLeast(0.01f)
-    val srcLo = minOf(sourceStartMs, sourceEndMs)
-    val srcHi = maxOf(sourceStartMs, sourceEndMs)
-    // Forward playback consumes source [start..end]; a head cut eats the LOW source times and a
-    // tail cut eats the HIGH ones. Reversed playback consumes [end..start], so the cuts mirror.
-    val shiftedStart = if (isReversed) {
-      sourceStartMs + (tailCutMs * effectiveSpeed).toLong()
-    } else {
-      sourceStartMs + (headCutMs * effectiveSpeed).toLong()
-    }
-    val shiftedEnd = if (isReversed) {
-      sourceEndMs - (headCutMs * effectiveSpeed).toLong()
-    } else {
-      sourceEndMs - (tailCutMs * effectiveSpeed).toLong()
-    }
-    return shiftedStart.coerceIn(srcLo, srcHi) to shiftedEnd.coerceIn(srcLo, srcHi)
-  }
-
-  /**
-   * Exports one slice of a timeline through the authoritative pipeline.
-   * Returns true only if a file with a valid video track was written.
-   */
-  suspend fun exportTimelineSegment(
-    timeline: Timeline,
-    config: ExportConfig,
-    outputFile: File,
-    startMs: Long,
-    endMs: Long
-  ): Boolean = withContext(Dispatchers.IO) {
-    val segmentDuration = (endMs - startMs).coerceAtLeast(1000L)
-    val shiftedVideo = timeline.videoClips.mapNotNull { clip ->
-      val clipEnd = clip.timelineStartMs + clip.durationMs
-      if (clipEnd <= startMs || clip.timelineStartMs >= endMs) null
-      else {
-        val newStart = (clip.timelineStartMs - startMs).coerceAtLeast(0L)
-        val newEnd = (clipEnd - startMs).coerceIn(0L, segmentDuration)
-        if (newEnd <= newStart) return@mapNotNull null
-        val (srcStart, srcEnd) = cutSourceWindow(
-          clip.timelineStartMs, clip.durationMs, clip.sourceStartMs, clip.sourceEndMs,
-          clip.speed, clip.isReversed, startMs, endMs
-        )
-        // Source window shifted with the cut: the old mapping kept sourceStartMs/sourceEndMs,
-        // so every partially-visible clip restarted from its SOURCE BEGINNING inside the
-        // exported segment - a different picture than the preview shows at that position.
-        clip.copy(timelineStartMs = newStart, durationMs = newEnd - newStart, sourceStartMs = srcStart, sourceEndMs = srcEnd)
-      }
-    }
-    val shiftedAudio = timeline.audioClips.mapNotNull { clip ->
-      val clipEnd = clip.timelineStartMs + clip.durationMs
-      if (clipEnd <= startMs || clip.timelineStartMs >= endMs) null
-      else {
-        val newStart = (clip.timelineStartMs - startMs).coerceAtLeast(0L)
-        val newEnd = (clipEnd - startMs).coerceIn(0L, segmentDuration)
-        if (newEnd <= newStart) return@mapNotNull null
-        val (srcStart, srcEnd) = cutSourceWindow(
-          clip.timelineStartMs, clip.durationMs, clip.sourceStartMs, clip.sourceEndMs,
-          clip.speed, clip.isReversed, startMs, endMs
-        )
-        clip.copy(timelineStartMs = newStart, durationMs = newEnd - newStart, sourceStartMs = srcStart, sourceEndMs = srcEnd)
-      }
-    }
-    val segmentTimeline = timeline.copy(
-      videoClips = shiftedVideo,
-      audioClips = shiftedAudio
-    )
-
-    lastError = null
-    try {
-      AsyncFramePipelineEngine(context).export(segmentTimeline, config, outputFile)
-      validateMp4(outputFile)
-    } catch (e: CancellationException) {
-      try { if (outputFile.exists()) outputFile.delete() } catch (_: Exception) {}
-      throw e
-    } catch (e: Throwable) {
-      lastError = e.message ?: e.javaClass.simpleName
-      Log.e(tag, "exportTimelineSegment failed: $lastError", e)
-      false
-    }
-  }
-
   fun release() {
     isCancelled = true
-  }
-
-  fun updateSuccessFile(file: File) {
-    val currentState = _exportState.value
-    if (currentState is ExportState.Success) {
-      _exportState.value = currentState.copy(file = file, fileSizeBytes = file.length())
-    }
   }
 
   /**
@@ -1039,10 +735,6 @@ class VideoExporter(private val context: Context) {
       try { extractor.release() } catch (ignored: Exception) {}
     }
   }
-
-  fun validateMp4Safely(file: File): Boolean = validateMp4(file)
-
-  private fun validatePlayableMp4(file: File): Boolean = validateMp4(file)
 
   fun getDimensionsForResolution(res: Resolution, aspect: AspectRatio): Pair<Int, Int> =
     ExportDimensionResolver.resolve(res, aspect)

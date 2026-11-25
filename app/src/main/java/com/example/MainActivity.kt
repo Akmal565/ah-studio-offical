@@ -49,7 +49,6 @@ class MainActivity : ComponentActivity() {
               viewModel.saveCurrentProject()
               viewModel.navigateTo(AppScreen.HOME)
             }
-            AppScreen.EXPORT -> viewModel.navigateTo(AppScreen.EDITOR)
             AppScreen.PROJECTS, AppScreen.TEMPLATES, AppScreen.CREATOR,
             AppScreen.NOTIFICATIONS, AppScreen.ACCOUNT, AppScreen.SETTINGS,
             AppScreen.AI_SUITE, AppScreen.EXPORTED_LIBRARY -> {
@@ -59,10 +58,9 @@ class MainActivity : ComponentActivity() {
           }
         }
 
-        val isEditorOrExport = currentScreen == AppScreen.EDITOR || currentScreen == AppScreen.EXPORT
         Surface(
           modifier = Modifier.fillMaxSize(),
-          color = if (isEditorOrExport) StudioDarkBg else com.example.ui.theme.LightPageBg
+          color = if (currentScreen == AppScreen.EDITOR) StudioDarkBg else com.example.ui.theme.LightPageBg
         ) {
           Crossfade(targetState = currentScreen, label = "screen_transition") { screen ->
             when (screen) {
@@ -74,7 +72,6 @@ class MainActivity : ComponentActivity() {
               AppScreen.SETTINGS -> SettingsScreen(viewModel = viewModel)
               AppScreen.ACCOUNT -> AccountScreen(viewModel = viewModel)
               AppScreen.EDITOR -> EditorScreen(viewModel = viewModel)
-              AppScreen.EXPORT -> ExportScreen(viewModel = viewModel)
               AppScreen.AI_SUITE -> AISuiteScreen(viewModel = viewModel)
               AppScreen.EXPORTED_LIBRARY -> ExportedVideosScreen(viewModel = viewModel)
             }

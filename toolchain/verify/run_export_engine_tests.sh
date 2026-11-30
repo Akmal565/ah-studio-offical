@@ -74,7 +74,7 @@ SOURCES=(
 
   # tests
   "$TEST/com/example/engine/export/EffectChainStreamParityTest.kt"
-  "$TEST/com/example/engine/export/MuxerCoordinatorHandshakeTest.kt"
+  "$FAKES/MuxerCoordinatorHandshakeTest.kt"
   "$TEST/com/example/engine/export/ExportPipelineClockTest.kt"
   "$TEST/com/example/engine/export/ExportStallWatchdogTest.kt"
 )

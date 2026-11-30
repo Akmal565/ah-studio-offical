@@ -14,6 +14,16 @@ import java.nio.ByteOrder
  * The handshake between the encoders and `MediaMuxer`, driven on a plain JVM through the REAL
  * [MuxerCoordinator] against a recording fake of `android.media.MediaMuxer`.
  *
+ * WHY THIS LIVES IN `toolchain/verify/export_engine/` AND NOT IN `app/src/test`:
+ * the test needs `android.media.MediaMuxer` / `MediaFormat` / `MediaCodec.BufferInfo` to be REAL
+ * objects. Gradle's `android.jar` ships them as stubs whose every method throws
+ * `RuntimeException: Stub!` (there is no Robolectric shadow for `MediaMuxer`), so the same test
+ * compiled into the app's unit-test source set cannot run - it would fail before touching a single
+ * assertion. The verification harness supplies recording doubles for exactly those three framework
+ * types (FakeMediaMuxerAndroid.kt, FakeMediaFormatAndroid.kt, FakeMediaCodecAndroid.kt) and runs this
+ * file against them; the production code under test is unmodified. Run it with
+ * `toolchain/verify/run_export_engine_tests.sh`.
+ *
  * The rules this pins are exactly the ones whose violation produced "the ring sits at 4-5 % and
  * never moves, no error":
  *

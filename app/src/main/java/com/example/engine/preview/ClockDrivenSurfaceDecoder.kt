@@ -5,7 +5,6 @@ import android.graphics.SurfaceTexture
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.net.Uri
 import android.os.Build
 import android.util.Log
 import android.view.Surface
@@ -32,7 +31,8 @@ import kotlin.math.abs
  */
 class ClockDrivenSurfaceDecoder(
   private val context: Context,
-  val clipId: String
+  val clipId: String,
+  private val sourceUri: (VideoClip) -> String = { it.uri }
 ) {
   companion object {
     private const val TAG = "ClockDrivenDecoder"
@@ -43,14 +43,16 @@ class ClockDrivenSurfaceDecoder(
   private data class PresentRequest(val clip: VideoClip, val sourcePosMs: Long)
 
   @Volatile private var attachedView: TextureView? = null
-  @Volatile private var outputSurface: Surface? = null
-  @Volatile private var lastPresentedMs = Long.MIN_VALUE
+  private var outputSurface: Surface? = null
+  private var boundTexture: SurfaceTexture? = null
+  private var lastPresentedMs: Long? = null
 
   // Executor-confined state: only the worker thread touches codec/extractor/loadedUri.
   private var extractor: MediaExtractor? = null
   private var codec: MediaCodec? = null
   private var loadedUri: String? = null
 
+  @Volatile private var latestRequest: PresentRequest? = null
   private val released = AtomicBoolean(false)
   private val workerScheduled = AtomicBoolean(false)
   private val pendingPresent = AtomicReference<PresentRequest?>(null)
@@ -68,35 +70,31 @@ class ClockDrivenSurfaceDecoder(
   }
 
   fun attach(view: TextureView) {
-    if (released.get()) return
-    if (attachedView === view && outputSurface != null) return
+    if (released.get() || attachedView === view) return
     attachedView = view
-    val st = view.surfaceTexture
-    if (st != null) {
-      post { bindSurfaceTexture(st) }
-    } else {
-      view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-        override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-          if (attachedView === view) post { bindSurfaceTexture(surface) }
-        }
-        override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
-        override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-          if (attachedView === view) post { detachSurface() }
-          return true
-        }
-        override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
-      }
+    fun bind(texture: SurfaceTexture) = post {
+      if (attachedView === view && boundTexture !== texture) bindSurfaceTexture(texture)
     }
+    view.surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+      override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) = bind(surface)
+      override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) = Unit
+      override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
+        post { if (boundTexture === surface) detachSurface() }
+        return true
+      }
+      override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
+    }
+    view.surfaceTexture?.let(::bind)
   }
 
   fun present(clip: VideoClip, sourcePosMs: Long) {
     if (released.get()) return
     val target = sourcePosMs.coerceAtLeast(0L)
-    // Cheap caller-thread dedupe: skip requests within a frame of the last render.
-    if (lastPresentedMs != Long.MIN_VALUE && abs(target - lastPresentedMs) < SAME_FRAME_EPSILON_MS) return
+    val request = PresentRequest(clip, target)
+    latestRequest = request // A paused frame can be requested BEFORE the TextureView is ready.
     // Collapse bursts into one slot: while the worker decodes, newer ticks simply replace
     // the pending request instead of queueing up behind it.
-    pendingPresent.set(PresentRequest(clip, target))
+    pendingPresent.set(request)
     if (workerScheduled.compareAndSet(false, true)) {
       post { drainPresents() }
     }
@@ -104,10 +102,9 @@ class ClockDrivenSurfaceDecoder(
 
   private fun drainPresents() {
     try {
-      while (true) {
-        val request = pendingPresent.getAndSet(null) ?: break
-        presentOnWorker(request.clip, request.sourcePosMs)
-      }
+      // One decode per task: a continuously advancing clock must not starve a queued
+      // TextureView detach/rebind behind an endless drain loop on a slower codec.
+      pendingPresent.getAndSet(null)?.let { presentOnWorker(it.clip, it.sourcePosMs) }
     } finally {
       workerScheduled.set(false)
       // A request may have landed between the last getAndSet(null) and the flag reset.
@@ -118,17 +115,18 @@ class ClockDrivenSurfaceDecoder(
   }
 
   private fun presentOnWorker(clip: VideoClip, target: Long) {
-    if (released.get()) return
-    if (lastPresentedMs != Long.MIN_VALUE && abs(target - lastPresentedMs) < SAME_FRAME_EPSILON_MS) return
+    if (released.get() || outputSurface == null) return
     try {
-      ensureCodec(clip)
+      // Proxy selection belongs to the decoder owner, not a Compose remember(rawUri) verdict.
+      val uri = sourceUri(clip)
+      if (uri == loadedUri && lastPresentedMs?.let { abs(target - it) < SAME_FRAME_EPSILON_MS } == true) return
+      ensureCodec(uri)
       val c = codec ?: return
       val ex = extractor ?: return
       val targetUs = target * 1000L
       ex.seekTo(targetUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
       c.flush()
-      renderNearestFrame(c, ex, targetUs)
-      lastPresentedMs = target
+      if (renderNearestFrame(c, ex, targetUs)) lastPresentedMs = target
     } catch (t: Throwable) {
       Log.w(TAG, "present failed for $clipId @${target}ms", t)
     }
@@ -138,18 +136,14 @@ class ClockDrivenSurfaceDecoder(
     if (!released.compareAndSet(false, true)) return
     attachedView = null
     pendingPresent.set(null)
+    latestRequest = null
     // Detach and free codec resources on the worker so cleanup never races a running decode.
     try {
       worker.execute {
         detachSurface()
-        outputSurface = null
-        try { codec?.stop() } catch (_: Throwable) {}
-        try { codec?.release() } catch (_: Throwable) {}
-        codec = null
         try { extractor?.release() } catch (_: Throwable) {}
         extractor = null
         loadedUri = null
-        lastPresentedMs = Long.MIN_VALUE
       }
     } catch (_: RejectedExecutionException) {}
     // shutdown() lets the queued cleanup above run, then the worker thread exits (no leak).
@@ -158,69 +152,62 @@ class ClockDrivenSurfaceDecoder(
 
   private fun bindSurfaceTexture(st: SurfaceTexture) {
     if (released.get()) return
-    try {
-      outputSurface?.release()
-    } catch (_: Throwable) {}
-    outputSurface = Surface(st)
-    // Reconfigure the codec onto the new surface on the next present().
-    try { codec?.stop() } catch (_: Throwable) {}
-    try { codec?.release() } catch (_: Throwable) {}
-    codec = null
-    lastPresentedMs = Long.MIN_VALUE
+    detachSurface()
+    boundTexture = st
+    outputSurface = runCatching { Surface(st) }.getOrElse { boundTexture = null; return }
+    // The clock may not tick again. Replay a request that arrived before this TextureView.
+    latestRequest?.let { presentOnWorker(it.clip, it.sourcePosMs) }
   }
 
   private fun detachSurface() {
-    try { outputSurface?.release() } catch (_: Throwable) {}
-    outputSurface = null
     try { codec?.stop() } catch (_: Throwable) {}
     try { codec?.release() } catch (_: Throwable) {}
     codec = null
+    try { outputSurface?.release() } catch (_: Throwable) {}
+    outputSurface = null
+    boundTexture = null
+    lastPresentedMs = null
   }
 
-  private fun ensureCodec(clip: VideoClip) {
-    val uri = clip.uri
+  private fun ensureCodec(uri: String) {
     if (codec != null && loadedUri == uri && outputSurface != null) return
     val surface = outputSurface ?: return
     try { codec?.stop() } catch (_: Throwable) {}
     try { codec?.release() } catch (_: Throwable) {}
     codec = null
     try { extractor?.release() } catch (_: Throwable) {}
+    extractor = null
+    lastPresentedMs = null
     val ex = MediaExtractor()
-    val playable = MediaPlayableUri.toExoPlayerUri(context, uri)
-    if (playable.scheme == "content" || playable.scheme == "file" || playable.scheme == "android.resource") {
+    var dec: MediaCodec? = null
+    try {
+      val playable = MediaPlayableUri.toExoPlayerUri(context, uri)
       ex.setDataSource(context, playable, null)
-    } else {
-      ex.setDataSource(context, Uri.parse(uri), null)
-    }
-    var videoTrack = -1
-    var format: MediaFormat? = null
-    for (i in 0 until ex.trackCount) {
-      val f = ex.getTrackFormat(i)
-      val mime = f.getString(MediaFormat.KEY_MIME) ?: continue
-      if (mime.startsWith("video/")) {
-        videoTrack = i
-        format = f
-        break
+      val index = (0 until ex.trackCount).firstOrNull {
+        ex.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
+      } ?: return
+      val format = ex.getTrackFormat(index)
+      ex.selectTrack(index)
+      val mime = format.getString(MediaFormat.KEY_MIME) ?: return
+      dec = MediaCodec.createDecoderByType(mime)
+      if (Build.VERSION.SDK_INT >= 23) {
+        try { format.setInteger(MediaFormat.KEY_ROTATION, 0) } catch (_: Throwable) {}
+      }
+      dec.configure(format, surface, null, 0)
+      dec.start()
+      codec = dec
+      extractor = ex
+      loadedUri = uri
+    } finally {
+      // Failed open/configure must not leak a codec slot when a surface goes away mid-bind.
+      if (extractor !== ex) {
+        runCatching { dec?.release() }
+        runCatching { ex.release() }
       }
     }
-    if (videoTrack < 0 || format == null) {
-      ex.release()
-      return
-    }
-    ex.selectTrack(videoTrack)
-    val mime = format.getString(MediaFormat.KEY_MIME) ?: return
-    val dec = MediaCodec.createDecoderByType(mime)
-    if (Build.VERSION.SDK_INT >= 23) {
-      try { format.setInteger(MediaFormat.KEY_ROTATION, 0) } catch (_: Throwable) {}
-    }
-    dec.configure(format, surface, null, 0)
-    dec.start()
-    extractor = ex
-    codec = dec
-    loadedUri = uri
   }
 
-  private fun renderNearestFrame(codec: MediaCodec, extractor: MediaExtractor, targetUs: Long) {
+  private fun renderNearestFrame(codec: MediaCodec, extractor: MediaExtractor, targetUs: Long): Boolean {
     val info = MediaCodec.BufferInfo()
     var inputEos = false
     var rendered = false
@@ -247,9 +234,10 @@ class ClockDrivenSurfaceDecoder(
         val eos = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
         val closeEnough = pts >= targetUs - 40_000L || eos
         codec.releaseOutputBuffer(out, closeEnough && info.size > 0)
-        if (closeEnough) rendered = true
+        rendered = closeEnough && info.size > 0
         if (eos) break
       }
     }
+    return rendered
   }
 }

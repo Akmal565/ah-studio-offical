@@ -24,6 +24,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
@@ -42,7 +43,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.viewinterop.AndroidView
 import android.widget.FrameLayout
 import android.view.ViewGroup
-import com.example.engine.media.MediaRelinkManager
 import com.example.engine.effects.media3.LivePreviewLook
 import com.example.engine.effects.media3.PreviewDisplayFilter
 import com.example.engine.effects.media3.PreviewLookPolicy
@@ -55,10 +55,13 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.domain.model.StickerClip
 import com.example.domain.model.TextClip
+import com.example.domain.model.TrackType
 import com.example.domain.model.VideoClip
-import com.example.engine.KeyframeInterpolator
 import com.example.engine.SelectedTrackElement
 import com.example.engine.composition.StickerDisplayMetrics
+import com.example.engine.composition.ComposedFrame
+import com.example.engine.composition.ShapeLayerRenderer
+import com.example.engine.composition.VideoEffectRenderer
 import com.example.engine.composition.StickerLayerRenderer
 import com.example.engine.composition.StickerUserTransform
 import com.example.engine.text.TextLayerRenderer
@@ -203,11 +206,9 @@ suspend fun PointerInputScope.detectElementTouchGestures(
  */
 @Composable
 fun InteractiveTransformOverlay(
-  activeTexts: List<TextClip>,
-  activeOverlays: List<VideoClip>,
-  activeStickers: List<StickerClip>,
+  frame: ComposedFrame,
+  allowOffscreenTextHandles: Boolean,
   selectedElement: SelectedTrackElement,
-  currentPosMs: Long,
   onSelectElement: (SelectedTrackElement) -> Unit,
   onUpdateText: (TextClip) -> Unit,
   onUpdateOverlay: (VideoClip) -> Unit,
@@ -222,17 +223,17 @@ fun InteractiveTransformOverlay(
    * added PIP video kept showing the image placeholder until something else recomposed.
    */
   overlayPlayerIds: Set<String> = emptySet(),
-  /** False when the GPU compositor already draws the overlay pixels: only the edit frame is shown. */
-  renderOverlayMedia: Boolean = true,
-  /** GPU draws all visual pixels; keep hit targets and handles without duplicate sprites. */
-  renderTextAndStickers: Boolean = true,
+  /** False when the GPU owns all project pixels; edit targets remain interactive. */
+  drawLayerPixels: Boolean,
   /** Clock-driven overlay decoder surface (no per-clip ExoPlayer). */
   onBindOverlaySurface: ((String, android.view.TextureView) -> Unit)? = null,
   timeline: Timeline = Timeline(),
   liveLook: LivePreviewLook? = null,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  mediaContent: @Composable () -> Unit
 ) {
   val context = LocalContext.current
+  val currentPosMs = frame.timelinePosMs
 
   val currentOnSelectElement by rememberUpdatedState(onSelectElement)
   val currentOnUpdateText by rememberUpdatedState(onUpdateText)
@@ -268,14 +269,17 @@ fun InteractiveTransformOverlay(
     // must not keep using the playhead captured when it (re)started.
     val currentPosMsState by rememberUpdatedState(currentPosMs)
 
+    // Main media, the compositor surface, and editable layers are siblings: Compose zIndex
+    // only orders siblings. All layer ranks below come from the evaluated frame, not the UI.
+    mediaContent()
+
     // 1. Render Active Overlays (PIP / Picture-in-Picture)
-    activeOverlays.filter { !it.isHidden }.forEach { overlay ->
+    frame.activeOverlays.forEachLayer({ it.clip.id }) { kf ->
+      val overlay = kf.clip
       val isSelected = selectedElement is SelectedTrackElement.Overlay &&
         (selectedElement as SelectedTrackElement.Overlay).clipId == overlay.id
 
       val currentOverlay by rememberUpdatedState(overlay)
-      val relTime = currentPosMs - overlay.timelineStartMs
-      val kf = KeyframeInterpolator.interpolate(overlay, relTime)
       // Live interpolated transform for gesture math (the detector is not restarted on updates).
       val currentKf by rememberUpdatedState(kf)
 
@@ -312,6 +316,7 @@ fun InteractiveTransformOverlay(
 
       Box(
         modifier = Modifier
+          .zIndex(frame.visualZ(overlay.id).toFloat())
           .offset(
             x = centerXDp - (baseWidthDp / 2f),
             y = centerYDp - (baseHeightDp / 2f)
@@ -333,7 +338,7 @@ fun InteractiveTransformOverlay(
             val flipScaleY = if (overlay.flipVertical) -1f else 1f
             val clipRotationDegrees = overlay.rotationDegrees.toFloat()
             var depthScale = 1f
-            if (kf.has3D) {
+            if (kf.perspective != 0f || kf.rotationX != 0f || kf.rotationY != 0f || kf.depthZ != 0f) {
               rotationX = kf.rotationX
               rotationY = kf.rotationY
               cameraDistance = (kf.perspective.coerceAtLeast(0.5f) * parentHeightPx * 0.5f) / this.density
@@ -341,18 +346,15 @@ fun InteractiveTransformOverlay(
                 depthScale = kf.perspective / (kf.perspective - kf.depthZ).coerceAtLeast(0.1f)
               }
             }
-            scaleX = kf.scale * depthScale * flipScaleX
-            scaleY = kf.scale * depthScale * flipScaleY
+            scaleX = kf.scaleX * depthScale * flipScaleX
+            scaleY = kf.scaleY * depthScale * flipScaleY
             rotationZ = kf.rotation + clipRotationDegrees
           }
-          .clip(RoundedCornerShape(8.dp))
-          .background(if (renderOverlayMedia) Color(0xFF1E293B) else Color.Transparent)
           .border(
             width = if (isSelected) 2.dp else 1.dp,
             color = when {
               isSelected -> if (overlay.isLocked) RedAccent else AmberAccent
-              renderOverlayMedia -> Color.White.copy(alpha = 0.5f)
-              else -> Color.White.copy(alpha = 0.2f)
+              else -> Color.Transparent
             },
             shape = RoundedCornerShape(8.dp)
           )
@@ -434,16 +436,13 @@ fun InteractiveTransformOverlay(
           }
         }
 
-        // Disk I/O (exists/canRead/openFileDescriptor) per overlay PER RECOMPOSITION froze the
-        // editor with several overlays; cache the verdict per URI instead.
-        val isRealPlayable = remember(overlay.uri) { MediaRelinkManager.isRealPlayableMedia(context, overlay.uri) }
-        val isRealVideoOverlay = overlay.isVideo && isRealPlayable
-        val overlayPlayer = if (isRealVideoOverlay && overlay.id in overlayPlayerIds) {
-          getOverlayPlayer?.invoke(overlay.id)
-        } else null
-        val bindCompositorSurface = onBindOverlaySurface != null && isRealVideoOverlay && overlay.id in overlayPlayerIds
+        // The engine publishes IDs for its actual picture decoders. A cached probe of the
+        // ORIGINAL file here could hide a valid proxy/relinked PIP indefinitely.
+        val hasVideoOutput = drawLayerPixels && overlay.isVideo && overlay.id in overlayPlayerIds
+        val overlayPlayer = if (hasVideoOutput) getOverlayPlayer?.invoke(overlay.id) else null
+        val bindCompositorSurface = hasVideoOutput && overlayPlayer == null && onBindOverlaySurface != null
 
-        if (!renderOverlayMedia) {
+        if (!drawLayerPixels) {
           // GPU compositor already drew this overlay; only the edit frame remains.
         } else if (bindCompositorSurface) {
           AndroidView(
@@ -464,7 +463,7 @@ fun InteractiveTransformOverlay(
             onReset = { /* Keep texture view intact */ },
             modifier = Modifier.fillMaxSize()
           )
-        } else if (isRealVideoOverlay && overlayPlayer != null) {
+        } else if (overlayPlayer != null) {
           AndroidView(
             factory = { ctx ->
               android.view.TextureView(ctx).apply {
@@ -528,7 +527,8 @@ fun InteractiveTransformOverlay(
     }
 
     // 2. Render Active Stickers
-    activeStickers.filter { !it.isHidden }.forEach { sticker ->
+    frame.activeStickers.forEachLayer({ it.clip.id }) { animState ->
+      val sticker = animState.clip
       val isSelected = selectedElement is SelectedTrackElement.Sticker &&
         (selectedElement as SelectedTrackElement.Sticker).clipId == sticker.id
 
@@ -561,7 +561,6 @@ fun InteractiveTransformOverlay(
       val baseWidthPx = with(density) { baseWidthDp.toPx() }
       val baseHeightPx = with(density) { baseHeightDp.toPx() }
 
-      val animState = StickerLayerRenderer.evaluateAnimation(sticker, currentPosMs)
       // Live animated transform for gesture math (detector is not restarted on updates).
       val currentAnimState by rememberUpdatedState(animState)
 
@@ -573,6 +572,7 @@ fun InteractiveTransformOverlay(
 
       Box(
         modifier = Modifier
+          .zIndex(frame.visualZ(sticker.id).toFloat())
           .offset(
             x = centerXDp - (baseWidthDp / 2f),
             y = centerYDp - (baseHeightDp / 2f)
@@ -638,7 +638,7 @@ fun InteractiveTransformOverlay(
           },
         contentAlignment = Alignment.Center
       ) {
-        if (renderTextAndStickers) Canvas(modifier = Modifier.fillMaxSize()) {
+        if (drawLayerPixels) Canvas(modifier = Modifier.fillMaxSize()) {
           drawIntoCanvas { composeCanvas ->
             val nativeCanvas = composeCanvas.nativeCanvas
             StickerLayerRenderer.drawSprite(
@@ -646,7 +646,7 @@ fun InteractiveTransformOverlay(
               clip = sticker,
               width = size.width.toInt(),
               height = size.height.toInt(),
-              opacity = 1f
+              opacity = animState.opacity
             )
           }
         }
@@ -679,27 +679,47 @@ fun InteractiveTransformOverlay(
       }
     }
 
-    // 3. Render Active Text Layers (Single unified high-performance Canvas pass for 50+ layers)
-    val visibleTexts = activeTexts.filter { !it.isHidden }
-    if (renderTextAndStickers && visibleTexts.isNotEmpty()) {
-      Canvas(modifier = Modifier.fillMaxSize()) {
-        drawIntoCanvas { canvas ->
-          visibleTexts.forEach { textClip ->
-            TextLayerRenderer.draw(
-              canvas = canvas.nativeCanvas,
-              clip = textClip,
-              currentPosMs = currentPosMs,
-              width = parentWidthPx.toInt(),
-              height = parentHeightPx.toInt(),
-              context = context
-            )
+    if (drawLayerPixels) {
+      frame.activeEffects.forEachLayer({ it.clip.id }) { effect ->
+        Canvas(Modifier.fillMaxSize().zIndex(frame.visualZ(effect.clip.id).toFloat())) {
+          drawIntoCanvas { canvas ->
+            VideoEffectRenderer.renderEffectsOnCanvas(canvas.nativeCanvas,
+              listOf(effect.clip.copy(intensity = effect.intensity)), currentPosMs, size.width.toInt(), size.height.toInt())
+          }
+        }
+      }
+      frame.activeShapes.forEachLayer({ it.id }) { shape ->
+        Canvas(Modifier.fillMaxSize().zIndex(frame.visualZ(shape.id).toFloat())) {
+          drawIntoCanvas { canvas ->
+            ShapeLayerRenderer.draw(canvas.nativeCanvas, shape, currentPosMs, size.width.toInt(), size.height.toInt())
+          }
+        }
+      }
+      // In legacy order all text is contiguous: keep the existing single Canvas pass. An
+      // explicit order may interleave a text with media or shapes; give each its actual rank.
+      if (frame.activeTexts.isNotEmpty()) {
+        val groups = if (timeline.visualLayerOrder.isEmpty()) listOf(frame.activeTexts)
+          else frame.activeTexts.map { listOf(it) }
+        groups.forEachLayer({ it.first().clip.id }) { texts ->
+          Canvas(Modifier.fillMaxSize().zIndex(frame.visualZ(texts.first().clip.id).toFloat())) {
+            drawIntoCanvas { canvas ->
+              for (text in texts) TextLayerRenderer.draw(canvas.nativeCanvas, text.clip, currentPosMs,
+                size.width.toInt(), size.height.toInt(), context = context)
+            }
           }
         }
       }
     }
 
-    // Touch Target Bounding Boxes and Transform Handles for Text Layers
-    visibleTexts.forEach { textClip ->
+    // Edit ORIGINAL clips by ID, not the evaluator's keyframe-folded text copies. A paused
+    // off-range selection can retain its controls, but never contributes pixels to the frame.
+    val originals = remember(timeline.textClips) { timeline.textClips.associateBy { it.id } }
+    val editableTexts = frame.activeTexts.mapNotNull { originals[it.clip.id] }.toMutableList()
+    if (allowOffscreenTextHandles && selectedElement is SelectedTrackElement.Text &&
+      timeline.trackSettings[TrackType.TEXT]?.isHidden != true) {
+      originals[selectedElement.clipId]?.takeIf { !it.isHidden && it !in editableTexts }?.let(editableTexts::add)
+    }
+    editableTexts.forEachLayer({ it.id }) { textClip ->
       val isSelected = selectedElement is SelectedTrackElement.Text &&
         (selectedElement as SelectedTrackElement.Text).clipId == textClip.id
 
@@ -759,6 +779,7 @@ fun InteractiveTransformOverlay(
       // Touch Target Bounding Box positioned at exact text coordinates
       Box(
         modifier = Modifier
+          .zIndex(frame.visualZ(textClip.id).toFloat())
           .offset(
             x = centerXDp - (currentWidthDp / 2f),
             y = centerYDp - (currentHeightDp / 2f)
@@ -840,6 +861,12 @@ fun InteractiveTransformOverlay(
   }
 }
 
+/** Retain decoder surfaces and gesture state with their clip when siblings hide or move. */
+@Composable
+private fun <T> List<T>.forEachLayer(id: (T) -> String, content: @Composable (T) -> Unit) {
+  for (item in this) key(id(item)) { content(item) }
+}
+
 /**
  * Four-Corner Controls for Selected Text (Matching CapCut & Pro Mobile Editor UX):
  * - Top-left corner — Edit/Pen 🖊️: Reopens the Text Editing Panel.
@@ -886,7 +913,7 @@ private fun TextFourCornerControlsBox(
   val maxY = (parentHeightPx - halfHandlePx - marginPx).coerceAtLeast(minY)
 
   Box(
-    modifier = Modifier.fillMaxSize()
+    modifier = Modifier.fillMaxSize().zIndex(Float.MAX_VALUE)
   ) {
     // 1. White Crisp Bounding Border Box (exact rendered text bounds)
     Box(
@@ -1147,7 +1174,7 @@ private fun TransformHandlesBox(
   val halfHandleDp = handleSizeDp / 2f
 
   Box(
-    modifier = Modifier.fillMaxSize()
+    modifier = Modifier.fillMaxSize().zIndex(Float.MAX_VALUE)
   ) {
     // 1. Dashed/Solid Accent Bounding Border Box
     Box(

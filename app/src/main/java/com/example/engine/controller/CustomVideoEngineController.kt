@@ -7,7 +7,6 @@ import android.view.TextureView
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.example.domain.model.Timeline
-import com.example.domain.model.TrackType
 import com.example.domain.model.VideoClip
 import com.example.engine.composition.VideoCompositionEngine
 import com.example.engine.media.MediaPlayableUri
@@ -115,12 +114,12 @@ class CustomVideoEngineController(
   private var lastPausedSeekClipId: String? = null
   private var lastPausedSeekSourceMs: Long = Long.MIN_VALUE
 
-  fun replaceAudioEffectsTimeline(timeline: Timeline) {
+  fun replaceTimelineWithoutSeeking(timeline: Timeline) {
     currentTimeline = timeline
     timelineSyncManager.replaceTimelineWithoutSeeking(timeline)
     activeClip = timelineSyncManager.findClipAt(currentPosMs)
     timelineSyncManager.setActiveClip(activeClip)
-    playbackController.replaceAudioEffectsTimeline(timeline)
+    playbackController.replaceTimelineWithoutSeeking(timeline)
   }
 
   fun updateTimeline(timeline: Timeline) {
@@ -150,8 +149,7 @@ class CustomVideoEngineController(
       }
       ensureClipLoaded(clip, force = needsReload)
       playbackController.setPlaybackSpeed(clip.speed)
-      val rel = (currentPosMs - clip.timelineStartMs).coerceAtLeast(0L)
-      playbackController.setVolume(PreviewMixPolicy.clipGainAt(clip, timeline, TrackType.MAIN_VIDEO, rel))
+      playbackController.applyMainLaneGain(clip, currentPosMs)
       if (!isPlaying) {
         // Skip the exact seek when the player already shows this exact frame: every timeline
         // emission (overlay import, slider, undo) used to re-seek and freeze the paused editor.
@@ -275,8 +273,7 @@ class CustomVideoEngineController(
     if (nextClip != null && nextClip.isVideo && isPlayableInPlayer(nextClip.uri)) {
       ensureClipLoaded(nextClip)
       playbackController.setPlaybackSpeed(nextClip.speed)
-      val rel = (nextTimelinePos - nextClip.timelineStartMs).coerceAtLeast(0L)
-      playbackController.setVolume(PreviewMixPolicy.clipGainAt(nextClip, currentTimeline, TrackType.MAIN_VIDEO, rel))
+      playbackController.applyMainLaneGain(nextClip, nextTimelinePos)
       playbackController.seekTo(
         nextClip.timelineToSourceMs(nextTimelinePos),
         resumeAfter = resumeAfter && timelineSyncManager.isPlaying,

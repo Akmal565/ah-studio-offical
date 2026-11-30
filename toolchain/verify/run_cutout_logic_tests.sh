@@ -27,6 +27,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 SOURCES=(
   "$MAIN/com/example/domain/model/TimelineModels.kt"
+  "$MAIN/com/example/domain/model/CropSettings.kt"
   "$MAIN/com/example/domain/model/ProjectSettings.kt"
   "$MAIN/com/example/domain/model/ClipMotion.kt"
   "$MAIN/com/example/domain/model/AudioEffectsToolState.kt"

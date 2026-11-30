@@ -1033,6 +1033,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
     // whole stretch, so its length is worth a log line (see the "audio-mix" / "preroll" stages).
     val attemptStartMs = System.currentTimeMillis()
     val fps = plan.fps
+    val hiddenStackCanvas = com.example.engine.layers.LayerOrdering.hiddenStackCanvas(timeline)
     val exportWidth = plan.width
     val exportHeight = plan.height
     val totalFrames = max(1L, ceil(durationMs.toDouble() / 1000.0 * fps).toLong())
@@ -1101,14 +1102,16 @@ class AsyncFramePipelineEngine(private val context: Context) {
       // 1. Pre-load images (clamped to export resolution to avoid texture bloat). Chroma-key background
       //    images are included: they are drawn every frame of the clip that keys over them.
       val imageUris = LinkedHashSet<String>()
-      for (clip in timeline.videoClips + timeline.overlayClips) {
+      val visibleMedia = timeline.visibleMediaClips()
+      for (clip in visibleMedia) {
         if (!clip.isVideo && clip.uri.isNotBlank()) imageUris.add(clip.uri)
       }
-      imageUris.addAll(ChromaKeyResolver.imageBackgroundUris(timeline))
+      val chromaBackgroundUris = ChromaKeyResolver.imageBackgroundUris(timeline, visibleMedia).toHashSet()
+      imageUris.addAll(chromaBackgroundUris)
       // Background-removal replacement images: the export cannot load lazily like the preview, so a
       // missing texture would encode the subject over black for the first frames of the clip.
       imageUris.addAll(
-        BgRemoveResolver.imageBackgroundUris(timeline.videoClips + timeline.overlayClips) { id ->
+        BgRemoveResolver.imageBackgroundUris(visibleMedia) { id ->
           SubjectCutoutRegistry.paramsFor(id)
         }
       )
@@ -1116,7 +1119,6 @@ class AsyncFramePipelineEngine(private val context: Context) {
       // missing texture keys the subject over transparency and the encoder writes BLACK instead of
       // the background picture - the reported "background disappears after export" defect. They
       // get one bounded retry and a named failure instead of a silent black export.
-      val chromaBackgroundUris = ChromaKeyResolver.imageBackgroundUris(timeline).toHashSet()
       var imagesLoaded = 0
       val imageExecutor = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "AH-ImageLoad").apply { isDaemon = true }
@@ -1841,7 +1843,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
 
       val undecodableClipIds = HashSet<String>()
 
-      val firstVideoClip = timeline.videoClips.firstOrNull { clip ->
+      val firstVideoClip = visibleMedia.firstOrNull { clip ->
         clip.isVideo && clip.uri.isNotBlank() &&
           clip.timelineStartMs < durationMs && (clip.timelineStartMs + clip.durationMs) > 0L
       }
@@ -2033,7 +2035,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
             // and any failure there silently keyed the subject over transparency, which the encoder
             // flattens onto black - the "background disappears after export" defect.
             val frameChroma = ChromaKeyResolver.settingsFor(frame.activeClip, timeline.chromaKey)
-            val chromaBgClip = ChromaKeyResolver.backgroundClip(frameChroma)
+            val chromaBgClip = frame.activeClip?.let { ChromaKeyResolver.backgroundClip(frameChroma) }
             var chromaBackgroundFrame: ChromaBackgroundFrame? = null
             if (chromaBgClip != null && chromaBgClip.isVideo) {
               neededClipIds.add(chromaBgClip.id)
@@ -2249,6 +2251,10 @@ class AsyncFramePipelineEngine(private val context: Context) {
             if (composed.failure != null && frameIndex < 8L) {
               Log.w(tag, "Frame $frameIndex composition: ${composed.describe()}")
             }
+            if (hiddenStackCanvas != null && !com.example.engine.composition.ProjectBackground.isTransparent(hiddenStackCanvas) &&
+              (composed.compositedTexture <= 0 || composed.failure != null || composed.glErrors.isNotEmpty())) {
+              throw ExportPipelineException("Project canvas composition failed: ${composed.describe()}")
+            }
             if (composed.drewNothing) emptyFrames++ else composedFrames++
             // Submit GPU work without a full GPU/CPU stall. eglSwapBuffers already publishes
             // the frame to the encoder; glFinish serialized every frame and made long exports
@@ -2325,7 +2331,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
                 "probes=$probes black=$blackProbes unavailable=$unavailableProbes " +
                 "compositor=${if (gpuRenderer?.nativeCompositorEnabled == true) "native" else "kotlin"}"
             )
-            if (composedFrames == 0L && emptyFrames > 0L) {
+            if (composedFrames == 0L && emptyFrames > 0L && hiddenStackCanvas == null) {
               // Nothing at all was drawable for the whole clip. Muxing it would produce a valid,
               // decodable, perfectly timed black video - exactly what the validator rejects later.
               throw ExportPipelineException(
@@ -2472,7 +2478,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
         label = "verifying the finished file",
         timeoutMs = phaseBudget(ExportPhase.VERIFYING).hardMs,
         stalled = { stallFailure }
-      ) { ExportValidator.checkDecodedFrames(outputFile) }
+      ) { ExportValidator.checkDecodedFrames(outputFile, hiddenStackCanvas) }
       // The watchdog may have fired while the verify ran; its verdict is the real reason and
       // must not be discarded by the success path below.
       stallFailure?.let { throw it }

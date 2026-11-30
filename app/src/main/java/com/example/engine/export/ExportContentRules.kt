@@ -193,6 +193,8 @@ data class ExportExpectations(
   val expectedRotation: Int = 0,
   val fallbackFrameRate: Int = 30,
   val checkFrames: Boolean = true,
+  /** Set ONLY if every project layer was explicitly hidden, never for a failed decode. */
+  val hiddenStackCanvas: Long? = null,
 )
 
 data class ContentVerdict(val failure: ExportFailure, val message: String)
@@ -211,7 +213,9 @@ object ExportContentRules {
 
   fun check(p: ExportContentProbe, e: ExportExpectations): ContentVerdict? {
     if (!p.fileExists) return fail(ExportFailure.FILE_MISSING, "Output file does not exist.")
-    if (p.fileBytes <= MIN_FILE_BYTES) {
+    val sampledCanvas = e.checkFrames && e.hiddenStackCanvas != null && p.frames.isNotEmpty() &&
+      p.boxes?.let { it.hasFtyp && it.hasMoov && it.hasMdat && !it.truncated } == true
+    if (p.fileBytes <= 0 || (p.fileBytes <= MIN_FILE_BYTES && !sampledCanvas)) {
       return fail(ExportFailure.FILE_TOO_SMALL, "Output file is empty, incomplete, or too small (${p.fileBytes} bytes).")
     }
     p.pipelineFailure?.let { return fail(ExportFailure.ENCODER_FAILURE, "Export pipeline reported a failure: $it") }
@@ -264,7 +268,7 @@ object ExportContentRules {
     }
 
     sampleChecks(p, e, videoMs)?.let { return it }
-    if (e.checkFrames) frameChecks(p)?.let { return it }
+    if (e.checkFrames) frameChecks(p, e)?.let { return it }
     return null
   }
 
@@ -307,8 +311,8 @@ object ExportContentRules {
     return null
   }
 
-  private fun frameChecks(p: ExportContentProbe): ContentVerdict? {
-    if (p.frames.isEmpty()) return null
+  private fun frameChecks(p: ExportContentProbe, e: ExportExpectations): ContentVerdict? {
+    if (p.frames.isEmpty() && e.hiddenStackCanvas == null) return null
     fun role(r: FrameRole) = p.frames.firstOrNull { it.role == r }
     if (role(FrameRole.FIRST)?.decoded != true) {
       return fail(ExportFailure.FIRST_FRAME_UNDECODABLE, "The first video frame could not be decoded.")
@@ -320,12 +324,16 @@ object ExportContentRules {
       return fail(ExportFailure.LAST_FRAME_UNDECODABLE, "The last video frame could not be decoded.")
     }
     val decoded = p.frames.mapNotNull { it.stats }
-    if (decoded.all { it.isBlack }) {
+    if (decoded.all { it.isBlack } && (decoded.any { it.isEmpty } || !expectedBlackCanvas(e.hiddenStackCanvas))) {
       return fail(ExportFailure.ALL_FRAMES_BLACK,
         "Every sampled frame of the exported video is black (p99 luma <= ${FrameAnalyzer.BLACK_P99_LUMA}, stddev <= ${FrameAnalyzer.BLACK_MAX_STDDEV}).")
     }
     return null
   }
+
+  /** A white canvas producing black is still a broken export. Account for alpha over video black. */
+  fun expectedBlackCanvas(argb: Long?): Boolean = argb != null &&
+    FrameAnalyzer.luma(argb.toInt()) * ((argb ushr 24) and 255L) / 255 <= FrameAnalyzer.BLACK_P99_LUMA
 
   private fun fail(f: ExportFailure, m: String) = ContentVerdict(f, m)
 }

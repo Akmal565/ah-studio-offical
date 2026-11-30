@@ -125,9 +125,14 @@ class PlaybackController(
   // =========================================================================
 
   /** Refresh the clip settings without invoking normal timeline seek/reload reconciliation. */
-  fun replaceAudioEffectsTimeline(timeline: Timeline) {
+  fun replaceTimelineWithoutSeeking(timeline: Timeline) {
     val state = _timelineState.value
-    _timelineState.value = state.copy(timeline = timeline, activeClip = findClipAt(timeline, state.positionMs))
+    val clip = findClipAt(timeline, state.positionMs)
+    _timelineState.value = state.copy(timeline = timeline, activeClip = clip)
+    // Per-clip hide (unlike track hide) gates the source audio in the existing export mix.
+    if (!trimPreviewActive && clip != null && clip.isHidden != state.activeClip?.isHidden) {
+      applyMainLaneGain()
+    }
     playbackManager.refreshAudioClip(timeline)
   }
 
@@ -183,8 +188,12 @@ class PlaybackController(
   private fun applyMainLaneGain() {
     val state = _timelineState.value
     val clip = state.activeClip ?: findClipAt(state.timeline, state.positionMs) ?: return
-    if (!clip.isVideo || !isPlayableInPlayer(clip.uri)) return
-    playbackManager.setVolume(mainVideoGain(clip))
+    applyMainLaneGain(clip, state.positionMs)
+  }
+
+  /** A clip gain is not the transport volume: never store it as the next clip’s multiplier. */
+  internal fun applyMainLaneGain(clip: VideoClip, posMs: Long) {
+    if (clip.isVideo) playbackManager.setVolume(mainVideoGain(clip, posMs))
   }
 
   fun setTimeline(timeline: Timeline) = updateTimeline(timeline)
@@ -496,11 +505,11 @@ class PlaybackController(
    * Preview gain of the main video lane: clip mute/volume combined with the track level
    * mute / solo state (the same gate the export mix uses).
    */
-  private fun mainVideoGain(clip: VideoClip): Float {
+  private fun mainVideoGain(clip: VideoClip, posMs: Long = _timelineState.value.positionMs): Float {
     val state = _timelineState.value
     if (state.isMuted) return 0f
     if (!PreviewMixPolicy.isTrackAudible(state.timeline, TrackType.MAIN_VIDEO)) return 0f
-    val rel = (state.positionMs - clip.timelineStartMs).coerceAtLeast(0L)
+    val rel = (posMs - clip.timelineStartMs).coerceAtLeast(0L)
     return PreviewMixPolicy.clipGainAt(clip, state.timeline, TrackType.MAIN_VIDEO, rel) * state.volume
   }
 

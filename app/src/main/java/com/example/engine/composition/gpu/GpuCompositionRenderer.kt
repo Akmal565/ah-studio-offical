@@ -877,10 +877,6 @@ class GpuCompositionRenderer(private val context: Context) {
           applied > 0 && applied != retouchTexId
         applied
       }
-      // A still image's texture carries a real alpha channel (opaque picture, transparent
-      // letterbox), so its layer must keep that alpha: it is what lets the project canvas show
-      // through the letterbox around an aspect-fitted photo instead of painting it black.
-      val mainIsStillImage = frame.activeClip?.let { !it.isVideo } == true
       // Fallback when the cutout stage failed / returned no texture: keep the RETOUCHED frame,
       // never the pre-retouch one. Falling back to beautyTexId silently dropped the entire
       // Master Retouch output for every frame the cutout stage errored on - the retouch sliders
@@ -933,7 +929,9 @@ class GpuCompositionRenderer(private val context: Context) {
           blendMode = if (mainCutoutTransparent) NativeBlendMode.PREMULTIPLIED
           else mapBlendMode(frame.activeClip?.blendMode),
           useCustomMatrix = false,
-          preserveAlpha = mainCutoutTransparent || mainIsStillImage
+          // This is a processed RGBA FBO, not a raw decoder texture. Its clear areas,
+          // clip opacity and mask must reveal the layer below, even for an ordinary video.
+          preserveAlpha = true
         )
         nativeLayers.add(baseLayer)
         if (arTexId > 0) {
@@ -1010,8 +1008,6 @@ class GpuCompositionRenderer(private val context: Context) {
         val ovRawW = if (overlay.clip.width > 0) overlay.clip.width else viewportWidth
         val ovRawH = if (overlay.clip.height > 0) overlay.clip.height else viewportHeight
         val overlayChroma = ChromaKeyResolver.settingsFor(overlay.clip, chromaKey)
-        // Hoisted out of the else-branch so the layer construction below can decide whether the
-        // cutout actually produced a transparent matte (Fix #1: preserveAlpha needs the mode).
         val ovParams = SubjectCutoutRegistry.paramsFor(overlay.clip.id)
         val ovCutoutTexId = if (ChromaKeyResolver.replacesBackground(overlayChroma)) {
           // Same rule as the main layer: a key that paints its own background is not masked away again.
@@ -1046,17 +1042,6 @@ class GpuCompositionRenderer(private val context: Context) {
           )
         }
         val ov2dTexId = if (ovCutoutTexId > 0) ovCutoutTexId else ovSettled
-        // Fix #1: the cutout wrote vec4(src, a) (straight alpha) for an overlay in MODE_TRANSPARENT,
-        // and the override at GpuShaders.kt:~249 would otherwise force color.a = 1.0 and composite
-        // the overlay as fully opaque over the main track. Only request preserveAlpha when the
-        // cutout actually produced a fresh texture this frame (ovCutoutTexId != ovSettled) AND the
-        // user asked for transparency; non-transparent modes write alpha = 1.0 in the shader, so the
-        // override is a no-op for them, and pass-through (mask not yet available) leaves the source
-        // SurfaceTexture frame whose alpha may legitimately be 0.
-        val overlayPreserveAlpha = ovParams != null &&
-          ovParams.mode == BgRemoveParams.MODE_TRANSPARENT &&
-          ovCutoutTexId != ovSettled
-
         if (ov2dTexId > 0) {
           val calculatedZ = frame.visualZ(overlay.clip.id)
           val overlayLayer = NativeLayer(
@@ -1069,7 +1054,7 @@ class GpuCompositionRenderer(private val context: Context) {
             blendMode = mapBlendMode(overlay.blendMode),
             useCustomMatrix = true,
             transformMatrix = ovMatrix,
-            preserveAlpha = overlayPreserveAlpha
+            preserveAlpha = true // Processed RGBA: retain PNG, key and matte transparency.
           )
           nativeLayers.add(overlayLayer)
         }
@@ -2543,7 +2528,8 @@ class GpuCompositionRenderer(private val context: Context) {
       grainSeed = (overlay.sourcePosMs % 10000L).toFloat() / 1000f,
       // Contract (bindCommonUniforms): true only for the main picture. An overlay must never bake
       // the shared chroma background texture - it would move and scale with the overlay's matrix.
-      isBaseLayer = false
+      isBaseLayer = false,
+      preserveAlpha = !isOes && !overlay.clip.isVideo
     )
 
     drawQuad(program)

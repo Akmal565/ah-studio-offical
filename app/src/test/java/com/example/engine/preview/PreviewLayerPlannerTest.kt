@@ -68,7 +68,7 @@ class PreviewLayerPlannerTest {
   @Test
   fun decoderPlanPrerollsUpcomingClipsOnlyWhilePlaying() {
     val tl = Timeline(
-      videoClips = listOf(clip("m1", 0, 1000), clip("m2", 1000, 1000), clip("img", 1100, 1000, isVideo = false), clip("m3", 2000, 1000)),
+      videoClips = listOf(clip("m1", 0, 1000), clip("m2", 1000, 1000), clip("img", 1100, 1000, isVideo = false), clip("hidden", 1050, 1000, hidden = true), clip("m3", 2000, 1000)),
       overlayClips = listOf(clip("o1", 1200, 500), clip("oHidden", 900, 500, hidden = true))
     )
     assertEquals(listOf("m1", "m2", "o1"), PreviewLayerPlanner.videoDecoderPlan(tl, 500, listOf("m1"), playing = true, prerollMs = 1000))

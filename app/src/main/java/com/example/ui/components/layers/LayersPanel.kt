@@ -83,8 +83,8 @@ fun LayersPanel(
   onSelectLayer: (String) -> Unit = {},
   onToggleVisibility: (String) -> Unit = {},
   onToggleLock: (String) -> Unit = {},
-  /** [targetRowIndex] 0 = absolute top visual row (closest to the viewer). */
-  onMoveLayer: (clipId: String, targetRowIndex: Int) -> Unit = { _, _ -> },
+  /** Both ends of a drag are project IDs. Row coordinates never leave the panel. */
+  onMoveLayer: (clipId: String, targetId: String) -> Unit = { _, _ -> },
   onBringToFront: (String) -> Unit = {},
   onSendToBack: (String) -> Unit = {},
   onBringForward: (String) -> Unit = {},
@@ -254,7 +254,7 @@ fun LayersPanel(
                 if (rowIndex >= 0) {
                   val targetRow = (rowIndex + slots).coerceIn(0, visualRows.size - 1)
                   if (targetRow != rowIndex) {
-                    onMoveLayer(layer.id, targetRow)
+                    onMoveLayer(layer.id, visualRows[targetRow].id)
                   }
                 }
               }

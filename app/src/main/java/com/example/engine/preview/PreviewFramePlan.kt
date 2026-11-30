@@ -1,10 +1,11 @@
 package com.example.engine.preview
 
 import com.example.domain.model.Timeline
-import com.example.domain.model.TrackType
 import com.example.domain.model.VideoClip
 import com.example.engine.composition.ComposedFrame
 import com.example.engine.composition.CompositionRenderGraph
+import com.example.engine.timeline.TimelineClipVisibility
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * What the preview compositor has to fetch to draw one [ComposedFrame]: one decode per video
@@ -21,6 +22,14 @@ data class PreviewFramePlan(
 
   /** Decoder priority order: main picture first, then transition sources, then overlays. */
   val decodeClipIds: List<String> get() = decodes.map { it.clip.id }.distinct()
+
+  /** Keep the clock picture/transition first. When codecs are scarce, give the remaining
+   * slots to PIPs from the front of the evaluated stack, not the first rows in a source list. */
+  fun decoderPriority(available: Int): List<String> {
+    if (decodes.size <= available) return decodeClipIds
+    val (overlays, primary) = decodes.partition { it.role == Role.OVERLAY }
+    return (primary + overlays.sortedByDescending { frame.visualZ(it.clip.id) }).map { it.clip.id }.distinct()
+  }
 
   companion object {
 
@@ -61,7 +70,7 @@ data class PreviewFramePlan(
      * previews that the Compose path paints procedurally) stay on the legacy preview.
      *
      * Two rules, matched to what the compositor actually decodes:
-     *  - ANY synthetic clip keeps the whole project off the compositor (GL has no way to draw it).
+     *  - Any non-hidden synthetic clip keeps the whole project off the compositor (GL has no way to draw it).
      *  - Playability is required only for the sources the CURRENT frame decodes (main clip under
      *    the playhead, its transition neighbours, overlays covering the playhead). A broken clip
      *    anywhere else must not blind the whole editor - that static whole-timeline probe used to
@@ -76,9 +85,11 @@ data class PreviewFramePlan(
      * and made every registry effect permanently invisible while the same clip previewed unfiltered.
      */
     fun canComposite(timeline: Timeline, playheadMs: Long, isPlayable: (VideoClip) -> Boolean): Boolean {
-      val visual = timeline.videoClips + timeline.overlayClips
-      if (visual.isEmpty()) return timeline.textClips.isNotEmpty() || timeline.stickerClips.isNotEmpty() || timeline.shapeClips.isNotEmpty()
-      if (visual.any { isSynthetic(it.uri) }) return false
+      if (timeline.videoClips.isEmpty() && timeline.overlayClips.isEmpty()) {
+        return timeline.textClips.isNotEmpty() || timeline.stickerClips.isNotEmpty() ||
+          timeline.shapeClips.isNotEmpty() || timeline.effectClips.isNotEmpty()
+      }
+      if (timeline.visibleMediaClips().any { isSynthetic(it.uri) }) return false
       return clipsVisibleAt(timeline, playheadMs).all { isPlayable(it) }
     }
 
@@ -89,44 +100,46 @@ data class PreviewFramePlan(
      * transition source surfaces per frame at runtime (player fallback), never as a permanent
      * whole-project veto.
      */
-    fun clipsVisibleAt(timeline: Timeline, playheadMs: Long): List<VideoClip> {
-      val visible = ArrayList<VideoClip>(1 + timeline.overlayClips.size)
-      if (timeline.trackSettings[TrackType.MAIN_VIDEO]?.isHidden != true) {
-        val mains = timeline.videoClips.filter { !it.isHidden }.sortedBy { it.timelineStartMs }
-        val active = mains.firstOrNull {
-          playheadMs >= it.timelineStartMs && playheadMs < it.timelineStartMs + it.durationMs
-        } ?: mains.lastOrNull()
-        active?.let { visible.add(it) }
-      }
-      // Overlay-only projects still need their media probed; the absence of a main clip must
-      // not short-circuit the gate and claim a broken image/video overlay can be composited.
-      if (timeline.trackSettings[TrackType.OVERLAY]?.isHidden != true) {
-        timeline.overlayClips.filter {
-          !it.isHidden && playheadMs >= it.timelineStartMs && playheadMs < it.timelineStartMs + it.durationMs
-        }.forEach { visible.add(it) }
-      }
-      return visible.distinctBy { it.id }
-    }
+    fun clipsVisibleAt(timeline: Timeline, playheadMs: Long): List<VideoClip> =
+      listOfNotNull(TimelineClipVisibility.mainAt(timeline, playheadMs)) +
+        TimelineClipVisibility.overlaysAt(timeline, playheadMs)
   }
 }
 
 /**
- * Redraw only when the frame on screen would change: a different frame index at the timeline
- * rate, or a new [generation] (timeline edit, surface resize). Not thread-safe; owned by the GL thread.
+ * One immutable timeline per draw. Updates may arrive from the editor while the GL thread is
+ * blocked in a decoder. Check again at buffer submission; never cache a skipped or failed swap
+ * as the presented frame. Only the GL thread calls [renderIfNeeded]; publishers never wait on EGL.
  */
 class PreviewRenderGate {
+  private class Scene(val timeline: Timeline)
+  @Volatile private var requested = Scene(Timeline())
+  private val repaint = AtomicLong()
+  // Only the GL thread owns the following presentation state.
+  private var handled: Scene? = null
   private var lastFrameIndex = Long.MIN_VALUE
-  private var lastGeneration = Long.MIN_VALUE
+  private var lastRepaint = Long.MIN_VALUE
 
-  fun shouldRender(posMs: Long, fps: Int, generation: Long): Boolean {
-    val frameIndex = posMs * fps.coerceAtLeast(1) / 1000L
-    if (frameIndex == lastFrameIndex && generation == lastGeneration) return false
-    lastFrameIndex = frameIndex
-    lastGeneration = generation
-    return true
+  fun updateTimeline(next: Timeline) {
+    requested = Scene(next) // Publish the snapshot and its identity in one write.
   }
 
-  fun invalidate() {
-    lastGeneration = Long.MIN_VALUE
+  fun invalidate() { repaint.incrementAndGet() }
+
+  /** [draw] returns false only when a pending source/retry will call [invalidate]. No partial
+   * buffer is submitted and the held frame need not spin on the decoder while waiting. */
+  fun renderIfNeeded(posMs: Long, fps: Int, draw: (Timeline) -> Boolean, swap: () -> Boolean): Boolean {
+    val scene = requested
+    val pulse = repaint.get()
+    val frameIndex = posMs * fps.coerceAtLeast(1) / 1000L
+    if (scene === handled && frameIndex == lastFrameIndex && pulse == lastRepaint) return false
+    val ready = draw(scene.timeline)
+    // Submission boundary. Do not hold an editor lock across a potentially blocking BufferQueue
+    // swap. A buffer already submitted belongs to the surface; later edits apply to the next one.
+    if (scene !== requested || (ready && !swap())) return false
+    handled = scene
+    lastFrameIndex = frameIndex
+    lastRepaint = pulse // A same-scene image/mask arrival during draw still earns a trailing repaint.
+    return ready // Only a submitted buffer counts as a presentation.
   }
 }

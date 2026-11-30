@@ -96,6 +96,7 @@ object PreviewLookPolicy {
     next: Timeline,
     chromaHandledByCompositor: Boolean = false
   ): Boolean {
+    if (prev.visualLayerOrder != next.visualLayerOrder) return false
     if (prev.audioClips != next.audioClips) return false
     if (prev.textClips != next.textClips) return false
     if (prev.stickerClips != next.stickerClips) return false

@@ -423,7 +423,7 @@ jobs:
             # workflow-shell verifier's exit-code-propagation check passes; `status` is assigned
             # and read on the same physical line (the trap line) so the stale-variable check
             # passes too.
-            trap 'echo ${status:-0} > gradle-exit.txt; adb logcat -d -v brief > logcat.txt 2>/dev/null || true; wc -l logcat.txt || true; adb exec-out "run-as $APP_ID cat files/look-verification.txt" > look-internal.txt 2> look-pull-status.txt || true; adb shell "run-as $APP_ID ls -l files/" >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/look-verification.txt" look-verification.txt >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/captions_bench_report.txt" captions_bench_report.txt >> look-pull-status.txt 2>&1 || true; (wc -l captions_bench_report.txt || true) && (grep -h "BENCH-SUMMARY" captions_bench_report.txt || true); [ -s look-verification.txt ] || adb shell "cat /sdcard/Android/data/$APP_ID/files/look-verification.txt" > look-verification.txt 2>> look-pull-status.txt || true; wc -c look-verification.txt look-internal.txt >> look-pull-status.txt 2>&1 || true; tail -c 8000 gradle-connected.log || true; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -z "${status:-}" ]; then echo "::error::the instrumented tests passed but the device report file is empty: the measurements were lost"; status=1; fi; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -n "${status:-}" ]; then echo "::warning::the device report file is empty and the instrumented run exited $status"; fi; exit $status' EXIT
+            trap 'echo ${status:-0} > gradle-exit.txt; adb logcat -d -v brief > logcat.txt 2>/dev/null || true; wc -l logcat.txt || true; adb exec-out "run-as $APP_ID cat files/look-verification.txt" > look-internal.txt 2> look-pull-status.txt || true; adb shell "run-as $APP_ID ls -l files/" >> look-pull-status.txt 2>&1 || true; adb shell "ls -l /sdcard/Android/data/$APP_ID/files/" >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/look-verification.txt" look-verification.txt >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/captions_bench_report.txt" captions_bench_report.txt >> look-pull-status.txt 2>&1 || true; (wc -l captions_bench_report.txt || true) && (grep -h "BENCH-SUMMARY" captions_bench_report.txt || true); [ -s look-verification.txt ] || adb shell "cat /sdcard/Android/data/$APP_ID/files/look-verification.txt" > look-verification.txt 2>> look-pull-status.txt || true; wc -c look-verification.txt look-internal.txt >> look-pull-status.txt 2>&1 || true; tail -c 8000 gradle-connected.log || true; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -z "${status:-}" ]; then echo "::error::the instrumented tests passed but the device report file is empty: the measurements were lost"; status=1; fi; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -n "${status:-}" ]; then echo "::warning::the device report file is empty and the instrumented run exited $status"; fi; exit $status' EXIT
             ./gradlew :app:connectedDebugAndroidTest --stacktrace --continue > gradle-connected.log 2>&1 || status=$?
             true
 
@@ -494,12 +494,31 @@ jobs:
                               f"{case.get('classname')}.{case.get('name')}:\n{detail[:3000]}"
                           )
           out.append(f"- total instrumented cases: **{total}**")
+          # A crashed instrumentation process is the one failure XML cannot explain: the testcase
+          # carries only "Test instrumentation process crashed", while the actual cause (a native
+          # abort, an OOM, a SecurityException) is in the sibling <Class>#<method>.txt the runner
+          # writes next to the XML. Without it the comment is unactionable, and neither the runner
+          # log nor the artifact is reachable from the reviewing workstation.
+          crashes = []
+          for path in sorted(glob.glob("app/build/outputs/androidTest-results/**/*.txt", recursive=True)):
+              try:
+                  body = open(path, errors="replace").read().strip()
+              except Exception:
+                  continue
+              if not body:
+                  continue
+              name = os.path.basename(path).replace(".txt", "")
+              crashes.append(f"--- {name} ---\n{body[:6000]}")
           if failures:
               # The full message and stack trace, not a 700-character preview: this comment is the
               # only channel that reaches the reviewing workstation (runner logs and artifact
               # downloads both redirect to a host that is unreachable from there).
               out += ["", "### Failing device cases", "", "```",
                       "\n\n".join(failures[:20])[:24000], "```"]
+              if crashes:
+                  # Instrumentation crashes especially: they are the only clue to a native abort.
+                  out += ["", "### Crash / instrumentation output (from the runner's .txt files)",
+                          "", "```", "\n\n".join(crashes[:10])[:16000], "```"]
           else:
               out += ["", "No failing device test."]
           report_candidates = [

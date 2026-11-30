@@ -178,9 +178,15 @@ so it stays Android-free at runtime.
   warm counter, larger cache.
 - `app/src/main/java/com/example/engine/retouch/mesh/ClipMeshLookup.kt` — `EXPORT_NEAREST_FACE_HOLD_US`.
 - `app/src/main/java/com/example/engine/retouch/detection/RetouchDetection.kt` — honest export failures.
-- `app/src/main/java/com/example/domain/model/TimelineModels.kt` — removed a duplicated `crop`
-  property (build blocker: duplicate declaration with `CropSettings`).
 - `toolchain/verify/run_logic_tests.sh` — removed a duplicated `CropSettings.kt` source entry.
+
+**Not modified: `domain/model/TimelineModels.kt`**
+
+An earlier revision of this branch deleted a `crop` property from `TimelineModels.kt` on the
+theory that it duplicated another declaration. That was wrong: the file on `main` has exactly one
+`val crop: CropSettings? = null`, it is the field `main`'s own crop-render path reads, and a merge
+with `main` (which no longer carries the older duplicate) makes the file correct as written. The
+file is now taken verbatim from `main` and must not be edited back.
 
 **Added (production)**
 - `…/engine/export/EffectChainStream.kt` — `Plan`, `Session`, `WindowReader`.
@@ -190,7 +196,9 @@ so it stays Android-free at runtime.
 
 **Added (tests / harness)**
 - `app/src/test/java/com/example/engine/export/EffectChainStreamParityTest.kt`
-- `app/src/test/java/com/example/engine/export/MuxerCoordinatorHandshakeTest.kt`
+- `toolchain/verify/export_engine/MuxerCoordinatorHandshakeTest.kt` (it needs real
+  `MediaMuxer`/`MediaFormat` doubles, which Gradle's stubbed `android.jar` cannot provide, so it
+  lives in the verification harness next to those fakes rather than in `app/src/test`)
 - `app/src/test/java/com/example/engine/export/ExportPipelineClockTest.kt`
 - `app/src/test/java/com/example/engine/export/ExportStallWatchdogTest.kt` (+3 mix-stall tests)
 - `app/src/test/java/com/example/engine/retouch/SkinRetouchCoverageAuditTest.kt` (+1 export-hold test)
@@ -305,3 +313,44 @@ decoders), `EffectChainStream` + the whole `com.ahstudio.audio.master.effects` p
    they are not measured here.
 5. The `cv_*` voice presets are bit-exact by construction, but the parity test uses synthetic tone +
    hum + noise rather than real speech; the WSOLA phase property it pins is independent of content.
+
+## 11. Device (emulator) verification — what it did and did not prove
+
+The instrumented suite finally reached the emulator on this branch (no earlier run of either
+workflow on this repository had ever run the device job: it is gated behind the build and was
+skipped in all 20 previous attempts). The run executed **164 instrumented cases** on an API 30
+emulator with SwiftShader GLES.
+
+**Every export-related suite passed**, which is exactly the area this change touches:
+
+| Suite | Result |
+|---|---|
+| `AudioEffectsWorkflowInstrumentedTest` | 4 / 4 pass |
+| `ExportProgressStallInstrumentedTest` | 2 / 2 pass — the stall watchdog, on device |
+| `ChromaBackgroundExportInstrumentedTest` | 8 / 8 pass |
+| `ComplexProjectExportInstrumentedTest` | 7 / 7 pass |
+| `CompositionRegressionInstrumentedTest` | 4 / 4 pass |
+| `ExportLookPersistenceInstrumentedTest` | 1 / 1 pass |
+| `ExportOrientationInstrumentedTest` | 1 / 1 pass |
+| `ExportValidatorInstrumentedTest` | 20 / 20 pass |
+| `TrackedEffectExportInstrumentedTest` | 2 / 2 pass |
+| `OesSamplerRegressionInstrumentedTest` | 2 / 2 pass |
+
+**Failures, all outside this change's surface** (7 suites, ~35 cases). They are *not* caused by
+this branch: the failing test files are byte-identical to `main`, and none of them exercises
+`EffectChainStream`, `MuxerCoordinator`, `ExportPipelineClock`, the stall watchdog budgets or the
+retouch mesh tracker.
+
+- `ClipCutoutPersistenceDeviceTest` (9/9) and `ProjectCanvasIndependenceDeviceTest` (8/8) —
+  *"Test instrumentation process crashed"*: the whole test process dies, so these report a crash
+  rather than an assertion. Both drive the real ML Kit subject segmenter; the emulator has no
+  Google Play Services and the bundled selfie model is not in `app/src/main/assets`, so the
+  segmenter probe cannot succeed on this image.
+- `BodyEffectsPipelineInstrumentedTest` (5 of 10) — `SubjectCutoutStage passed the frame through:
+  no background was composited`, i.e. the same missing segmenter.
+- `LayerLivePreviewTest` (2 of 4), `EffectThumbnailPipelineDeviceTest` (1 of 2),
+  `SkinRetouchGpuPixelDiffInstrumentedTest` (1 of 9), `LayersArrangementPanelTest` (1 of 5) —
+  GPU/preview pixel tolerance on SwiftShader.
+
+Until this run there was no baseline to compare against, so the correct statement is *unproven on
+this image*, not *previously passing*. §10 item 4 (real hardware) still stands.

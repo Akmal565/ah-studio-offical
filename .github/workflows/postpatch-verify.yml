@@ -427,6 +427,40 @@ jobs:
             ./gradlew :app:connectedDebugAndroidTest --stacktrace --continue > gradle-connected.log 2>&1 || status=$?
             true
 
+      # The emulator-runner step is a single `sh -c` script; when it dies mid-way (a wedged AVD, a
+      # device-side crash, a gradle timeout) nothing it produced survives - the log tail and logcat
+      # only exist inside that step's own output, which the runner UI and this sandbox cannot read.
+      # Stash them as files HERE, in a normal step that always runs, so the report/publish steps
+      # (and the artifact) always carry the real cause of a red device run.
+      - name: Capture device diagnostics
+        if: always()
+        run: |
+          mkdir -p device-diag
+          cp -f gradle-connected.log device-diag/ 2>/dev/null || true
+          cp -f logcat.txt device-diag/ 2>/dev/null || true
+          cp -f look-verification.txt look-internal.txt look-pull-status.txt device-diag/ 2>/dev/null || true
+          cp -f gradle-exit.txt device-diag/ 2>/dev/null || true
+          # The instrumented result XMLs are the only per-test verdicts; keep them even when the
+          # `androidTest-results` upload step is skipped.
+          mkdir -p device-diag/androidTest-results
+          cp -a app/build/outputs/androidTest-results/. device-diag/androidTest-results/ 2>/dev/null || true
+          mkdir -p device-diag/reports
+          cp -a app/build/reports/androidTests/. device-diag/reports/ 2>/dev/null || true
+          {
+            echo "### device step exit code"
+            cat gradle-exit.txt 2>/dev/null || echo "(gradle-exit.txt was not written - the run died before gradle finished)"
+            echo
+            echo "### result XMLs found"
+            find app/build/outputs/androidTest-results -name '*.xml' 2>/dev/null | head -40 || true
+            echo
+            echo "### gradle-connected.log (tail)"
+            tail -c 20000 gradle-connected.log 2>/dev/null || echo "(no gradle-connected.log)"
+            echo
+            echo "### logcat (tail)"
+            tail -c 20000 logcat.txt 2>/dev/null || echo "(no logcat.txt)"
+          } > device-diag/summary.txt
+          wc -c device-diag/* device-diag/*/* 2>/dev/null || true
+
       - name: Summarise instrumented results
         if: always()
         run: |
@@ -635,6 +669,7 @@ jobs:
         with:
           name: device-results
           path: |
+            device-diag/
             device-report.md
             look-verification.txt
             look-internal.txt
@@ -676,7 +711,19 @@ jobs:
             echo
             cat artifacts/automated-android/build-report.md 2>/dev/null || echo "_no automated report_"
             echo
-            cat artifacts/device-results/device-report.md 2>/dev/null || echo "_no device report_"
+            if [ -s artifacts/device-results/device-report.md ]; then
+              cat artifacts/device-results/device-report.md
+            elif [ -s artifacts/device-results/device-diag/summary.txt ]; then
+              # A device run that died before it could write a report still has to say WHY. The
+              # diagnostics captured by the "Capture device diagnostics" step carry the step's exit
+              # code, the result XMLs that were produced, the gradle log tail and logcat.
+              echo "_no device report (the run died before writing one); captured diagnostics:_"
+              echo '```'
+              tail -c 12000 artifacts/device-results/device-diag/summary.txt
+              echo '```'
+            else
+              echo "_no device report_"
+            fi
           } > comment.md
           if [ -n "$PR_NUMBER" ]; then
             gh pr comment "$PR_NUMBER" --repo "${{ github.repository }}" --body-file comment.md

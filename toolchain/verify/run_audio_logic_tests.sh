@@ -31,6 +31,7 @@ SOURCES=(
   "$OUT/stubs/com/ahstudio/audio/master/integration/MasterAudioSettingsStub.kt"
   "$MAIN/com/example/domain/model/AudioEffectsToolState.kt"
   "$MAIN/com/example/domain/model/TimelineModels.kt"
+  "$MAIN/com/example/domain/model/CropSettings.kt"
   "$MAIN/com/example/domain/model/ProjectSettings.kt"
   "$MAIN/com/example/domain/model/ClipMotion.kt"
   "$MAIN/com/ahstudio/animation/math/AnimMath.kt"

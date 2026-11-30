@@ -441,7 +441,9 @@ data class VideoClip(
    * untouched: Undo restores it automatically, the Reverse panel offers "Restore original", and a
    * failed job can never destroy the user's media. Serialized with the project (Moshi default).
    */
-  val reverseSourceUri: String? = null
+  val reverseSourceUri: String? = null,
+  /** Committed crop window; absent in older projects. Live gesture drafts are not persisted here. */
+  val crop: CropSettings? = null
 ) : TimelineClip {
   override val clipId: String get() = id
   override val trackId: String get() = if (trackIndex == 0) "track_main_video" else "track_overlay_$trackIndex"

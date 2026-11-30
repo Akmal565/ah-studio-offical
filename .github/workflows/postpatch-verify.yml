@@ -530,7 +530,16 @@ jobs:
                   # where a native abort or a FATAL EXCEPTION names its cause.
                   picked = []
                   for name, body in logcats:
-                      if any(f.split(":")[0] in name for f in failures):
+                      # The runner names these logcat-<class>-<method>.txt, so match the class and
+                      # the method separately: matching the dotted "class.method" never hits.
+                      hit = False
+                      for entry in failures:
+                          # entry is "<classname>.<method>:\n<detail>"
+                          cls, _, method = entry.split(":")[0].rpartition(".")
+                          if cls.rsplit(".", 1)[-1] in name and method in name:
+                              hit = True
+                              break
+                      if hit:
                           picked.append(f"--- {name} (tail) ---\n" + body[-4000:])
                   if picked:
                       out += ["", "### Device log around the failing tests", "", "```",

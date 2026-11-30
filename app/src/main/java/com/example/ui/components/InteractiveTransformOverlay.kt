@@ -423,6 +423,30 @@ fun InteractiveTransformOverlay(
       // Live interpolated transform for gesture math (the detector is not restarted on updates).
       val currentKf by rememberUpdatedState(kf)
 
+      // Base unscaled size — SAME geometry as the GPU compositor and the export renderer
+      // (GpuCompositionRenderer overlay pass): the media's display aspect contain-fitted into
+      // the canvas aspect, at half the canvas size, times the clip's cropScale. The old fixed
+      // 160x100dp box cropped every overlay (ContentScale.Crop) and disagreed with what the
+      // compositor/export drew — most visibly after switching the canvas to 16:9, where the
+      // canvas-fitted overlay grows far past the stale editor box (perceived as a
+      // disproportionate zoom). naturalRotation-aware: a rot90 phone video displays with
+      // swapped dimensions, exactly like the GPU path's raw-transposed handling.
+      val ovRot = if (overlay.naturalRotation != 0) overlay.naturalRotation else overlay.rotationDegrees
+      val ovTransposed = (ovRot == 90 || ovRot == 270)
+      val ovRawW = if (overlay.width > 0) overlay.width else parentWidthPx.toInt().coerceAtLeast(1)
+      val ovRawH = if (overlay.height > 0) overlay.height else parentHeightPx.toInt().coerceAtLeast(1)
+      val ovDispW = if (ovTransposed) ovRawH else ovRawW
+      val ovDispH = if (ovTransposed) ovRawW else ovRawH
+      val ovMediaAspect = ovDispW.toFloat() / ovDispH.coerceAtLeast(1)
+      val canvasAspect = parentWidthPx / parentHeightPx
+      val ovFitX = if (ovMediaAspect > canvasAspect) 1f else ovMediaAspect / canvasAspect
+      val ovFitY = if (ovMediaAspect > canvasAspect) canvasAspect / ovMediaAspect else 1f
+
+      val baseWidthPx = ovFitX * parentWidthPx * 0.5f * overlay.cropScale
+      val baseHeightPx = ovFitY * parentHeightPx * 0.5f * overlay.cropScale
+      val baseWidthDp = with(density) { baseWidthPx.toDp() }
+      val baseHeightDp = with(density) { baseHeightPx.toDp() }
+
       // Normalized coordinates (-1f..1f) to Screen Center Offset
       val centerXPx = (parentWidthPx / 2f) + (kf.posX * parentWidthPx / 2f)
       val centerYPx = (parentHeightPx / 2f) + (kf.posY * parentHeightPx / 2f)
@@ -561,7 +585,7 @@ fun InteractiveTransformOverlay(
                 }
               },
               onTransformStart = onTransformStart,
-              onTransformEnd = onTransformEnd,
+              onTransformEnd = { onTransformEnd() },
               onTap = {
                 currentOnSelectElement(SelectedTrackElement.Overlay(currentOverlay.id))
               }
@@ -811,7 +835,7 @@ fun InteractiveTransformOverlay(
                 )
               },
               onTransformStart = onTransformStart,
-              onTransformEnd = onTransformEnd,
+              onTransformEnd = { onTransformEnd() },
               onTap = {
                 currentOnSelectElement(SelectedTrackElement.Sticker(currentSticker.id))
               }
@@ -991,7 +1015,7 @@ fun InteractiveTransformOverlay(
                 currentOnUpdateText(clip.copy(posX = newX, posY = newY, scale = newScale, rotation = newRot))
               },
               onTransformStart = onTransformStart,
-              onTransformEnd = onTransformEnd,
+              onTransformEnd = { onTransformEnd() },
               onTap = {
                 currentOnSelectElement(SelectedTrackElement.Text(currentTextClip.id))
               },

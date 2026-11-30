@@ -32,6 +32,7 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 
 SOURCES=(
   # production: pure Kotlin only (no android.* / androidx.* imports)
+  "$MAIN/com/example/domain/model/CropSettings.kt"
   "$MAIN/com/example/domain/model/TimelineModels.kt"
   "$MAIN/com/example/domain/model/ProjectSettings.kt"
   # Preview canvas / clip FIT geometry: the rule that sizes the editor preview and the first clip

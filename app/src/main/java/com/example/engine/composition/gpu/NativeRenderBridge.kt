@@ -16,16 +16,8 @@ data class NativeLayer(
   val transformMatrix: FloatArray? = null,
   /** True only for a live SurfaceTexture / OES id. Compose layers are always GL_TEXTURE_2D. */
   val isExternal: Boolean = false,
-  /**
-   * Fix #1 (REMOVE_BG_OVERLAY_AUDIT_2026-11-18.md, defect P1): true when the layer's source texture
-   * is a `SubjectCutoutStage` cutout FBO in `MODE_TRANSPARENT` (an overlay with active Remove BG
-   * that actually produced a fresh texture this frame). In that case the texture already carries
-   * a correct matte alpha and the `program2D` shader's "video frames arrive with A=0" override
-   * (`color.a = 1.0`) would destroy it, compositing the overlay as a fully opaque quad over the
-   * main track. When true, the Kotlin fallback sets `uPreserveAlpha = 1` so the override is
-   * skipped and the matte survives. The native engine's `FS2D` does not have the override, so this
-   * flag is ignored on the native path.
-   */
+  /** Preserve the processed RGBA texture's alpha (mask, letterbox, opacity or cutout) in the
+   * Kotlin compositor. Native FS2D already does; only raw video input needs alpha normalization. */
   val preserveAlpha: Boolean = false
 )
 

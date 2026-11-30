@@ -1591,6 +1591,12 @@ data class Timeline(
    * Independent of track lanes, source lists (including main-track transitions), and audio. */
   val visualLayerOrder: List<String> = emptyList()
 ) {
+  /** Sources eligible for picture preparation, not the temporal or audio playback list. */
+  fun visibleMediaClips(): List<VideoClip> = buildList {
+    if (trackSettings[TrackType.MAIN_VIDEO]?.isHidden != true) videoClips.filterTo(this) { !it.isHidden }
+    if (trackSettings[TrackType.OVERLAY]?.isHidden != true) overlayClips.filterTo(this) { !it.isHidden }
+  }
+
   val totalDurationMs: Long
     get() {
       val videoDur = videoClips.maxOfOrNull { it.timelineStartMs + it.durationMs } ?: 0L

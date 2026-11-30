@@ -62,9 +62,11 @@ object PreviewLayerPlanner {
     if (!playing) return plan.toList()
 
     val upcoming = buildList {
-      timeline.videoClips
-        .filter { it.isVideo && it.timelineStartMs > posMs && it.timelineStartMs <= posMs + prerollMs }
-        .forEach { add(it.timelineStartMs to it.id) }
+      if (timeline.trackSettings[TrackType.MAIN_VIDEO]?.isHidden != true) {
+        timeline.videoClips
+          .filter { it.isVideo && !it.isHidden && it.timelineStartMs > posMs && it.timelineStartMs <= posMs + prerollMs }
+          .forEach { add(it.timelineStartMs to it.id) }
+      }
       if (timeline.trackSettings[TrackType.OVERLAY]?.isHidden != true) {
         timeline.overlayClips
           .filter { it.isVideo && !it.isHidden && it.timelineStartMs > posMs && it.timelineStartMs <= posMs + prerollMs }

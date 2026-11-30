@@ -130,6 +130,49 @@ object LayerOrdering {
     return timeline.copy(visualLayerOrder = ids.toMutableList().apply { add(to, removeAt(from)) })
   }
 
+  /** True only for stacking or visibility edits (including undo/redo).
+   * Never take the no-seek path for a simultaneous trim, relink, mix or source-list change.
+   */
+  fun isPresentationOnlyEdit(before: Timeline, after: Timeline): Boolean {
+    if (before == after || before.copy(
+        visualLayerOrder = after.visualLayerOrder, videoClips = after.videoClips,
+        overlayClips = after.overlayClips, textClips = after.textClips, stickerClips = after.stickerClips,
+        shapeClips = after.shapeClips, effectClips = after.effectClips, audioClips = after.audioClips,
+        tracks = after.tracks, trackSettings = after.trackSettings
+      ) != after) return false
+
+    fun <T> sameContent(old: List<T>, new: List<T>, exceptVisibility: (T, T) -> Boolean): Boolean =
+      old === new || (old.size == new.size && old.indices.all { i ->
+        old[i] === new[i] || exceptVisibility(old[i], new[i])
+      })
+    if (before.trackSettings !== after.trackSettings && (before.trackSettings.keys != after.trackSettings.keys ||
+        !before.trackSettings.all { (type, a) -> after.trackSettings.getValue(type).let { b -> a.copy(isHidden = b.isHidden) == b } }
+      )) return false
+    // setTrackVisible can materialize implicit tracks. A layout change, lock, mute, solo, etc.
+    // is NOT just a visibility change, even when it arrives in the same emission as a reorder.
+    if (before.tracks !== after.tracks && !sameContent(before.getEffectiveTracks(), after.getEffectiveTracks()) {
+        a, b -> a.copy(isVisible = b.isVisible) == b
+      }) return false
+    fun sameMedia(a: VideoClip, b: VideoClip) = a.copy(isHidden = b.isHidden) == b
+    return sameContent(before.videoClips, after.videoClips, ::sameMedia) &&
+      sameContent(before.overlayClips, after.overlayClips, ::sameMedia) &&
+      sameContent(before.audioClips, after.audioClips) { a, b -> a.copy(isHidden = b.isHidden) == b } &&
+      sameContent(before.textClips, after.textClips) { a, b -> a.copy(isHidden = b.isHidden) == b } &&
+      sameContent(before.stickerClips, after.stickerClips) { a, b -> a.copy(isHidden = b.isHidden) == b } &&
+      sameContent(before.shapeClips, after.shapeClips) { a, b -> a.copy(isHidden = b.isHidden) == b } &&
+      sameContent(before.effectClips, after.effectClips) { a, b -> a.copy(isHidden = b.isHidden) == b }
+  }
+
+  /** Null for an empty or normally drawable project. Only an explicitly hidden stack may export
+   * canvas-only frames without treating missing picture layers as a renderer failure.
+   */
+  fun hiddenStackCanvas(timeline: Timeline): Long? {
+    val layers = visualLayers(timeline)
+    return timeline.canvasBackgroundColor.takeIf {
+      layers.isNotEmpty() && layers.none { it.visible && timeline.trackSettings[it.trackType]?.isHidden != true }
+    }
+  }
+
   /** Legacy callers may still query lanes, but no longer own an independent ordering model. */
   fun lanesInBand(layers: List<ProjectLayer>, band: TrackType): List<ProjectLayer> =
     layers.filter { it.trackType == band }

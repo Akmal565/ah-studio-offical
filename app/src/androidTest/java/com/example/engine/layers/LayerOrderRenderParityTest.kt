@@ -13,6 +13,7 @@ import com.example.engine.composition.graph.SharedCompositionGraph
 import com.example.engine.composition.gpu.EglCore
 import com.example.engine.composition.gpu.GpuCompositionRenderer
 import com.example.engine.export.AsyncFramePipelineEngine
+import com.example.engine.export.ProfessionalExportEngine
 import com.example.engine.export.ExportConfig
 import com.example.engine.export.TestMp4Factory
 import kotlinx.coroutines.runBlocking
@@ -44,13 +45,14 @@ class LayerOrderRenderParityTest {
     }
   }
 
-  private fun preview(timeline: Timeline): Bitmap {
+  private fun preview(timeline: Timeline, useNative: Boolean = true): Bitmap {
     val egl = EglCore(flags = EglCore.FLAG_TRY_GLES3)
     val surface = egl.createOffscreenSurface(width, height)
     egl.makeCurrent(surface)
     val renderer = GpuCompositionRenderer(context)
     try {
       renderer.initGl()
+      renderer.nativeCompositorEnabled = useNative
       val graph = SharedCompositionGraph.evaluate(timeline, timeMs)
       val frame = graph.composedFrame
       assertEquals(LayerOrdering.visualIds(timeline), frame.visualLayerOrder)
@@ -85,6 +87,42 @@ class LayerOrderRenderParityTest {
       egl.releaseSurface(surface)
       egl.release()
     }
+  }
+
+  @Test fun videoInFrontKeepsTheLowerShapeVisibleOutsideItsTransformedQuad() {
+    val source = File(context.cacheDir, "layer-fit-${System.nanoTime()}.mp4")
+    try {
+      TestMp4Factory.write(source, videoMs = 1000, audioMs = null, picture = TestMp4Factory.Picture.GREEN_SCREEN)
+      val clip = VideoClip(id = "movie", name = "Movie", uri = source.absolutePath, cropScale = 0.5f,
+        durationMs = 1000, width = width, height = height)
+      val shape = ShapeClip(id = "under", width = width.toFloat(), height = height.toFloat(),
+        fillColor = 0xFF0000FF, strokeWidth = 0f)
+      val timeline = LayerOrdering.move(Timeline(videoClips = listOf(clip), shapeClips = listOf(shape)), clip.id, 1)
+      for (native in listOf(false, true)) {
+        val picture = preview(timeline, useNative = native)
+        try {
+          assertTrue("missing lower layer", Color.blue(picture.getPixel(width / 8, height / 2)) > 200)
+          assertTrue("missing movie", Color.green(picture.getPixel(width * 9 / 20, height / 2)) > 180)
+        } finally { picture.recycle() }
+      }
+    } finally { source.delete() }
+  }
+
+  @Test fun hidingTheLastLayerExportsTheProjectCanvasNotTheLastPicture() {
+    val source = Timeline(shapeClips = listOf(ShapeClip(id = "blue", fillColor = 0xFF0000FF, durationMs = 5_000)))
+    val engine = TimelineEngine().apply { loadTimeline(source); toggleClipHide("blue") }
+    val output = File(context.cacheDir, "hidden-stack-${System.nanoTime()}.mp4")
+    try {
+      runBlocking {
+        ProfessionalExportEngine(context).export("Canvas", engine.timeline.value,
+          ExportConfig(resolution = Resolution.RES_480P), output, requireAudio = false).getOrThrow()
+      }
+      val picture = decode(output)
+      try {
+        val pixel = picture.getPixel(picture.width / 2, picture.height / 2)
+        assertTrue(Color.red(pixel) < 24 && Color.green(pixel) < 24 && Color.blue(pixel) < 24)
+      } finally { picture.recycle() }
+    } finally { output.delete() }
   }
 
   @Test fun mixedVisualStackReordersInPreviewAndEncodedVideo() {

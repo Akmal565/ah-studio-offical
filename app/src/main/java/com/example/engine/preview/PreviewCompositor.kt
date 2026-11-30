@@ -36,7 +36,6 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -84,8 +83,6 @@ class PreviewCompositor(
   private val callbackHandler = Handler(callbackThread.looper)
   private val imageLoader = Executors.newSingleThreadExecutor { r -> Thread(r, "AH-Preview-Images").apply { isDaemon = true } }
 
-  @Volatile private var timeline: Timeline = Timeline()
-  private val generation = AtomicLong(0L)
   private val released = AtomicBoolean(false)
   private val cancelDecode = AtomicBoolean(false)
 
@@ -99,6 +96,8 @@ class PreviewCompositor(
   private val composition = VideoCompositionEngine(context)
   private val gate = PreviewRenderGate()
   private val decoders = LinkedHashMap<String, HardwareVideoTextureSource>()
+  // Last resolved source for each retained slot, including failed opens. A relink/reshow
+  // must not inherit a previous source's retry count or blacklist. GL thread only.
   private val decoderUris = HashMap<String, String>()
   private val undecodable = HashSet<String>()
   /** GL-thread only: consecutive failed attempts per clip (count to firstFailureAt elapsedRealtime). */
@@ -132,12 +131,11 @@ class PreviewCompositor(
 
   /** Thread-safe. Triggers a redraw of the current position. */
   fun updateTimeline(newTimeline: Timeline) {
-    timeline = newTimeline
-    generation.incrementAndGet()
+    gate.updateTimeline(newTimeline)
   }
 
   fun requestRender() {
-    generation.incrementAndGet()
+    gate.invalidate()
   }
 
   /** Binds the compositor output to a TextureView surface. Call from the UI thread. */
@@ -196,8 +194,7 @@ class PreviewCompositor(
       callbackThread.quitSafely()
     }
     imageLoader.shutdownNow()
-    loadedImages.values.forEach { it.recycle() }
-    loadedImages.clear()
+    loadedImages.keys.toList().forEach { loadedImages.remove(it)?.recycle() }
     imageDims.clear()
     imageRetryAt.clear()
   }
@@ -236,11 +233,12 @@ class PreviewCompositor(
   private fun onVsync() {
     val surface = window ?: return
     val pos = positionMs()
-    if (!gate.shouldRender(pos, GATE_FPS, generation.get())) return
     val started = SystemClock.elapsedRealtimeNanos()
-    surface.makeCurrent()
-    renderFrame(pos)
-    surface.swapBuffers()
+    val presented = gate.renderIfNeeded(pos, GATE_FPS, draw = { snapshot ->
+      surface.makeCurrent()
+      renderFrame(snapshot, pos)
+    }, swap = { !released.get() && surface.swapBuffers() })
+    if (!presented) return
     recordStats(pos, SystemClock.elapsedRealtimeNanos() - started)
     // "GL-thread application completed" + "filtered frame presented" diagnostics for the
     // compositor path. Edge-triggered (1/s): a slider drag must not turn this into a
@@ -248,13 +246,12 @@ class PreviewCompositor(
     val nowMs = SystemClock.elapsedRealtime()
     if (nowMs - lastPresentLogAtMs > 1_000L) {
       lastPresentLogAtMs = nowMs
-      Log.i(TAG, "Compositor presented graded frame pos=${pos}ms frames=$renderedFrames gen=${generation.get()}")
+      Log.i(TAG, "Compositor presented graded frame pos=${pos}ms frames=$renderedFrames")
     }
   }
 
-  private fun renderFrame(pos: Long) {
-    val rend = renderer ?: return
-    val tl = timeline
+  private fun renderFrame(tl: Timeline, pos: Long): Boolean {
+    val rend = checkNotNull(renderer)
     uploadLoadedImages(rend)
 
     // Video/Photo tap-preview: the panel's UNCOMMITTED effect draft is merged into the evaluated
@@ -270,7 +267,7 @@ class PreviewCompositor(
     // layer, at the source time the loop position maps to, so a paused preview and the export see the same
     // background picture.
     val chromaSettings = ChromaKeyResolver.settingsFor(evaluated.activeClip, tl.chromaKey)
-    val chromaBackgroundClip = ChromaKeyResolver.backgroundClip(chromaSettings)
+    val chromaBackgroundClip = evaluated.activeClip?.let { ChromaKeyResolver.backgroundClip(chromaSettings) }
     // A background video is drawn instead of the keyed pixels, so it ranks first in the decoder budget:
     // without it the frame would lose the background the user picked. The budget itself stays at the
     // decoder-manager limit - adding a fifth concurrent hardware decoder is what breaks playback.
@@ -281,20 +278,25 @@ class PreviewCompositor(
     val cutoutParams = SubjectCutoutRegistry.paramsFor(evaluated.activeClip?.id)
     val cutoutBackgroundClip = BgRemoveResolver.backgroundClip(cutoutParams)
     val cutoutBackgroundVideoId = cutoutBackgroundClip?.takeIf { it.isVideo }?.id
-    val keep = PreviewLayerPlanner.videoDecoderPlan(
-      tl,
-      pos,
-      listOfNotNull(chromaBackgroundVideoId, cutoutBackgroundVideoId) + plan.decodeClipIds,
-      isPlaying()
-    )
+    val backgrounds = listOfNotNull(chromaBackgroundVideoId, cutoutBackgroundVideoId)
+    val keep = PreviewLayerPlanner.videoDecoderPlan(tl, pos,
+      backgrounds + plan.decoderPriority(PreviewLayerPlanner.MAX_VIDEO_DECODERS - backgrounds.size), isPlaying())
     PreviewLayerPlanner.evictions(decoders.keys.toList(), keep).forEach(::releaseDecoder)
+    decoderUris.keys.retainAll(keep)
+    decodeFailures.keys.retainAll(keep)
+    undecodable.retainAll(keep)
     val chromaBackgroundFrame = decodeChromaBackgroundFrame(chromaSettings, chromaBackgroundClip, pos)
     val cutoutBackgroundFrame = decodeCutoutBackgroundFrame(cutoutParams, cutoutBackgroundClip, pos)
+
+    for (uri in plan.imageUris) requestImage(uri)
+    // Don't swap a partially assembled stack while a newly shown still is decoding. Image
+    // completion wakes the gate (also on failure); no seek or clock tick is needed.
+    if (plan.imageUris.any { it !in imageTextures && requestedImages.contains(it) }) return false
 
     val decoded = HashMap<String, CompositionRenderGraph.ResolvedLayer>()
     for (req in plan.decodes) {
       if (req.clip.id !in keep || req.clip.id in decoded) continue
-      val source = decoderFor(req.clip) ?: continue
+      val source = decoderFor(req.clip, isMain = req.role == PreviewFramePlan.Role.MAIN) ?: continue
       try {
         if (source.decodeFrame(req.sourceUs, cancelDecode)) {
           decodeFailures.remove(req.clip.id)
@@ -313,7 +315,7 @@ class PreviewCompositor(
         noteDecodeFailure(req.clip.id, req.role == PreviewFramePlan.Role.MAIN, "decode error: ${e.message}")
       }
     }
-    for (uri in plan.imageUris) requestImage(uri)
+    if (plan.decodes.any { it.clip.id in keep && it.clip.id in decodeFailures }) return false // retry pulse already scheduled
     prerollNext(tl, keep)
 
     val assembled = CompositionRenderGraph.assemble(
@@ -323,7 +325,7 @@ class PreviewCompositor(
       drawTextAndStickers = true
     )
     val lookFallback = CompositionLookResolver.timelineFallback(tl)
-    CompositionRenderGraph.present(
+    val report = CompositionRenderGraph.present(
       renderer = rend,
       assembled = assembled,
       viewportWidth = bufferWidth,
@@ -343,6 +345,12 @@ class PreviewCompositor(
       // report: the compositor only runs once a cutout is applied.
       canvasBackgroundColor = tl.canvasBackgroundColor
     )
+    // A transparent, deliberately empty canvas can be just a clear, with no drawable texture.
+    if (report.compositedTexture <= 0 && evaluated.visualIds().isNotEmpty()) {
+      scheduleRetryPulse()
+      return false
+    }
+    return true
   }
 
   /**
@@ -475,23 +483,24 @@ class PreviewCompositor(
     return frame.copy(activeEffects = kept + draftEffect)
   }
 
-  private fun decoderFor(clip: VideoClip): HardwareVideoTextureSource? {
-    if (clip.id in undecodable) return null
+  private fun decoderFor(clip: VideoClip, isMain: Boolean = false): HardwareVideoTextureSource? {
     val uri = resolveUri(clip)
-    decoders[clip.id]?.let { existing ->
-      if (decoderUris[clip.id] == uri) return existing
+    if (decoderUris.put(clip.id, uri) != uri) {
       releaseDecoder(clip.id)
+      decodeFailures.remove(clip.id)
+      undecodable.remove(clip.id)
     }
+    if (clip.id in undecodable) return null
+    decoders[clip.id]?.let { return it }
     if (decoders.size >= PreviewLayerPlanner.MAX_VIDEO_DECODERS) return null
     val source = HardwareVideoTextureSource()
     val ok = source.initialize(context, clip.copy(uri = uri), glHandler = glHandler, decoderHandler = callbackHandler)
     if (!ok) {
       source.release()
-      noteDecodeFailure(clip.id, timeline.videoClips.any { it.id == clip.id }, "open failed: ${source.lastError}")
+      noteDecodeFailure(clip.id, isMain, "open failed: ${source.lastError}")
       return null
     }
     decoders[clip.id] = source
-    decoderUris[clip.id] = uri
     return source
   }
 
@@ -499,7 +508,7 @@ class PreviewCompositor(
   private fun prerollNext(tl: Timeline, keep: List<String>) {
     val id = keep.firstOrNull { it !in decoders && it !in undecodable } ?: return
     val clip = tl.videoClips.firstOrNull { it.id == id } ?: tl.overlayClips.firstOrNull { it.id == id } ?: return
-    val source = decoderFor(clip) ?: return
+    val source = decoderFor(clip, isMain = tl.videoClips.any { it.id == id }) ?: return
     try {
       if (source.decodeFrame(clip.timelineToSourceMs(clip.timelineStartMs) * 1000L, cancelDecode)) {
         decodeFailures.remove(id)
@@ -514,7 +523,6 @@ class PreviewCompositor(
 
   private fun releaseDecoder(id: String) {
     decoders.remove(id)?.let { runCatching { it.release() } }
-    decoderUris.remove(id)
   }
 
   /**
@@ -554,7 +562,7 @@ class PreviewCompositor(
     retryPulsePending = true
     glHandler.postDelayed({
       retryPulsePending = false
-      if (!released.get()) generation.incrementAndGet()
+      if (!released.get()) gate.invalidate()
     }, PreviewDecodeRetryPolicy.RETRY_PULSE_MS)
   }
 
@@ -572,11 +580,13 @@ class PreviewCompositor(
       if (bmp != null && !released.get()) {
         imageDims[uri] = bmp.width to bmp.height
         loadedImages[uri] = bmp
-        generation.incrementAndGet()
+        if (released.get()) loadedImages.remove(uri)?.recycle()
       } else {
+        bmp?.recycle()
         imageRetryAt[uri] = SystemClock.elapsedRealtime()
         requestedImages.remove(uri)
       }
+      gate.invalidate()
     }
   }
 

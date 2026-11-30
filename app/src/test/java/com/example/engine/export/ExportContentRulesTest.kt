@@ -178,6 +178,21 @@ class ExportContentRulesTest {
     assertNull(verdict(ExportContentProbe(frames = emptyList())))
 
   // 12. black / empty output
+  @Test fun intentionalBlackCanvasStillRequiresDecodableFramesAndCannotStandInForWhite() {
+    val onBlack = expect.copy(hiddenStackCanvas = 0xFF000000)
+    val valid = frames(black, black, black)
+    assertNull(verdict(probe(valid), onBlack))
+    // A solid clip may encode below 4 KiB. Only a parsed, timed, decodable file qualifies.
+    assertNull(verdict(ExportContentProbe(fileBytes = 4000, sampleBytes = 2800, frames = valid), onBlack))
+    assertEquals(ExportFailure.FILE_TOO_SMALL, verdict(ExportContentProbe(fileBytes = 4000), onBlack))
+    assertEquals(ExportFailure.FIRST_FRAME_UNDECODABLE, verdict(ExportContentProbe(), onBlack))
+    val empty = FrameAnalyzer.Stats(0.0, 0, 0.0, 0)
+    assertEquals(ExportFailure.ALL_FRAMES_BLACK, verdict(probe(frames(empty, empty, empty)), onBlack))
+    assertEquals(ExportFailure.ALL_FRAMES_BLACK, verdict(probe(frames(black, black, black)),
+      expect.copy(hiddenStackCanvas = 0xFFFFFFFF)))
+    assertEquals(ExportFailure.MIDDLE_FRAME_UNDECODABLE, verdict(probe(frames(black, null, black)), onBlack))
+  }
+
   @Test fun allBlackFramesRejected() =
     assertEquals(ExportFailure.ALL_FRAMES_BLACK, verdict(probe(frames(black, black, black))))
 

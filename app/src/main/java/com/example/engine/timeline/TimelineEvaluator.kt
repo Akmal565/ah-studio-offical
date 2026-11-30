@@ -26,50 +26,20 @@ class TimelineEvaluator {
   private fun evaluateWithTrackingContext(timeline: Timeline, timeMs: Long): TimelineFrameState {
     val posMs = timeMs.coerceAtLeast(0L)
 
-    val isVideoHidden = timeline.trackSettings[TrackType.MAIN_VIDEO]?.isHidden == true
-    val isOverlayHidden = timeline.trackSettings[TrackType.OVERLAY]?.isHidden == true
     val isTextHidden = timeline.trackSettings[TrackType.TEXT]?.isHidden == true
     val isStickerHidden = timeline.trackSettings[TrackType.STICKER]?.isHidden == true
     val isEffectHidden = timeline.trackSettings[TrackType.EFFECT]?.isHidden == true
 
     // 1. Main Video Clip
-    val activeClip = if (!isVideoHidden) {
-      timeline.videoClips.find {
-        !it.isHidden && TimelineClipVisibility.isActiveAt(posMs, it.timelineStartMs, it.durationMs)
-      }
-    } else null
-
+    val activeClip = TimelineClipVisibility.mainAt(timeline, posMs)
     val sourcePosMs = activeClip?.timelineToSourceMs(posMs) ?: 0L
-
-    // 2. Active Transitions
-    var activeTransition: ComposedTransition? = null
-    if (!isVideoHidden) {
-      for (tr in timeline.transitions) {
-        if (tr.clipIndexBefore >= 0 && tr.clipIndexBefore < timeline.videoClips.size - 1) {
-          val clipBefore = timeline.videoClips[tr.clipIndexBefore]
-          val clipAfter = timeline.videoClips[tr.clipIndexBefore + 1]
-          val transitionStart = clipBefore.timelineStartMs + clipBefore.durationMs - (tr.durationMs / 2)
-          val transitionEnd = transitionStart + tr.durationMs
-
-          if (posMs in transitionStart until transitionEnd) {
-            val progress = ((posMs - transitionStart).toFloat() / tr.durationMs).coerceIn(0f, 1f)
-            activeTransition = ComposedTransition(
-              type = tr.type,
-              progress = progress,
-              clipBefore = clipBefore,
-              clipAfter = clipAfter
-            )
-            break
-          }
-        }
-      }
+    val activeTransition = TimelineClipVisibility.transitionAt(timeline, posMs)?.let {
+      ComposedTransition(it.transition.type, it.progress, it.clipBefore, it.clipAfter)
     }
 
-    // 3. Active Overlays (Multi-Track, sorted by trackIndex & timelineStartMs)
-    val overlays = if (!isOverlayHidden) {
-      timeline.overlayClips.filter {
-        !it.isHidden && TimelineClipVisibility.isActiveAt(posMs, it.timelineStartMs, it.durationMs)
-      }.sortedWith(compareBy({ it.trackIndex }, { it.timelineStartMs })).map { clip ->
+    // Active overlays retain their legacy default order until a project specifies a visual stack.
+    val overlays = TimelineClipVisibility.overlaysAt(timeline, posMs)
+      .sortedWith(compareBy({ it.trackIndex }, { it.timelineStartMs })).map { clip ->
         val rel = posMs - clip.timelineStartMs
         val kf = KeyframeInterpolator.interpolate(clip, rel)
         ComposedOverlay(
@@ -93,7 +63,6 @@ class TimelineEvaluator {
           perspective = kf.perspective
         )
       }
-    } else emptyList()
 
     // 4. Active Text Layers
     val texts = if (!isTextHidden) {

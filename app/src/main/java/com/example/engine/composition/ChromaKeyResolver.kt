@@ -105,12 +105,11 @@ object ChromaKeyResolver {
    * Image URIs the export pre-loader must have as GPU textures: the project default plus every clip's own
    * setting, because any of them can be the one the frame draws with.
    */
-  fun imageBackgroundUris(timeline: Timeline): List<String> {
+  fun imageBackgroundUris(timeline: Timeline, visibleMedia: List<VideoClip> = timeline.visibleMediaClips()): List<String> {
     val uris = LinkedHashSet<String>()
     val candidates = buildList {
-      add(timeline.chromaKey)
-      timeline.videoClips.forEach { it.chromaKey?.let(::add) }
-      timeline.overlayClips.forEach { it.chromaKey?.let(::add) }
+      if (visibleMedia.isNotEmpty()) add(timeline.chromaKey)
+      visibleMedia.mapNotNullTo(this) { it.chromaKey }
     }
     for (settings in candidates) {
       if (usesBackgroundMedia(settings) && settings.backgroundType == BACKGROUND_IMAGE) {

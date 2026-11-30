@@ -1,7 +1,13 @@
 package com.example.engine.layers
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.room.Room
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.data.local.AppDatabase
 import com.example.data.local.TimelineSerializer
+import com.example.data.repository.ProjectRepository
+import com.example.engine.composition.graph.SharedCompositionGraph
+import kotlinx.coroutines.runBlocking
 import com.example.domain.model.*
 import com.example.engine.TimelineEngine
 import org.junit.Assert.assertEquals
@@ -108,6 +114,43 @@ class LayerArrangementInstrumentedTest {
     assertEquals(before.visualLayerOrder, loaded.visualLayerOrder)
     assertEquals(LayerOrdering.visualIds(before), LayerOrdering.visualIds(loaded))
     assertTrue(serializer.fromJson("{}").visualLayerOrder.isEmpty())
+  }
+
+  @Test fun hideShowAcrossTypesAndReopenTheStoredProject() {
+    val engine = TimelineEngine().apply { loadTimeline(project().copy(effectClips = listOf(EffectClip(id = "fx")))) }
+    assertTrue(engine.moveLayerToLayer("t1", "v"))
+    assertFalse(engine.moveLayerToLayer("t1", "a-deleted-target"))
+    val order = LayerOrdering.visualIds(engine.timeline.value)
+    for (id in order) {
+      engine.toggleClipHide(id)
+      fun active() = SharedCompositionGraph.evaluate(engine.timeline.value, 500).composedFrame.visualIds()
+      assertEquals(order - id, active())
+      assertTrue(engine.undo()); assertEquals(order, active())
+      assertTrue(engine.redo()); assertEquals(order - id, active())
+      engine.toggleClipHide(id); assertEquals(order, active())
+    }
+    engine.toggleClipHide("s1"); engine.toggleClipHide("image"); engine.toggleClipHide("t2")
+    val expected = engine.timeline.value
+    val context = InstrumentationRegistry.getInstrumentation().targetContext
+    val name = "layers-${System.nanoTime()}.db"
+    fun database() = Room.databaseBuilder(context, AppDatabase::class.java, name).build()
+    try {
+      val writer = database()
+      try { runBlocking {
+        ProjectRepository(writer).saveProject("project", "Layer test", expected.totalDurationMs, "",
+          expected.aspectRatio.label, Resolution.RES_480P.label, 30, expected, isDraft = false, playheadMs = 500)
+      } } finally { writer.close() }
+      val reader = database()
+      try {
+        val row = requireNotNull(runBlocking { ProjectRepository(reader).getProjectById("project") })
+        val pkg = requireNotNull(TimelineSerializer.fromPackageJson(row.timelineJson))
+        val reopened = TimelineEngine().apply { loadTimeline(pkg.timeline) }.timeline.value
+        assertEquals(expected.visualLayerOrder, reopened.visualLayerOrder)
+        assertEquals(order - setOf("s1", "image", "t2"),
+          SharedCompositionGraph.evaluate(reopened, pkg.settings.playheadMs).composedFrame.visualIds())
+        assertEquals(expected, reopened)
+      } finally { reader.close() }
+    } finally { context.deleteDatabase(name) }
   }
 
   @Test fun unrelatedEditDuringDragDoesNotCreateDuplicateReorderHistory() {

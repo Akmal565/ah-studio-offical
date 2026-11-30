@@ -20,21 +20,13 @@ import com.example.engine.audio.AutoDucking
 object TimelineClipQueries {
 
   fun getActiveClipsAt(timeline: Timeline, posMs: Long, fps: Int): TimelineActiveSnapshot {
-    val isVideoHidden = timeline.trackSettings[TrackType.MAIN_VIDEO]?.isHidden == true
-    val isOverlayHidden = timeline.trackSettings[TrackType.OVERLAY]?.isHidden == true
     val isAudioHidden = timeline.trackSettings[TrackType.AUDIO]?.isHidden == true
     val isTextHidden = timeline.trackSettings[TrackType.TEXT]?.isHidden == true
     val isStickerHidden = timeline.trackSettings[TrackType.STICKER]?.isHidden == true
     val isEffectHidden = timeline.trackSettings[TrackType.EFFECT]?.isHidden == true
 
-    val activeVideo = if (!isVideoHidden) {
-      timeline.videoClips.find { !it.isHidden && TimelineClipVisibility.isActiveAt(posMs, it.timelineStartMs, it.durationMs) }
-    } else null
-
-    val activeOverlays = if (!isOverlayHidden) {
-      timeline.overlayClips.filter { !it.isHidden && TimelineClipVisibility.isActiveAt(posMs, it.timelineStartMs, it.durationMs) }
-        .sortedBy { it.trackIndex }
-    } else emptyList()
+    val activeVideo = TimelineClipVisibility.mainAt(timeline, posMs)
+    val activeOverlays = TimelineClipVisibility.overlaysAt(timeline, posMs).sortedBy { it.trackIndex }
 
     val activeAudios = if (!isAudioHidden) {
       timeline.audioClips.filter { !it.isHidden && TimelineClipVisibility.isActiveAt(posMs, it.timelineStartMs, it.durationMs) }
@@ -60,20 +52,7 @@ object TimelineClipQueries {
       }
     } else emptyList()
 
-    var activeTransition = null as com.example.domain.model.Transition?
-    var transitionProgress = 0f
-    var transitionClipBefore: VideoClip? = null
-    var transitionClipAfter: VideoClip? = null
-    if (!isVideoHidden) {
-      val trInfo = getTransitionTimingAt(timeline, posMs)
-      if (trInfo != null) {
-        activeTransition = trInfo.transition
-        transitionProgress = trInfo.progress
-        transitionClipBefore = trInfo.clipBefore
-        transitionClipAfter = trInfo.clipAfter
-      }
-    }
-
+    val cut = getTransitionTimingAt(timeline, posMs)
     return TimelineActiveSnapshot(
       timelinePosMs = posMs,
       primaryVideoClip = activeVideo,
@@ -82,10 +61,10 @@ object TimelineClipQueries {
       activeTextClips = activeTexts,
       activeStickerClips = activeStickers,
       activeEffects = activeEffects,
-      activeTransition = activeTransition,
-      transitionProgress = transitionProgress,
-      transitionClipBefore = transitionClipBefore,
-      transitionClipAfter = transitionClipAfter,
+      activeTransition = cut?.transition,
+      transitionProgress = cut?.progress ?: 0f,
+      transitionClipBefore = cut?.clipBefore,
+      transitionClipAfter = cut?.clipAfter,
       frameIndex = TimelineFrameMath.timeToFrame(posMs, fps),
       fps = fps,
       activeOverlaps = getOverlapsAt(timeline, posMs),
@@ -252,21 +231,8 @@ object TimelineClipQueries {
     return TransitionTimingInfo(tr, start, end, tr.durationMs, progress, clipBefore, clipAfter)
   }
 
-  fun getTransitionTimingAt(timeline: Timeline, posMs: Long): TransitionTimingInfo? {
-    for (tr in timeline.transitions) {
-      if (tr.clipIndexBefore >= 0 && tr.clipIndexBefore < timeline.videoClips.size - 1) {
-        val clipBefore = timeline.videoClips[tr.clipIndexBefore]
-        val clipAfter = timeline.videoClips[tr.clipIndexBefore + 1]
-        val start = clipBefore.timelineStartMs + clipBefore.durationMs - (tr.durationMs / 2)
-        val end = start + tr.durationMs
-        if (posMs in start until end) {
-          val progress = ((posMs - start).toFloat() / tr.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
-          return TransitionTimingInfo(tr, start, end, tr.durationMs, progress, clipBefore, clipAfter)
-        }
-      }
-    }
-    return null
-  }
+  fun getTransitionTimingAt(timeline: Timeline, posMs: Long): TransitionTimingInfo? =
+    TimelineClipVisibility.transitionAt(timeline, posMs)
 
   fun getEffectiveAudioVolumeAt(timeline: Timeline, clip: AudioClip, posMs: Long): Float {
     val trackSettings = timeline.trackSettings[TrackType.AUDIO]

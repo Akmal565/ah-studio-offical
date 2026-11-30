@@ -728,6 +728,10 @@ fun EditorScreen(
           onUpdateOverlay = { viewModel.timelineEngine.updateOverlayClip(it) },
           onUpdateText = { viewModel.timelineEngine.updateTextClip(it) },
           onUpdateSticker = { viewModel.timelineEngine.updateStickerClip(it) },
+          // ONE undo transaction per whole drag / pinch / rotate gesture: the gesture engine
+          // opens it on the first real movement and closes it when the fingers lift.
+          onTransformStart = { viewModel.timelineEngine.beginElementTransformGesture() },
+          onTransformEnd = { viewModel.timelineEngine.endElementTransformGesture() },
           onDeleteClip = { viewModel.timelineEngine.deleteClips(setOf(it)) },
           onDuplicateClip = { viewModel.timelineEngine.duplicateClips(setOf(it)) },
           onEditText = { clip ->
@@ -1640,6 +1644,8 @@ fun EditorScreen(
           onUpdateOverlay = { viewModel.timelineEngine.updateOverlayClip(it) },
           onUpdateText = { viewModel.timelineEngine.updateTextClip(it) },
           onUpdateSticker = { viewModel.timelineEngine.updateStickerClip(it) },
+          onTransformStart = { viewModel.timelineEngine.beginElementTransformGesture() },
+          onTransformEnd = { viewModel.timelineEngine.endElementTransformGesture() },
           onDeleteClip = { viewModel.timelineEngine.deleteClips(setOf(it)) },
           onDuplicateClip = { viewModel.timelineEngine.duplicateClips(setOf(it)) },
           onEditText = { clip ->
@@ -2055,6 +2061,8 @@ fun VideoPreviewSurface(
   onUpdateOverlay: (VideoClip) -> Unit = {},
   onUpdateText: (TextClip) -> Unit = {},
   onUpdateSticker: (StickerClip) -> Unit = {},
+  onTransformStart: () -> Unit = {},
+  onTransformEnd: () -> Unit = {},
   onDeleteClip: (String) -> Unit = {},
   onDuplicateClip: (String) -> Unit = {},
   onEditText: ((TextClip) -> Unit)? = null,
@@ -2602,6 +2610,8 @@ fun VideoPreviewSurface(
           onUpdateText = onUpdateText,
           onUpdateOverlay = onUpdateOverlay,
           onUpdateSticker = onUpdateSticker,
+          onTransformStart = onTransformStart,
+          onTransformEnd = onTransformEnd,
           onDeleteClip = onDeleteClip,
           onDuplicateClip = onDuplicateClip,
           onEditText = onEditText,

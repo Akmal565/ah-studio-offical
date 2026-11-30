@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -58,6 +59,7 @@ import com.example.domain.model.TextClip
 import com.example.domain.model.VideoClip
 import com.example.engine.KeyframeInterpolator
 import com.example.engine.SelectedTrackElement
+import com.example.engine.gestures.TransformGestureMath
 import com.example.engine.composition.StickerDisplayMetrics
 import com.example.engine.composition.StickerLayerRenderer
 import com.example.engine.composition.StickerUserTransform
@@ -77,124 +79,262 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Direct Manipulation Touch Gesture Detector.
+ * Direct Manipulation Touch Gesture Detector — the ONE gesture engine for every preview element
+ * (video/PIP overlays, stickers/elements, text).
  *
- * Strict gesture separation:
- * - 1-Finger Drag: ONLY updates position (pan). Scale and rotation are strictly unchanged.
- *   Uses inverse rotation/scale matrix mapping so drag delta is 1:1 with screen pixels.
- * - 2-Finger Pinch/Twist: ONLY updates scale and rotation with deadband thresholds.
- * - Single-Tap: selects element.
- * - Double-Tap: opens editor.
+ * Strict gesture separation, driven by an explicit per-gesture state machine
+ * (`PRESSING -> DRAGGING -> MULTI`), reset on every gesture end so no state can ever stick:
+ *
+ * - 1-Finger Drag: ONLY updates position (pan); scale and rotation are strictly unchanged.
+ *   The delta is read per pointer (never mixed across pointers) and mapped local -> screen with
+ *   the element's SIGNED layer scale + visual rotation (`TransformGestureMath`), so the object
+ *   tracks the finger 1:1 at any preview size, any element zoom, flip or committed rotation.
+ * - 2-Finger Pinch/Twist: ONLY updates scale and rotation (optionally angle-snapped), around the
+ *   gesture FOCAL POINT, with pointer-ID tracking: any membership change (finger added, lifted
+ *   or replaced) re-baselines WITHOUT emitting, so a finger swap can never jump the object.
+ *   Sub-threshold deltas are accumulated and flushed, so slow pinches still scale.
+ * - Single-Tap selects the element; Double-Tap opens the editor. The tap is consumed so the
+ *   parent canvas never misreads an element tap as a deselect or a preview zoom.
+ * - Every real transform opens exactly ONE undo transaction (`onTransformStart` / `onTransformEnd`).
  *
  * All drag events are consumed so parent views never scroll or zoom accidentally.
  */
 suspend fun PointerInputScope.detectElementTouchGestures(
-  /** Read once per gesture (not per detector): rotation changes while the detector stays alive. */
+  /** Read every event (not once per detector): the visual rotation changes while a gesture runs. */
   rotationDegreesProvider: () -> Float,
   parentWidthPx: Float,
   parentHeightPx: Float,
   onSelect: () -> Unit,
   onMoveDelta: (deltaNormX: Float, deltaNormY: Float) -> Unit,
-  onTwoFingerTransform: ((scaleFactor: Float, rotationDeltaDeg: Float) -> Unit)? = null,
+  onTwoFingerTransform: ((scaleFactor: Float, rotationDeltaDeg: Float, focalNormX: Float, focalNormY: Float) -> Unit)? = null,
+  onTransformStart: (() -> Unit)? = null,
+  onTransformEnd: ((didTransform: Boolean) -> Unit)? = null,
   onTap: (() -> Unit)? = null,
-  onDoubleTap: (() -> Unit)? = null
+  onDoubleTap: (() -> Unit)? = null,
+  /**
+   * Fills the scratch array with the element's CURRENT geometry so gesture maths can map
+   * local <-> parent coordinates exactly (see [TransformGestureMath.GEO_*] index layout):
+   * center in parent px, local half extents, SIGNED layer scale per axis (carries the flip).
+   * Refreshed per event, because scale/rotation/position all move DURING a gesture.
+   * null = unit scale, axis-aligned, full-parent geometry (rotation-only text boxes).
+   */
+  elementGeometryProvider: ((FloatArray) -> Unit)? = null,
+  /** Optional two-finger angle snapping interval in degrees; 0 (default) = off. */
+  rotationSnapDegrees: Float = 0f
 ) {
   var lastTapTime = 0L
 
   awaitEachGesture {
-    // Refresh the rotation for THIS gesture: a rotate handle may have changed it since the
-    // detector (keyed on element identity only) was started.
-    val rotationDegrees = rotationDegreesProvider()
-    val rad = Math.toRadians(rotationDegrees.toDouble())
-    val cosVal = cos(rad).toFloat()
-    val sinVal = sin(rad).toFloat()
+    // Gesture-local scratch: one allocation per gesture, never per pointer event.
+    val geo = FloatArray(TransformGestureMath.GEO_SIZE)
+    val out = FloatArray(2)
 
-    val down = awaitFirstDown(requireUnconsumed = false)
+    awaitFirstDown(requireUnconsumed = false)
 
-    var isDrag = false
+    // Gesture state machine. PHASE_PRESSING = finger down, under slop (tap candidate).
+    // PHASE_DRAGGING = one finger past slop, moving the object. PHASE_MULTI = two+ fingers.
+    var phase = PHASE_PRESSING
+    var transformStarted = false
     var totalDragDist = 0f
     val touchSlop = viewConfiguration.touchSlop
+    val downTime = System.currentTimeMillis()
+
+    // Two-finger baseline state — the EXACT pointer ids that form the current spread, so a
+    // lifted/replaced finger re-baselines instead of feeding its geometry into the old pair.
+    var pinchId0 = -1L
+    var pinchId1 = -1L
     var prevDist = 0f
     var prevAngle = 0f
-    val downTime = System.currentTimeMillis()
+
+    // Sub-threshold accumulators: a slow pinch emits nothing per event, but the accumulated
+    // change is flushed the moment either deadband is crossed (the old per-event gate silently
+    // dropped slow pinches — the object felt frozen).
+    var accumScale = 1f
+    var accumRotDeg = 0f
+    var cumRotDeg = 0f
+    var emittedRotDeg = 0f
 
     do {
       val event = awaitPointerEvent()
-      val pressedPointers = event.changes.filter { it.pressed }
-      val pointerCount = pressedPointers.size
+      val changes = event.changes
 
-      if (pointerCount == 1) {
-        // SINGLE FINGER: MOVE ONLY (Position update only, never scale or rotate)
-        val change = pressedPointers[0]
-        val localDelta = change.position - change.previousPosition
-        val dragDist = hypot(localDelta.x, localDelta.y)
-        totalDragDist += dragDist
+      // Refresh the element mapping for THIS event: scale, position and rotation all change
+      // while a gesture runs (pinch -> drag in one touch), a per-gesture snapshot drifts.
+      val rotationDegrees = rotationDegreesProvider()
+      val rad = Math.toRadians(rotationDegrees.toDouble())
+      val cosVal = cos(rad).toFloat()
+      val sinVal = sin(rad).toFloat()
+      var centerX = parentWidthPx / 2f
+      var centerY = parentHeightPx / 2f
+      var halfW = parentWidthPx / 2f
+      var halfH = parentHeightPx / 2f
+      var scaleX = 1f
+      var scaleY = 1f
+      if (elementGeometryProvider != null) {
+        elementGeometryProvider.invoke(geo)
+        centerX = geo[TransformGestureMath.GEO_CENTER_X]
+        centerY = geo[TransformGestureMath.GEO_CENTER_Y]
+        halfW = geo[TransformGestureMath.GEO_HALF_WIDTH]
+        halfH = geo[TransformGestureMath.GEO_HALF_HEIGHT]
+        scaleX = geo[TransformGestureMath.GEO_SCALE_X]
+        scaleY = geo[TransformGestureMath.GEO_SCALE_Y]
+      }
 
-        if (totalDragDist > touchSlop) {
-          if (!isDrag) {
-            isDrag = true
+      // Pressed pointers, indexed loop (no per-event list allocation).
+      var pressed = 0
+      var c0: PointerInputChange? = null
+      var c1: PointerInputChange? = null
+      for (i in changes.indices) {
+        val c = changes[i]
+        if (c.pressed) {
+          if (pressed == 0) c0 = c else if (pressed == 1) c1 = c
+          pressed++
+        }
+      }
+
+      if (pressed == 1) {
+        val change = c0!!
+        if (phase == PHASE_MULTI) {
+          // 2 -> 1: continue dragging with the remaining finger. Its delta is its OWN movement
+          // since the previous event, so re-anchoring is jump-free; reset the pinch baseline.
+          phase = PHASE_DRAGGING
+          pinchId0 = -1L
+          pinchId1 = -1L
+          prevDist = 0f
+          prevAngle = 0f
+          accumScale = 1f
+          accumRotDeg = 0f
+        }
+        val dx = change.position.x - change.previousPosition.x
+        val dy = change.position.y - change.previousPosition.y
+        val dragDist = hypot(dx, dy)
+        if (phase == PHASE_PRESSING) {
+          totalDragDist += dragDist
+          if (totalDragDist > touchSlop) {
+            phase = PHASE_DRAGGING
             onSelect()
           }
         }
-
-        if (isDrag && (localDelta.x != 0f || localDelta.y != 0f)) {
+        if (phase == PHASE_DRAGGING && (dx != 0f || dy != 0f)) {
           change.consume()
-          // Convert from rotated local space back to parent screen space
-          val screenDx = (localDelta.x * cosVal - localDelta.y * sinVal)
-          val screenDy = (localDelta.x * sinVal + localDelta.y * cosVal)
-
-          val deltaNormX = (screenDx * 2f) / parentWidthPx
-          val deltaNormY = (screenDy * 2f) / parentHeightPx
-          onMoveDelta(deltaNormX, deltaNormY)
+          if (!transformStarted) {
+            transformStarted = true
+            onTransformStart?.invoke()
+          }
+          // Local layer space -> parent screen -> normalized pose units (1:1 with the finger).
+          TransformGestureMath.mapLocalDeltaToScreen(dx, dy, scaleX, scaleY, cosVal, sinVal, out)
+          TransformGestureMath.screenDeltaToNormalized(out[0], out[1], parentWidthPx, parentHeightPx, out)
+          onMoveDelta(out[0], out[1])
         }
-        prevDist = 0f
-        prevAngle = 0f
-      } else if (pointerCount >= 2 && onTwoFingerTransform != null) {
-        // TWO FINGERS: SCALE & ROTATE ONLY
-        if (!isDrag) {
-          isDrag = true
-          onSelect()
+      } else if (pressed >= 2) {
+        val p1 = c0!!
+        val p2 = c1!!
+        // Consume in EVERY multi-pointer case — including locked elements without a transform
+        // callback — so fingers landing on an element never fall through to the parent canvas
+        // as an accidental preview zoom/pan.
+        for (i in changes.indices) {
+          val c = changes[i]
+          if (c.pressed) c.consume()
         }
-        val p1 = pressedPointers[0]
-        val p2 = pressedPointers[1]
-        val dx = p2.position.x - p1.position.x
-        val dy = p2.position.y - p1.position.y
-        val currentDist = hypot(dx, dy)
-        val currentAngle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
-
-        if (prevDist > 10f) {
-          val scaleFactor = currentDist / prevDist
-          val rotDelta = currentAngle - prevAngle
-
-          val significantZoom = abs(scaleFactor - 1f) > 0.003f
-          val significantRot = abs(rotDelta) > 1.0f
-
-          if (significantZoom || significantRot) {
-            onTwoFingerTransform(scaleFactor, if (significantRot) rotDelta else 0f)
+        val id0 = p1.id.value
+        val id1 = p2.id.value
+        val dist = TransformGestureMath.pointerSpread(p1.position.x, p1.position.y, p2.position.x, p2.position.y)
+        val angle = Math.toDegrees(
+          atan2((p2.position.y - p1.position.y).toDouble(), (p2.position.x - p1.position.x).toDouble())
+        ).toFloat()
+        val pairChanged = phase != PHASE_MULTI || id0 != pinchId0 || id1 != pinchId1
+        if (onTwoFingerTransform != null) {
+          if (phase != PHASE_MULTI) {
+            phase = PHASE_MULTI
+            if (!transformStarted) {
+              onSelect()
+              transformStarted = true
+              onTransformStart?.invoke()
+            }
+            // The first multi event only establishes the baseline — never emits.
+          } else if (pairChanged) {
+            // Finger lifted/replaced mid-gesture: re-baseline to the NEW pair without emitting
+            // (the old spread belongs to a different pair of pointers — emitting it would jump).
+          } else if (
+            prevDist > TransformGestureMath.PINCH_BASELINE_MIN_PX &&
+            dist > TransformGestureMath.PINCH_BASELINE_MIN_PX
+          ) {
+            accumScale *= dist / prevDist
+            accumRotDeg += TransformGestureMath.angleDeltaDegrees(angle, prevAngle)
+            if (
+              abs(accumScale - 1f) > TransformGestureMath.SCALE_FLUSH_THRESHOLD ||
+              abs(accumRotDeg) > TransformGestureMath.ROTATION_FLUSH_THRESHOLD_DEG
+            ) {
+              // Gesture focal point: midpoint of the two fingers, mapped local -> parent ->
+              // normalized pose units, so the picture stays under the fingers while scaling.
+              TransformGestureMath.mapLocalPointToScreen(
+                (p1.position.x + p2.position.x) / 2f,
+                (p1.position.y + p2.position.y) / 2f,
+                centerX, centerY, halfW, halfH, scaleX, scaleY, cosVal, sinVal, out
+              )
+              TransformGestureMath.screenPointToNormalized(out[0], out[1], parentWidthPx, parentHeightPx, out)
+              cumRotDeg += accumRotDeg
+              val flushRot: Float
+              if (rotationSnapDegrees > 0f) {
+                // Snap the CUMULATIVE rotation to the grid: emitted deltas compensate back to
+                // the nearest multiple, so the object rests exactly on a snap line.
+                val target = TransformGestureMath.snapDegrees(cumRotDeg, rotationSnapDegrees)
+                flushRot = target - emittedRotDeg
+                emittedRotDeg = target
+              } else {
+                flushRot = accumRotDeg
+              }
+              onTwoFingerTransform(accumScale, flushRot, out[0], out[1])
+              accumScale = 1f
+              accumRotDeg = 0f
+            }
           }
         }
-        prevDist = currentDist
-        prevAngle = currentAngle
-        pressedPointers.forEach { it.consume() }
+        pinchId0 = id0
+        pinchId1 = id1
+        prevDist = dist
+        prevAngle = angle
       }
-    } while (event.changes.any { it.pressed })
 
-    // Handle Tap vs Drag
-    if (!isDrag && totalDragDist <= touchSlop) {
-      val now = System.currentTimeMillis()
-      if (now - downTime < 400L) {
-        onSelect()
-        if (onDoubleTap != null && (now - lastTapTime < 350L)) {
-          onDoubleTap()
-          lastTapTime = 0L
-        } else {
-          lastTapTime = now
-          onTap?.invoke()
+      var anyPressed = false
+      for (i in changes.indices) {
+        if (changes[i].pressed) {
+          anyPressed = true
+          break
         }
       }
-    }
+      if (!anyPressed) {
+        // ACTION_UP / ACTION_CANCEL for every pointer: close the gesture. A cancelled gesture
+        // commits what was applied so far (a half-drag) instead of leaving the transaction open.
+        if (transformStarted) {
+          onTransformEnd?.invoke(true)
+        }
+        if (phase == PHASE_PRESSING && totalDragDist <= touchSlop) {
+          val now = System.currentTimeMillis()
+          if (now - downTime < 400L) {
+            // Consume the UP so the parent's deselect / preview-zoom tap detectors stay quiet.
+            for (i in changes.indices) {
+              changes[i].consume()
+            }
+            onSelect()
+            if (onDoubleTap != null && (now - lastTapTime < 350L)) {
+              onDoubleTap()
+              lastTapTime = 0L
+            } else {
+              lastTapTime = now
+              onTap?.invoke()
+            }
+          }
+        }
+      }
+    } while (anyPressed)
   }
 }
+
+/** Gesture state machine phases used by [detectElementTouchGestures]. */
+private const val PHASE_PRESSING = 0
+private const val PHASE_DRAGGING = 1
+private const val PHASE_MULTI = 2
 
 /**
  * Touch-Based Interactive Transformation Canvas.
@@ -214,6 +354,10 @@ fun InteractiveTransformOverlay(
   onUpdateSticker: (StickerClip) -> Unit,
   onDeleteClip: (String) -> Unit,
   onDuplicateClip: (String) -> Unit,
+  /** Opens the ONE undo transaction for a whole transform gesture (drag / pinch / rotate / handle). */
+  onTransformStart: () -> Unit = {},
+  /** Closes it; commits one undo step only when the gesture actually changed the timeline. */
+  onTransformEnd: () -> Unit = {},
   onEditText: ((TextClip) -> Unit)? = null,
   getOverlayPlayer: ((String) -> androidx.media3.exoplayer.ExoPlayer?)? = null,
   /**
@@ -279,36 +423,31 @@ fun InteractiveTransformOverlay(
       // Live interpolated transform for gesture math (the detector is not restarted on updates).
       val currentKf by rememberUpdatedState(kf)
 
-      // Base unscaled size — SAME geometry as the GPU compositor and the export renderer
-      // (GpuCompositionRenderer overlay pass): the media's display aspect contain-fitted into
-      // the canvas aspect, at half the canvas size, times the clip's cropScale. The old fixed
-      // 160x100dp box cropped every overlay (ContentScale.Crop) and disagreed with what the
-      // compositor/export drew — most visibly after switching the canvas to 16:9, where the
-      // canvas-fitted overlay grows far past the stale editor box (perceived as a
-      // disproportionate zoom). naturalRotation-aware: a rot90 phone video displays with
-      // swapped dimensions, exactly like the GPU path's raw-transposed handling.
-      val ovRot = if (overlay.naturalRotation != 0) overlay.naturalRotation else overlay.rotationDegrees
-      val ovTransposed = (ovRot == 90 || ovRot == 270)
-      val ovRawW = if (overlay.width > 0) overlay.width else parentWidthPx.toInt().coerceAtLeast(1)
-      val ovRawH = if (overlay.height > 0) overlay.height else parentHeightPx.toInt().coerceAtLeast(1)
-      val ovDispW = if (ovTransposed) ovRawH else ovRawW
-      val ovDispH = if (ovTransposed) ovRawW else ovRawH
-      val ovMediaAspect = ovDispW.toFloat() / ovDispH.coerceAtLeast(1)
-      val canvasAspect = parentWidthPx / parentHeightPx
-      val ovFitX = if (ovMediaAspect > canvasAspect) 1f else ovMediaAspect / canvasAspect
-      val ovFitY = if (ovMediaAspect > canvasAspect) canvasAspect / ovMediaAspect else 1f
-
-      val baseWidthPx = ovFitX * parentWidthPx * 0.5f * overlay.cropScale
-      val baseHeightPx = ovFitY * parentHeightPx * 0.5f * overlay.cropScale
-      val baseWidthDp = with(density) { baseWidthPx.toDp() }
-      val baseHeightDp = with(density) { baseHeightPx.toDp() }
-
       // Normalized coordinates (-1f..1f) to Screen Center Offset
       val centerXPx = (parentWidthPx / 2f) + (kf.posX * parentWidthPx / 2f)
       val centerYPx = (parentHeightPx / 2f) + (kf.posY * parentHeightPx / 2f)
 
       val centerXDp = with(density) { centerXPx.toDp() }
       val centerYDp = with(density) { centerYPx.toDp() }
+
+      // Live geometry for the gesture detector's local <-> parent mapping. Refreshed on every
+      // recomposition (i.e. on every transform write), read per pointer event: the object moves
+      // WHILE the gesture runs, so a per-gesture snapshot would drift out from under the finger.
+      val overlayGeometry = remember(overlay.id) { FloatArray(TransformGestureMath.GEO_SIZE) }
+      overlayGeometry[TransformGestureMath.GEO_CENTER_X] = centerXPx
+      overlayGeometry[TransformGestureMath.GEO_CENTER_Y] = centerYPx
+      overlayGeometry[TransformGestureMath.GEO_HALF_WIDTH] = baseWidthPx / 2f
+      overlayGeometry[TransformGestureMath.GEO_HALF_HEIGHT] = baseHeightPx / 2f
+      // EXACTLY the layer scale the preview graphicsLayer applies (uniform kf.scale, the same
+      // 3D depth factor, the flip riding on the sign) — the drag delta mapping must cancel the
+      // very transform the pointer coordinates were measured through.
+      val overlayDepthScale = if (kf.has3D && kf.depthZ != 0f) {
+        kf.perspective / (kf.perspective - kf.depthZ).coerceAtLeast(0.1f)
+      } else 1f
+      overlayGeometry[TransformGestureMath.GEO_SCALE_X] = kf.scale * overlayDepthScale *
+        (if (overlay.flipHorizontal) -1f else 1f)
+      overlayGeometry[TransformGestureMath.GEO_SCALE_Y] = kf.scale * overlayDepthScale *
+        (if (overlay.flipVertical) -1f else 1f)
 
       Box(
         modifier = Modifier
@@ -361,9 +500,13 @@ fun InteractiveTransformOverlay(
             // on every transform callback, so a pinch applied exactly one increment and then died
             // (the restarted detector waits in awaitFirstDown for a NEW touch).
             detectElementTouchGestures(
-              rotationDegreesProvider = { currentKf.rotation },
+              // Visual rotation of the layer = keyframe rotation + the Flip-tool committed
+              // rotation. The old provider missed clip.rotationDegrees, so the drag delta was
+              // un-rotated by the wrong angle whenever the Rotate ops were used.
+              rotationDegreesProvider = { currentKf.rotation + currentOverlay.rotationDegrees },
               parentWidthPx = parentWidthPx,
               parentHeightPx = parentHeightPx,
+              elementGeometryProvider = { out -> System.arraycopy(overlayGeometry, 0, out, 0, TransformGestureMath.GEO_SIZE) },
               onSelect = {
                 currentOnSelectElement(SelectedTrackElement.Overlay(currentOverlay.id))
               },
@@ -388,26 +531,37 @@ fun InteractiveTransformOverlay(
                   currentOnUpdateOverlay(clip.copy(cropOffsetX = newX, cropOffsetY = newY))
                 }
               },
-              onTwoFingerTransform = if (overlay.isLocked) null else { scaleFactor, rotDelta ->
+              onTwoFingerTransform = if (overlay.isLocked) null else { scaleFactor, rotDelta, focalX, focalY ->
                 val clip = currentOverlay
                 val rel = currentPosMsState - clip.timelineStartMs
                 val activeKf = clip.keyframes.find { abs(it.timeMs - rel) <= 150L }
                 if (activeKf != null) {
                   val updatedKeyframes = clip.keyframes.map { kfItem ->
                     if (kfItem.id == activeKf.id) {
-                      val newScaleX = (kfItem.scaleX * scaleFactor).coerceIn(0.15f, 8.0f)
-                      val newScaleY = (kfItem.scaleY * scaleFactor).coerceIn(0.15f, 8.0f)
-                      val newRot = (kfItem.rotation + rotDelta) % 360f
-                      kfItem.copy(scaleX = newScaleX, scaleY = newScaleY, rotation = newRot)
+                      kfItem.copy(
+                        // Scale around the gesture focal point: the pose AT the fingers stays
+                        // under them instead of the picture drifting out from the pinch.
+                        posX = TransformGestureMath.focalScaledPosition(focalX, kfItem.posX, scaleFactor).coerceIn(-1.8f, 1.8f),
+                        posY = TransformGestureMath.focalScaledPosition(focalY, kfItem.posY, scaleFactor).coerceIn(-1.8f, 1.8f),
+                        scaleX = (kfItem.scaleX * scaleFactor).coerceIn(0.15f, 8.0f),
+                        scaleY = (kfItem.scaleY * scaleFactor).coerceIn(0.15f, 8.0f),
+                        rotation = (kfItem.rotation + rotDelta) % 360f
+                      )
                     } else kfItem
                   }
                   currentOnUpdateOverlay(clip.copy(keyframes = updatedKeyframes))
                 } else {
                   val newScale = (clip.cropScale * scaleFactor).coerceIn(0.15f, 8.0f)
+                  val newX = TransformGestureMath.focalScaledPosition(focalX, clip.cropOffsetX, scaleFactor).coerceIn(-1.8f, 1.8f)
+                  val newY = TransformGestureMath.focalScaledPosition(focalY, clip.cropOffsetY, scaleFactor).coerceIn(-1.8f, 1.8f)
                   val newRot = ((clip.rotationDegrees + rotDelta) % 360f).toInt()
-                  currentOnUpdateOverlay(clip.copy(cropScale = newScale, rotationDegrees = newRot))
+                  currentOnUpdateOverlay(
+                    clip.copy(cropScale = newScale, cropOffsetX = newX, cropOffsetY = newY, rotationDegrees = newRot)
+                  )
                 }
               },
+              onTransformStart = onTransformStart,
+              onTransformEnd = onTransformEnd,
               onTap = {
                 currentOnSelectElement(SelectedTrackElement.Overlay(currentOverlay.id))
               }
@@ -511,12 +665,19 @@ fun InteractiveTransformOverlay(
           baseWidthPx = baseWidthPx,
           baseHeightPx = baseHeightPx,
           scale = kf.scale,
-          rotation = kf.rotation,
+          // Same composed rotation the preview graphicsLayer applies (keyframe + Flip-tool ops);
+          // passing only kf.rotation left the selection box and its handles misaligned with the
+          // rendered element and made the corner-handle scale/rotate maths use wrong corners.
+          rotation = kf.rotation + overlay.rotationDegrees,
           onDelete = { onDeleteClip(overlay.id) },
           onDuplicate = { onDuplicateClip(overlay.id) },
           onReset = {
+            onTransformStart()
             onUpdateOverlay(overlay.copy(cropScale = 1.0f, rotationDegrees = 0))
+            onTransformEnd()
           },
+          onTransformStart = onTransformStart,
+          onTransformEnd = onTransformEnd,
           onTransformHandleDrag = { deltaScale, deltaRotation ->
             val clip = currentOverlay
             val newScale = (clip.cropScale * deltaScale).coerceIn(0.15f, 8.0f)
@@ -571,6 +732,21 @@ fun InteractiveTransformOverlay(
       val centerXDp = with(density) { centerXPx.toDp() }
       val centerYDp = with(density) { centerYPx.toDp() }
 
+      // Live geometry for the gesture detector (see the overlay site comment): refreshed per
+      // recomposition, read per pointer event. The sticker layer chain is
+      // scale(animState.scale) x rotate x [3D depth scale], so the pointer coordinates the
+      // detector receives were measured through exactly that product.
+      val stickerGeometry = remember(sticker.id) { FloatArray(TransformGestureMath.GEO_SIZE) }
+      val stickerDepthScale = if (animState.perspective > 0f && animState.depthZ != 0f) {
+        animState.perspective / (animState.perspective - animState.depthZ).coerceAtLeast(0.1f)
+      } else 1f
+      stickerGeometry[TransformGestureMath.GEO_CENTER_X] = centerXPx
+      stickerGeometry[TransformGestureMath.GEO_CENTER_Y] = centerYPx
+      stickerGeometry[TransformGestureMath.GEO_HALF_WIDTH] = baseWidthPx / 2f
+      stickerGeometry[TransformGestureMath.GEO_HALF_HEIGHT] = baseHeightPx / 2f
+      stickerGeometry[TransformGestureMath.GEO_SCALE_X] = animState.scale * stickerDepthScale
+      stickerGeometry[TransformGestureMath.GEO_SCALE_Y] = animState.scale * stickerDepthScale
+
       Box(
         modifier = Modifier
           .offset(
@@ -607,6 +783,7 @@ fun InteractiveTransformOverlay(
               rotationDegreesProvider = { currentAnimState.rotation },
               parentWidthPx = parentWidthPx,
               parentHeightPx = parentHeightPx,
+              elementGeometryProvider = { out -> System.arraycopy(stickerGeometry, 0, out, 0, TransformGestureMath.GEO_SIZE) },
               onSelect = {
                 currentOnSelectElement(SelectedTrackElement.Sticker(currentSticker.id))
               },
@@ -621,16 +798,20 @@ fun InteractiveTransformOverlay(
                   )
                 )
               },
-              onTwoFingerTransform = if (sticker.isLocked) null else { scaleFactor, rotDelta ->
+              onTwoFingerTransform = if (sticker.isLocked) null else { scaleFactor, rotDelta, focalX, focalY ->
                 currentOnUpdateSticker(
                   StickerUserTransform.applyScaleRotation(
                     currentSticker,
                     scaleFactor,
                     rotDelta,
-                    currentPosMsState
+                    currentPosMsState,
+                    focalX,
+                    focalY
                   )
                 )
               },
+              onTransformStart = onTransformStart,
+              onTransformEnd = onTransformEnd,
               onTap = {
                 currentOnSelectElement(SelectedTrackElement.Sticker(currentSticker.id))
               }
@@ -663,8 +844,12 @@ fun InteractiveTransformOverlay(
           onDelete = { onDeleteClip(sticker.id) },
           onDuplicate = { onDuplicateClip(sticker.id) },
           onReset = {
+            onTransformStart()
             onUpdateSticker(sticker.copy(scale = 1.0f, rotation = 0f))
+            onTransformEnd()
           },
+          onTransformStart = onTransformStart,
+          onTransformEnd = onTransformEnd,
           onTransformHandleDrag = { deltaScale, deltaRotation ->
             currentOnUpdateSticker(
               StickerUserTransform.applyScaleRotation(
@@ -756,6 +941,17 @@ fun InteractiveTransformOverlay(
       val centerXDp = with(density) { centerXPx.toDp() }
       val centerYDp = with(density) { centerYPx.toDp() }
 
+      // Live geometry for the gesture detector (see the overlay site comment). The text touch
+      // box is sized to the RENDERED bounds (the text's scale is already inside the measured
+      // size) and only rotates, so the layer scale is exactly 1 on both axes.
+      val textGeometry = remember(textClip.id) { FloatArray(TransformGestureMath.GEO_SIZE) }
+      textGeometry[TransformGestureMath.GEO_CENTER_X] = centerXPx
+      textGeometry[TransformGestureMath.GEO_CENTER_Y] = centerYPx
+      textGeometry[TransformGestureMath.GEO_HALF_WIDTH] = currentWidthPx / 2f
+      textGeometry[TransformGestureMath.GEO_HALF_HEIGHT] = currentHeightPx / 2f
+      textGeometry[TransformGestureMath.GEO_SCALE_X] = 1f
+      textGeometry[TransformGestureMath.GEO_SCALE_Y] = 1f
+
       // Touch Target Bounding Box positioned at exact text coordinates
       Box(
         modifier = Modifier
@@ -772,6 +968,7 @@ fun InteractiveTransformOverlay(
               rotationDegreesProvider = { currentTextBounds.rotation },
               parentWidthPx = parentWidthPx,
               parentHeightPx = parentHeightPx,
+              elementGeometryProvider = { out -> System.arraycopy(textGeometry, 0, out, 0, TransformGestureMath.GEO_SIZE) },
               onSelect = {
                 currentOnSelectElement(SelectedTrackElement.Text(currentTextClip.id))
               },
@@ -782,14 +979,19 @@ fun InteractiveTransformOverlay(
                 val newY = (clip.posY + deltaNormY).coerceIn(-1.8f, 1.8f)
                 currentOnUpdateText(clip.copy(posX = newX, posY = newY))
               },
-              onTwoFingerTransform = if (textClip.isLocked) null else { scaleFactor, rotDelta ->
+              onTwoFingerTransform = if (textClip.isLocked) null else { scaleFactor, rotDelta, focalX, focalY ->
                 val clip = currentTextClip
                 // Raised upper bound from 10.0f to 50.0f so the boundary box keeps
                 // growing with the text instead of stalling at a fixed ceiling.
                 val newScale = (clip.scale * scaleFactor).coerceIn(0.15f, 50.0f)
                 val newRot = if (rotDelta != 0f) (clip.rotation + rotDelta) % 360f else clip.rotation
-                currentOnUpdateText(clip.copy(scale = newScale, rotation = newRot))
+                // Scale around the gesture focal point, matching the overlay/sticker behaviour.
+                val newX = TransformGestureMath.focalScaledPosition(focalX, clip.posX, scaleFactor).coerceIn(-1.8f, 1.8f)
+                val newY = TransformGestureMath.focalScaledPosition(focalY, clip.posY, scaleFactor).coerceIn(-1.8f, 1.8f)
+                currentOnUpdateText(clip.copy(posX = newX, posY = newY, scale = newScale, rotation = newRot))
               },
+              onTransformStart = onTransformStart,
+              onTransformEnd = onTransformEnd,
               onTap = {
                 currentOnSelectElement(SelectedTrackElement.Text(currentTextClip.id))
               },
@@ -823,6 +1025,8 @@ fun InteractiveTransformOverlay(
           onDuplicate = {
             currentOnDuplicateClip(textClip.id)
           },
+          onTransformStart = onTransformStart,
+          onTransformEnd = onTransformEnd,
           onResizeDrag = { deltaScale ->
             val clip = currentTextClip
             val newScale = (clip.scale * deltaScale).coerceIn(0.15f, 50.0f)
@@ -861,6 +1065,9 @@ private fun TextFourCornerControlsBox(
   onEdit: () -> Unit,
   onDelete: () -> Unit,
   onDuplicate: () -> Unit,
+  /** Opens/closes the ONE undo transaction while a corner handle is being dragged. */
+  onTransformStart: () -> Unit = {},
+  onTransformEnd: () -> Unit = {},
   onResizeDrag: (deltaScale: Float) -> Unit,
   onTransformHandleDrag: (deltaScale: Float, deltaRotation: Float) -> Unit
 ) {
@@ -1021,6 +1228,7 @@ private fun TextFourCornerControlsBox(
         .pointerInput(Unit) {
           detectDragGestures(
             onDragStart = { offset ->
+              onTransformStart()
               blTouchXPx = liveRawBlX + offset.x
               blTouchYPx = liveRawBlY + offset.y
               val dx = blTouchXPx - liveCenterXPx
@@ -1040,7 +1248,9 @@ private fun TextFourCornerControlsBox(
                 onResizeDrag(deltaScale)
               }
               blTouchDist = currentDist
-            }
+            },
+            onDragEnd = { onTransformEnd() },
+            onDragCancel = { onTransformEnd() }
           )
         }
         .testTag("text_handle_resize_button")
@@ -1073,6 +1283,7 @@ private fun TextFourCornerControlsBox(
         .pointerInput(Unit) {
           detectDragGestures(
             onDragStart = { offset ->
+              onTransformStart()
               brTouchXPx = liveRawBrX + offset.x
               brTouchYPx = liveRawBrY + offset.y
               val dx = brTouchXPx - liveCenterXPx
@@ -1098,7 +1309,9 @@ private fun TextFourCornerControlsBox(
 
               brTouchDist = currentDist
               brTouchAngle = currentAngle
-            }
+            },
+            onDragEnd = { onTransformEnd() },
+            onDragCancel = { onTransformEnd() }
           )
         }
         .testTag("text_handle_copy_button")
@@ -1130,6 +1343,9 @@ private fun TransformHandlesBox(
   onDelete: () -> Unit,
   onDuplicate: () -> Unit,
   onReset: () -> Unit,
+  /** Opens/closes the ONE undo transaction while the corner transform handle is dragged. */
+  onTransformStart: () -> Unit = {},
+  onTransformEnd: () -> Unit = {},
   onTransformHandleDrag: (deltaScale: Float, deltaRotation: Float) -> Unit
 ) {
   val density = LocalDensity.current
@@ -1288,6 +1504,7 @@ private fun TransformHandlesBox(
         .pointerInput(Unit) {
           detectDragGestures(
             onDragStart = { offset ->
+              onTransformStart()
               touchPointXPx = liveBrX + offset.x
               touchPointYPx = liveBrY + offset.y
               val dx = touchPointXPx - liveCenterXPx
@@ -1313,7 +1530,9 @@ private fun TransformHandlesBox(
 
               lastTouchDist = currentDist
               lastTouchAngle = currentAngle
-            }
+            },
+            onDragEnd = { onTransformEnd() },
+            onDragCancel = { onTransformEnd() }
           )
         }
         .testTag("handle_transform_button")

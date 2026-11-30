@@ -676,6 +676,45 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     }
   }
 
+  // --- Direct-manipulation gesture transactions (Crop/Transform touch engine) -----------------
+  //
+  // The preview elements (overlay / PIP, sticker, text) are moved, pinched and rotated through
+  // dozens of timeline writes per second while a finger moves. Writing each of those through
+  // `recordHistory` would flood the 50-step undo stack; writing none of them (the old behaviour
+  // of `updateOverlayClip` / `updateStickerClip`) made Undo skip the move entirely. The gesture
+  // detector therefore opens ONE transaction on the first real movement of a gesture and closes
+  // it when the fingers lift: one gesture = one undo step, matching the established
+  // begin/commit continuous-action contract above.
+
+  /**
+   * Opens one undo transaction for a preview-element transform gesture (drag / pinch / rotate /
+   * handle drag). Targets the currently selected clip when there is one. Nested or duplicate
+   * calls while a transaction is already active are no-ops (see `beginTransaction`).
+   */
+  fun beginElementTransformGesture() {
+    val clipId = when (val selected = _selectedElement.value) {
+      is SelectedTrackElement.Video -> selected.clipId
+      is SelectedTrackElement.Overlay -> selected.clipId
+      is SelectedTrackElement.Text -> selected.clipId
+      is SelectedTrackElement.Sticker -> selected.clipId
+      else -> null
+    }
+    beginContinuousAction(
+      TimelineActionType.TRANSFORM_ELEMENT,
+      TimelineActionType.TRANSFORM_ELEMENT.displayName,
+      clipId
+    )
+  }
+
+  /**
+   * Closes the transform-gesture transaction opened by [beginElementTransformGesture]. Commits
+   * one undo step when the gesture actually changed the timeline; a gesture that moved nothing
+   * (a pinch with no emitted delta) commits nothing.
+   */
+  fun endElementTransformGesture(success: Boolean = true) {
+    endContinuousAction(success)
+  }
+
   fun cancelContinuousAction() {
     withStateLock {
       val reverted = actionManager.cancelTransaction()

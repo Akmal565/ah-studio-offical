@@ -48,7 +48,9 @@ enum class TimelineActionType(val displayName: String) {
   GENERIC_EDIT("Timeline Edit"),
   REVERSE_VIDEO("Reverse Video"),
   /** Background removal switched on/off, or the persistent matte result of a still image changed. */
-  BG_REMOVAL("Background Removal")
+  BG_REMOVAL("Background Removal"),
+  /** One whole drag / pinch / rotate gesture on a preview element = exactly one undo step. */
+  TRANSFORM_ELEMENT("Transform")
 }
 
 data class TimelineAction(

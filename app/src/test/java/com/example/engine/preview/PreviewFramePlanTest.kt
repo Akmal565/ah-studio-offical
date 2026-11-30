@@ -3,6 +3,8 @@ package com.example.engine.preview
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import com.example.domain.model.Timeline
+import com.example.domain.model.Transition
+import com.example.engine.timeline.TimelineClipVisibility
 import com.example.domain.model.TransitionType
 import com.example.domain.model.VideoClip
 import com.example.engine.composition.ComposedFrame
@@ -51,6 +53,17 @@ class PreviewFramePlanTest {
     assertEquals(listOf(2_000_000L, 1_000_000L), plan.decodes.map { it.sourceUs })
     assertEquals(listOf(PreviewFramePlan.Role.MAIN, PreviewFramePlan.Role.OVERLAY), plan.decodes.map { it.role })
     assertTrue(plan.imageUris.isEmpty())
+  }
+
+  @Test fun bringingAPipForwardAlsoChangesPriorityWhenTheCodecBudgetIsFull() {
+    val main = clip("main", 0, 1000)
+    val pips = listOf("a", "b", "c", "d").map { overlay(clip(it, 0, 1000), 0) }
+    val base = frame(0, main, overlays = pips)
+    fun keep(f: ComposedFrame) = PreviewLayerPlanner.videoDecoderPlan(Timeline(), 0,
+      PreviewFramePlan.of(f).decoderPriority(4), playing = false, maxDecoders = 4)
+    assertEquals(listOf("main", "d", "c", "b"), keep(base))
+    assertEquals(listOf("main", "a", "d", "c"),
+      keep(base.copy(visualLayerOrder = listOf("main", "b", "c", "d", "a"))))
   }
 
   @Test
@@ -158,21 +171,74 @@ class PreviewFramePlanTest {
     assertEquals(listOf("b", "ov"), midB)
     val onA = PreviewFramePlan.clipsVisibleAt(timeline, 100).map { it.id }
     assertEquals(listOf("a"), onA)
-    // Past the end: falls back to the last main clip.
+    // A gap is canvas, not the last main picture.
     val tail = PreviewFramePlan.clipsVisibleAt(timeline, 9_999).map { it.id }
-    assertEquals(listOf("c"), tail)
+    assertTrue(tail.isEmpty())
   }
 
   @Test
   fun renderGateRedrawsOnNewFrameOrGeneration() {
     val gate = PreviewRenderGate()
-    assertTrue(gate.shouldRender(0, 30, 0))
-    assertFalse(gate.shouldRender(20, 30, 0))
-    assertTrue(gate.shouldRender(34, 30, 0))
-    assertTrue(gate.shouldRender(34, 30, 1))
-    assertFalse(gate.shouldRender(34, 30, 1))
+    fun present(pos: Long) = gate.renderIfNeeded(pos, 30, { true }, { true })
+    assertTrue(present(0))
+    assertFalse(present(20))
+    assertTrue(present(34))
     gate.invalidate()
-    assertTrue(gate.shouldRender(34, 30, 1))
+    assertTrue(present(34))
+    assertFalse(present(34))
+  }
+
+  @Test fun editDuringDrawNeverSubmitsThatSceneAndFailedSwapsAreRetried() {
+    val main = clip("video", 0, 1000)
+    val before = Timeline(videoClips = listOf(main))
+    val hidden = before.copy(videoClips = listOf(main.copy(isHidden = true)))
+    val gate = PreviewRenderGate()
+    gate.updateTimeline(before)
+    assertFalse(gate.renderIfNeeded(500, 30, { snap ->
+      assertEquals(main, TimelineClipVisibility.mainAt(snap, 500))
+      gate.updateTimeline(hidden) // editor publishes while decoding the old snapshot
+      true
+    }, { error("obsolete scene was submitted") }))
+    fun drawHidden(snapshot: Timeline): Boolean {
+      assertTrue(TimelineClipVisibility.mainAt(snapshot, 500) == null)
+      return true
+    }
+    assertFalse(gate.renderIfNeeded(500, 30, ::drawHidden, { false }))
+    assertTrue(gate.renderIfNeeded(500, 30, ::drawHidden, { true }))
+    assertFalse(gate.renderIfNeeded(500, 30, { error("held frame was not cached") }, { true }))
+    // Show again without seeking or advancing a frame. Same-scene async arrivals are not lost.
+    gate.updateTimeline(before)
+    assertTrue(gate.renderIfNeeded(500, 30, { assertEquals(before, it); gate.invalidate(); true }, { true }))
+    assertTrue(gate.renderIfNeeded(500, 30, { true }, { true }))
+  }
+
+  @Test fun awaitingAnImageOrDecoderDoesNotSubmitAPartialHeldFrame() {
+    val gate = PreviewRenderGate()
+    assertFalse(gate.renderIfNeeded(500, 30, { false }, { error("partial picture submitted") }))
+    assertFalse(gate.renderIfNeeded(500, 30, { error("busy wait") }, { true }))
+    gate.invalidate() // upload or decode retry is ready, at the identical playhead
+    assertTrue(gate.renderIfNeeded(500, 30, { true }, { true }))
+    assertFalse(gate.renderIfNeeded(500, 30, { error("already submitted") }, { true }))
+  }
+
+  @Test fun hiddenTransitionSidesAreNeitherSampledNorPinnedByPreviewOrExport() {
+    val a = clip("a", 0, 1000)
+    val b = clip("b", 1000, 1000)
+    val visible = Timeline(videoClips = listOf(a, b), transitions = listOf(Transition(clipIndexBefore = 0,
+      type = TransitionType.FADE, durationMs = 400)))
+    for (pos in listOf(900L, 1100L)) {
+      assertTrue(TimelineClipVisibility.transitionAt(visible, pos) != null)
+      for (id in listOf("a", "b")) {
+        val t = visible.copy(videoClips = visible.videoClips.map { it.copy(isHidden = it.id == id) })
+        val transition = TimelineClipVisibility.transitionAt(t, pos)
+        assertTrue(transition == null)
+        val evaluated = frame(pos, TimelineClipVisibility.mainAt(t, pos), transition = transition?.let {
+          ComposedTransition(it.transition.type, it.progress, it.clipBefore, it.clipAfter)
+        })
+        assertFalse(id in PreviewFramePlan.of(evaluated).decodeClipIds)
+        assertFalse(com.example.engine.composition.CompositionRenderGraph.layersOf(evaluated).any { it.clip.id == id })
+      }
+    }
   }
 
   @Test
@@ -198,7 +264,7 @@ class PreviewFramePlanTest {
   @Test
   fun hiddenMediaDoesNotBlockOtherVisibleLayerSources() {
     val timeline = Timeline(videoClips = listOf(clip("hiddenMain", 0, 1000).copy(isHidden = true)),
-      overlayClips = listOf(clip("shown", 0, 1000), clip("hiddenPip", 0, 1000).copy(isHidden = true)))
+      overlayClips = listOf(clip("shown", 0, 1000), clip("hiddenPip", 0, 1000, uri = "stock://hidden").copy(isHidden = true)))
     assertEquals(listOf("shown"), PreviewFramePlan.clipsVisibleAt(timeline, 600).map { it.id })
     assertTrue(PreviewFramePlan.canComposite(timeline, 600) { it.id == "shown" })
   }

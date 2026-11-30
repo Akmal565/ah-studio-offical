@@ -154,15 +154,16 @@ object ExportValidator {
     expectedDimensions: Pair<Int, Int>? = null,
     sampleFrames: Boolean = true,
     expectedRotation: Int = 0,
-    pipelineFailure: String? = null
+    pipelineFailure: String? = null,
+    hiddenStackCanvas: Long? = null
   ): ExportValidationResult {
     val expectations = ExportExpectations(
       expectedDurationMs = expectedDurationMs, requireAudio = requireAudio,
       expectedDimensions = expectedDimensions, expectedRotation = expectedRotation,
-      fallbackFrameRate = config.frameRate.fps, checkFrames = sampleFrames
+      fallbackFrameRate = config.frameRate.fps, checkFrames = sampleFrames, hiddenStackCanvas = hiddenStackCanvas
     )
     val probe = try {
-      probe(file, sampleFrames, pipelineFailure)
+      probe(file, sampleFrames, pipelineFailure, hiddenStackCanvas)
     } catch (t: Throwable) {
       Log.e(TAG, "Unexpected error validating ${file.absolutePath}", t)
       return ExportValidationResult(false, "MP4 validation failed (${t.javaClass.simpleName}: ${t.message ?: "unknown parsing error"})", failure = ExportFailure.CONTAINER_UNREADABLE)
@@ -195,9 +196,9 @@ object ExportValidator {
    * Returns no failure when nothing could be decoded - an unreadable file is a different failure,
    * reported by [validate], and must not be misreported as black frames.
    */
-  fun checkDecodedFrames(file: File): FrameCheckResult {
+  fun checkDecodedFrames(file: File, hiddenStackCanvas: Long? = null): FrameCheckResult {
     val probe = try {
-      probe(file, sampleFrames = true, pipelineFailure = null)
+      probe(file, sampleFrames = true, pipelineFailure = null, hiddenStackCanvas = hiddenStackCanvas)
     } catch (t: Throwable) {
       Log.w(TAG, "Decoded-frame check skipped: ${t.javaClass.simpleName}: ${t.message}")
       return FrameCheckResult(null, 0, 0, "frames could not be probed")
@@ -208,15 +209,18 @@ object ExportValidator {
     val detail = stats.joinToString(prefix = "${stats.size} frame(s), $black black: ", separator = " | ") {
       "p99=${it.p99Luma} stddev=${"%.1f".format(it.stdDevLuma)} mean=${"%.1f".format(it.meanLuma)}"
     }
-    val failure = if (black == stats.size) ExportFailure.ALL_FRAMES_BLACK else null
+    val failure = if (black == stats.size && !ExportContentRules.expectedBlackCanvas(hiddenStackCanvas)) ExportFailure.ALL_FRAMES_BLACK else null
     return FrameCheckResult(failure, stats.size, black, detail)
   }
 
-  private fun probe(file: File, sampleFrames: Boolean, pipelineFailure: String?): ExportContentProbe {
+  private fun probe(file: File, sampleFrames: Boolean, pipelineFailure: String?, hiddenStackCanvas: Long?): ExportContentProbe {
     if (!file.exists()) return ExportContentProbe(fileExists = false, pipelineFailure = pipelineFailure)
     val fileBytes = file.length()
-    // Too small to hold an MP4: let the rules reject it without opening any decoder.
-    if (fileBytes <= ExportContentRules.MIN_FILE_BYTES) return ExportContentProbe(fileBytes = fileBytes, pipelineFailure = pipelineFailure)
+    // A short solid canvas can legitimately encode below the normal size floor. Probe it in
+    // full; the rules require actual decoded samples, not merely an MP4 header.
+    if (fileBytes <= 0 || (fileBytes <= ExportContentRules.MIN_FILE_BYTES && hiddenStackCanvas == null)) {
+      return ExportContentProbe(fileBytes = fileBytes, pipelineFailure = pipelineFailure)
+    }
 
     val boxes = try { Mp4BoxScanner.scan(file) } catch (_: Throwable) { null }
     val extractor = MediaExtractor()
@@ -567,7 +571,8 @@ class ProfessionalExportEngine(private val context: Context) {
       val encoded = pipeline.activePlan?.let { it.width to it.height } ?: dimensions
       // 1080p and below must match the requested canvas exactly; 2K/4K may use a capability fallback size.
       val expectedDims = if (max(dimensions.first, dimensions.second) <= 1920) dimensions else encoded
-      val validation = ExportValidator.validate(rendered, config, plan.durationMs, requireAudio && hasAudio, expectedDims)
+      val validation = ExportValidator.validate(rendered, config, plan.durationMs, requireAudio && hasAudio, expectedDims,
+        hiddenStackCanvas = com.example.engine.layers.LayerOrdering.hiddenStackCanvas(timeline))
       Log.i(tag, "[VALIDATION_RESULT] valid=${validation.valid} message=${validation.message} duration=${validation.durationMs}ms videoCodec=${validation.videoCodec} audioCodec=${validation.audioCodec} res=${validation.width}x${validation.height}")
       Log.i(tag, "[EXPORT_TIMING] render=${System.currentTimeMillis() - renderStartMs}ms validation=${System.currentTimeMillis() - validateStartMs}ms")
       if (!validation.valid) {

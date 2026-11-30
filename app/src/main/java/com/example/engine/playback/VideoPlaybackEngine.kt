@@ -267,7 +267,7 @@ class VideoPlaybackEngine(
   val isScrubbing: Boolean get() = isScrubbingMode
   val isTrimPreview: Boolean get() = isTrimPreviewMode
 
-  val previewCompositor = SingleClockPreviewCompositor(context)
+  val previewCompositor = SingleClockPreviewCompositor(context) { clip -> proxyEngine?.getProxyUri(clip) ?: clip.uri }
   private val overlayPlayers = ConcurrentHashMap<String, ExoPlayer>()
   private val overlayLoadedUris = ConcurrentHashMap<String, String>()
   private val audioTrackPlayers = ConcurrentHashMap<String, ExoPlayer>()
@@ -466,6 +466,9 @@ class VideoPlaybackEngine(
       if (_compositorActive.value) teardownCompositor()
       return
     }
+    // Publish before any disk-backed playability probe. A decode already in flight must see
+    // the new scene at submission, even if deciding whether to switch modes takes a frame.
+    if (_compositorActive.value) compositor?.updateTimeline(currentTimeline)
     // Self-heal a leaked draft flag: a draft can be removed from OUTSIDE the Effects panel
     // (Layers-drawer clip delete, undo, project load) with no code path clearing the flag, and a
     // stale flag would force the compositor on forever with an empty draft - the preview then
@@ -556,10 +559,7 @@ class VideoPlaybackEngine(
       sourcesPlayable = sourcesPlayable,
       requiresPixelEffects = requiresComposition
     )
-    if (wanted == active) {
-      if (wanted) compositor?.updateTimeline(currentTimeline)
-      return
-    }
+    if (wanted == active) return
     // Render-mode transition diagnostic: name the gate that decided, so a failing-vs-working
     // trace comparison shows WHY the preview switched (or did not switch) to the compositor.
     Log.i(
@@ -615,10 +615,10 @@ class VideoPlaybackEngine(
     // onMainLayerUndecodable and latch the failure. The overlay release below already followed
     // this rule; the main player was the one decoder still held.
     setVideoTrackDisabled(player, true)
-    // Free the overlay decoders BEFORE the compositor opens its own: both claim MediaCodec slots,
-    // and starting the compositor while the overlay players still run starved its first decode -
-    // which used to trip onMainLayerUndecodable and latch the failure.
-    releaseOverlayPlayers()
+    // The legacy picture decoders belong to the single-clock preview, not the overlay audio
+    // players. Release those codecs on their owner threads and leave audible overlays running.
+    previewCompositor.release()
+    if (PreviewCompositorPolicy.shouldAllocateOverlayExoPlayer()) releaseOverlayPlayers()
     c.updateTimeline(currentTimeline)
     compositorSurfaces.lastOrNull()?.let { c.attachSurface(it.texture, it.width, it.height) }
     compositor = c
@@ -634,7 +634,7 @@ class VideoPlaybackEngine(
   private fun exitCompositorMode() {
     val hadPresentedFrames = compositor?.stats?.value?.renderedFrames ?: 0L
     teardownCompositor()
-    releaseOverlayPlayers()
+    if (PreviewCompositorPolicy.shouldAllocateOverlayExoPlayer()) releaseOverlayPlayers()
     applyMainVideoTrackMode()
     lastMedia3GraphSignature = null
     boundMainGrading = null
@@ -1750,7 +1750,7 @@ class VideoPlaybackEngine(
         it.isVideo && !it.isHidden &&
           PreviewLayerPlanner.inWindow(it.timelineStartMs, it.durationMs, posMs, PreviewLayerPlanner.PLAYER_PREROLL_MS) &&
           (!audioOnly || (it.hasAudio && PreviewMixPolicy.clipGain(it, currentTimeline, TrackType.OVERLAY) > 0f)) &&
-          isPlayableInPlayer(it.uri)
+          isPlayableInPlayer(proxyEngine?.getProxyUri(it) ?: it.uri)
       }
       val activeIds = activeOverlays.map { it.id }.toSet()
       overlayPlayers.keys.toList().filter { it !in activeIds }.forEach { id ->
@@ -1978,6 +1978,25 @@ class VideoPlaybackEngine(
   }
 
   fun updateTimeline(timeline: Timeline) {
+    val previous = currentTimeline
+    if (com.example.engine.layers.LayerOrdering.isPresentationOnlyEdit(previous, timeline)) {
+      currentTimeline = timeline
+      _activeClip.value = findClipAt(currentPosMs)
+      engineController.replaceTimelineWithoutSeeking(timeline)
+      // The playability gate also considers synthetic sources outside the playhead window.
+      if (previous.videoClips !== timeline.videoClips || previous.overlayClips !== timeline.overlayClips ||
+        previous.trackSettings != timeline.trackSettings) {
+        lastPlayableProbeAtElapsedMs = 0L
+      }
+      // Enters/exits if required; otherwise publishes this snapshot to the running GL thread.
+      val wasCompositing = _compositorActive.value
+      refreshCompositorMode()
+      if (wasCompositing == _compositorActive.value && (!wasCompositing || previous.overlayClips !== timeline.overlayClips)) {
+        syncOverlayPlayers(currentPosMs)
+      }
+      if (previous.audioClips !== timeline.audioClips) syncAudioTrackPlayers(currentPosMs)
+      return
+    }
     // Structural edits can relink media without changing IDs, or replace an empty project with
     // generated layers (both have an empty visible-media key). Never reuse the old verdict.
     lastPlayableProbeAtElapsedMs = 0L
@@ -2088,6 +2107,7 @@ class VideoPlaybackEngine(
   fun suspendPreviewForExport() {
     previewSuspendedForExport = true
     pause()
+    previewCompositor.release()
     releaseOverlayPlayers()
     audioEffectsProcessors.clear()
     audioTrackPlayers.values.forEach { p ->
@@ -2197,7 +2217,7 @@ class VideoPlaybackEngine(
   fun replaceAudioEffectsTimeline(timeline: Timeline) {
     currentTimeline = timeline
     _activeClip.value = findClipAt(currentPosMs)
-    engineController.replaceAudioEffectsTimeline(timeline)
+    engineController.replaceTimelineWithoutSeeking(timeline)
     for (clip in timeline.audioClips) audioEffectsProcessors[clip.id]?.setClipState(clip.audioEffectTool)
     for (clip in timeline.overlayClips) audioEffectsProcessors[clip.id]?.setClipState(clip.audioEffectTool)
   }

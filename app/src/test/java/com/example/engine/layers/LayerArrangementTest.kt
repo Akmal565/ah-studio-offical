@@ -113,6 +113,38 @@ class LayerArrangementTest {
     assertEquals(resolved, LayerOrdering.visualIds(before.copy()))
   }
 
+  @Test fun hideShowAndOrderMayRefreshWithoutSeekingButStructuralAndMixEditsCannot() {
+    val t = project().copy(effectClips = listOf(EffectClip(id = "fx")))
+    val moved = LayerOrdering.move(t, "v", Int.MAX_VALUE)
+    val ids = LayerOrdering.buildLayers(t).map { it.id }
+    for (id in ids) {
+      val hidden = com.example.engine.timeline.TimelineClipVisibility.toggle(moved, id)
+      assertEquals(listOf(id), LayerOrdering.buildLayers(hidden).filterNot { it.visible }.map { it.id })
+      assertEquals(moved.visualLayerOrder, hidden.visualLayerOrder)
+      assertTrue(LayerOrdering.isPresentationOnlyEdit(moved, hidden))
+      assertTrue(LayerOrdering.isPresentationOnlyEdit(hidden, moved)) // undo/show
+      assertEquals(moved, com.example.engine.timeline.TimelineClipVisibility.toggle(hidden, id))
+    }
+    assertTrue(moved === com.example.engine.timeline.TimelineClipVisibility.toggle(moved, "deleted"))
+    assertTrue(LayerOrdering.isPresentationOnlyEdit(t, moved))
+    assertTrue(LayerOrdering.isPresentationOnlyEdit(t, t.copy(trackSettings = t.trackSettings +
+      (TrackType.TEXT to TrackSettings(TrackType.TEXT, isHidden = true)))))
+    assertFalse(LayerOrdering.isPresentationOnlyEdit(t, t))
+    for (different in listOf(moved.copy(videoClips = t.videoClips.map { it.copy(durationMs = 123) }),
+      moved.copy(textClips = t.textClips.reversed()), moved.copy(overlayClips = emptyList()),
+      moved.copy(videoClips = t.videoClips.map { it.copy(uri = "new.mp4") }),
+      moved.copy(trackSettings = t.trackSettings + (TrackType.MAIN_VIDEO to TrackSettings(TrackType.MAIN_VIDEO, isMuted = true))))) {
+      assertFalse(LayerOrdering.isPresentationOnlyEdit(t, different))
+    }
+  }
+
+  @Test fun canvasOnlyExceptionRequiresAnExplicitlyHiddenStack() {
+    val t = Timeline(textClips = listOf(TextClip(id = "t", isHidden = true)))
+    assertEquals(t.canvasBackgroundColor, LayerOrdering.hiddenStackCanvas(t))
+    assertTrue(LayerOrdering.hiddenStackCanvas(t.copy(shapeClips = listOf(ShapeClip(id = "visible")))) == null)
+    assertTrue(LayerOrdering.hiddenStackCanvas(Timeline()) == null)
+  }
+
   @Test fun hiddenLayersKeepTheirStackPosition() {
     val before = project().copy(stickerClips = listOf(StickerClip(id = "hidden", isHidden = true)))
     val next = LayerOrdering.move(before, "hidden", 0)

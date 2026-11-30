@@ -24,22 +24,31 @@ CP="$KOTLIN_HOME/lib/kotlinx-coroutines-core-jvm.jar"
   "$MAIN/com/ahstudio/animation/speed/SpeedPresets.kt" \
   "$MAIN/com/example/domain/model/AudioEffectsToolState.kt" \
   "$MAIN/com/example/domain/model/TimelineModels.kt" \
+  "$MAIN/com/example/domain/model/CropSettings.kt" \
   "$MAIN/com/example/domain/model/ProjectSettings.kt" \
   "$MAIN/com/example/domain/model/ClipMotion.kt" \
+  "$MAIN/com/example/engine/TimelineSnapshots.kt" \
   "$MAIN/com/example/engine/SelectedTrackElement.kt" \
   "$MAIN/com/example/engine/timeline/TimelineSelection.kt" \
   "$MAIN/com/example/engine/timeline/TimelineTrackLocks.kt" \
+  "$MAIN/com/example/engine/crop/CropDraftRegistry.kt" \
   "$MAIN/com/example/engine/layers/LayerOrdering.kt" \
   "$MAIN/com/example/engine/history/TimelineActionManager.kt" \
   "$MAIN/com/example/engine/composition/ComposedFrame.kt" \
   "$MAIN/com/example/engine/composition/CompositionRenderGraph.kt" \
   "$MAIN/com/example/engine/timeline/TimelineFrameState.kt" \
+  "$MAIN/com/example/engine/timeline/TimelineClipVisibility.kt" \
+  "$MAIN/com/example/engine/preview/PreviewLayerPlanner.kt" \
+  "$MAIN/com/example/engine/export/ExportContentRules.kt" \
   "$MAIN/com/example/engine/preview/PreviewFramePlan.kt" \
   "$MAIN/com/example/engine/export/ExportOrientationPolicy.kt" \
+  "$TEST/com/example/engine/crop/CropResolutionTest.kt" \
   "$TEST/com/example/engine/layers/LayerOrderingTest.kt" \
   "$TEST/com/example/engine/layers/LayerArrangementTest.kt" \
   "$TEST/com/example/engine/layers/LayerFrameOrderingTest.kt" \
   "$TEST/com/example/engine/timeline/TimelineSelectionTest.kt" \
+  "$TEST/com/example/engine/export/ExportContentRulesTest.kt" \
+  "$TEST/com/example/engine/preview/PreviewLayerPlannerTest.kt" \
   "$TEST/com/example/engine/preview/PreviewFramePlanTest.kt" \
   "$TEST/com/example/engine/composition/CompositionRenderGraphTest.kt" \
   "$HARNESS/FrameGraphicsTypeStubs.kt" \
@@ -47,7 +56,8 @@ CP="$KOTLIN_HOME/lib/kotlinx-coroutines-core-jvm.jar"
   "$HARNESS/FrameGpuBoundaryStubs.kt" \
   "$HARNESS/JUnitShim.kt" "$HARNESS/TestRunner.kt"
 "$JAVA" -cp "$OUT/tests.jar:$CP:$KOTLIN_HOME/lib/kotlin-stdlib.jar" \
-  com.example.toolchain.TestRunner \
+  com.example.toolchain.TestRunner com.example.engine.crop.CropResolutionTest \
   com.example.engine.layers.LayerOrderingTest com.example.engine.layers.LayerArrangementTest \
   com.example.engine.layers.LayerFrameOrderingTest com.example.engine.timeline.TimelineSelectionTest \
-  com.example.engine.preview.PreviewFramePlanTest com.example.engine.composition.CompositionRenderGraphTest
+  com.example.engine.preview.PreviewFramePlanTest com.example.engine.preview.PreviewLayerPlannerTest \
+  com.example.engine.export.ExportContentRulesTest com.example.engine.composition.CompositionRenderGraphTest

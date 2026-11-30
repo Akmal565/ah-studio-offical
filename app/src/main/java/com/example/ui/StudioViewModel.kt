@@ -382,10 +382,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val audioOnly = previousTimeline?.let {
           com.example.engine.audio.effects.AudioEffectsEngine.isEffectOnlyEdit(it, timeline)
         } == true
-        val lookOnly = !audioOnly && previousTimeline
+        val layerOnly = previousTimeline?.let {
+          com.example.engine.layers.LayerOrdering.isPresentationOnlyEdit(it, timeline)
+        } == true
+        val lookOnly = !audioOnly && !layerOnly && previousTimeline
           ?.let { PreviewLookPolicy.isLookOnlyChange(it, timeline, compositorActive) } == true
         previousTimeline = timeline
-        if (!audioOnly) {
+        if (!audioOnly && !layerOnly) {
           // Hydration guards: a single corrupt clip payload (bad keyframe JSON, malformed
           // ML params) must never propagate out of this collectLatest — an uncaught
           // exception here kills the viewModelScope and with it the whole app. A failed

@@ -29,6 +29,7 @@ class GpuCompositionRenderer {
     chromaKey: ChromaKeySettings,
     chromaBackgroundFrame: ChromaBackgroundFrame?,
     cutoutBackgroundFrame: ChromaBackgroundFrame?,
+    canvasBackgroundColor: Long?,
     flipYForEncoder: Boolean,
     flipXForEncoder: Boolean,
     transitionBefore: TransitionSourceTexture?,

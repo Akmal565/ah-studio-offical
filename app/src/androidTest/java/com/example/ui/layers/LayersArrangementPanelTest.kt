@@ -44,7 +44,7 @@ class LayersArrangementPanelTest {
           com.example.engine.layers.LayerSelection.elementFor(current, id)?.let(engine::selectElement)
         },
         onToggleVisibility = engine::toggleClipHide, onToggleLock = engine::toggleClipLock,
-        onMoveLayer = { id, row -> engine.moveLayerToPosition(id, LayerOrdering.visualIds(current).lastIndex - row) },
+        onMoveLayer = { id, targetId -> engine.moveLayerToLayer(id, targetId) },
         onBringToFront = { engine.bringLayerToFront(it) },
         onBringForward = { engine.bringLayerForward(it) },
         onSendBackward = { engine.sendLayerBackward(it) },

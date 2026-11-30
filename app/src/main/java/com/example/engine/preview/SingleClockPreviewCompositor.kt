@@ -19,7 +19,8 @@ import java.util.concurrent.ConcurrentHashMap
  * that only presents the frame at [CompositionLayer.sourcePosMs].
  */
 class SingleClockPreviewCompositor(
-  private val context: Context
+  private val context: Context,
+  private val sourceUri: (VideoClip) -> String = { it.uri }
 ) {
   private val overlayDecoders = ConcurrentHashMap<String, ClockDrivenSurfaceDecoder>()
   private val pendingViews = ConcurrentHashMap<String, TextureView>()
@@ -42,19 +43,18 @@ class SingleClockPreviewCompositor(
    */
   fun sync(timeline: Timeline, clockMs: Long, fps: Int = 30): ComposedFrame {
     val graph = evaluate(timeline, clockMs, fps)
-    val overlayLayers = graph.layers.filter { it.kind == CompositionLayer.Kind.OVERLAY }
-    val activeIds = overlayLayers.map { it.clipId }.toSet()
+    val videos = graph.composedFrame.activeOverlays.filter { it.clip.isVideo && !PreviewFramePlan.isSynthetic(it.clip.uri) }
+    val activeIds = videos.mapTo(HashSet()) { it.clip.id }
     overlayDecoders.keys.toList().filter { it !in activeIds }.forEach { id ->
       overlayDecoders.remove(id)?.release()
       pendingViews.remove(id)
     }
-    for (layer in overlayLayers) {
-      val clip = timeline.overlayClips.find { it.id == layer.clipId } ?: continue
-      if (!clip.isVideo) continue
-      val decoder = overlayDecoders.getOrPut(layer.clipId) {
-        ClockDrivenSurfaceDecoder(context.applicationContext, layer.clipId)
+    for (layer in videos) {
+      val clip = layer.clip
+      val decoder = overlayDecoders.getOrPut(clip.id) {
+        ClockDrivenSurfaceDecoder(context.applicationContext, clip.id, sourceUri)
       }
-      pendingViews.remove(layer.clipId)?.let { decoder.attach(it) }
+      pendingViews.remove(clip.id)?.let { decoder.attach(it) }
       if (PreviewCompositorPolicy.shouldPresentOverlayOnClockTick()) {
         decoder.present(clip, layer.sourcePosMs)
       }

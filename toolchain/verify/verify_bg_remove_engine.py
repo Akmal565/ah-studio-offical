@@ -577,8 +577,9 @@ def check_static() -> None:
           "the project canvas must be added to the frame BEFORE any clip stage runs")
     check("id = ProjectBackground.LAYER_ID" in renderer and "zOrder = ProjectBackground.Z_ORDER" in renderer,
           "the canvas layer must use the reserved id / z-order")
-    check("blendMode = NativeBlendMode.PREMULTIPLIED" in renderer and
-          "preserveAlpha = mainCutoutTransparent || mainIsStillImage" in renderer,
+    base_layer = renderer.partition("val baseLayer = NativeLayer(")[2].partition("nativeLayers.add(baseLayer)")[0]
+    check("if (mainCutoutTransparent) NativeBlendMode.PREMULTIPLIED" in base_layer and
+          "preserveAlpha = true" in base_layer,
           "a transparent-mode cutout must blend premultiplied and preserve its alpha, or the matte "
           "composites as opaque black over the canvas")
     check("preserveAlpha = !isOes && clip?.isVideo == false" in renderer,

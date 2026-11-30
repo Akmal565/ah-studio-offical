@@ -62,7 +62,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.compose.ui.graphics.asImageBitmap
 import com.example.engine.media.VideoThumbnailManager
 import com.example.ui.components.text.*
 import com.example.ui.components.captions.AutoCaptionsFloatingProgress
@@ -78,12 +77,9 @@ import com.example.R
 import com.example.engine.composition.VideoEffectRenderer
 import com.example.data.presets.StockMediaCatalog
 import com.example.domain.model.*
-import com.example.engine.KeyframeInterpolator
 import com.example.engine.SelectedTrackElement
 import com.example.engine.export.ExportState
-import com.example.engine.text.TextLayerRenderer
 import com.example.ui.components.InteractiveTransformOverlay
-import com.example.ui.components.formatDurationShort
 import com.example.ui.components.player.PreviewVideoSurfaceRegistry
 import com.example.ui.AppScreen
 import com.example.ui.EditorToolbarTab
@@ -122,8 +118,6 @@ fun EditorScreen(
   // Overlay clips whose video player exists, so PIP layers switch from placeholder to video
   // as soon as the player is created.
   val overlayPlayerIds by viewModel.playbackEngine.overlayPlayerIds.collectAsState()
-  val compositorActive by viewModel.playbackEngine.compositorActive.collectAsState()
-  val compositorEngine = if (compositorActive) viewModel.playbackEngine else null
   val playerGeneration by viewModel.playbackEngine.playerGeneration.collectAsState()
   val previewPlayer = remember(playerGeneration) { viewModel.playbackEngine.player }
   val canUndo by viewModel.timelineEngine.canUndo.collectAsState()
@@ -744,7 +738,6 @@ fun EditorScreen(
           overlayPlayerIds = overlayPlayerIds,
           onBindOverlaySurface = { clipId, view -> viewModel.playbackEngine.bindOverlaySurface(clipId, view) },
           liveLook = livePreviewLook,
-          compositorEngine = compositorEngine,
           playbackEngine = viewModel.playbackEngine,
           showEffectPreviewLoading = viewModel.effectPreviewLoading.collectAsState().value,
           isPrimarySurface = true,
@@ -1447,12 +1440,7 @@ fun EditorScreen(
         },
         onToggleVisibility = { viewModel.timelineEngine.toggleClipHide(it) },
         onToggleLock = { viewModel.timelineEngine.toggleClipLock(it) },
-        onMoveLayer = { clipId, visualRow ->
-          val size = com.example.engine.layers.LayerOrdering.visualIds(
-            viewModel.timelineEngine.timeline.value
-          ).size
-          viewModel.timelineEngine.moveLayerToPosition(clipId, size - 1 - visualRow)
-        },
+        onMoveLayer = { id, targetId -> viewModel.timelineEngine.moveLayerToLayer(id, targetId) },
         onBringToFront = { viewModel.timelineEngine.bringLayerToFront(it) },
         onSendToBack = { viewModel.timelineEngine.sendLayerToBack(it) },
         onBringForward = { viewModel.timelineEngine.bringLayerForward(it) },
@@ -1659,7 +1647,6 @@ fun EditorScreen(
           overlayPlayerIds = overlayPlayerIds,
           onBindOverlaySurface = { clipId, view -> viewModel.playbackEngine.bindOverlaySurface(clipId, view) },
           liveLook = livePreviewLook,
-          compositorEngine = compositorEngine,
           playbackEngine = viewModel.playbackEngine,
           showEffectPreviewLoading = viewModel.effectPreviewLoading.collectAsState().value,
           isPrimarySurface = false,
@@ -2077,11 +2064,6 @@ fun VideoPreviewSurface(
   /** Retouch panel open -> the positional relight handles are interactive on the preview. */
   relightHandlesVisible: Boolean = false,
   /**
-   * Set while the GPU compositor draws the picture: it replaces the player layer, the Compose
-   * effects layer and the overlay media. Text, stickers and edit handles are still drawn here.
-   */
-  compositorEngine: com.example.engine.playback.VideoPlaybackEngine? = null,
-  /**
    * The underlying playback engine, always non-null. Used to pre-mount the compositor's
    * TextureView so its SurfaceTexture is registered in the engine's `compositorSurfaces`
    * BEFORE the user taps their first effect. Without this pre-mount, the first effect tap
@@ -2100,67 +2082,14 @@ fun VideoPreviewSurface(
   animationOverlayContent: (@Composable () -> Unit)? = null,
   modifier: Modifier = Modifier
 ) {
-  val context = LocalContext.current
   com.example.engine.ai.TrackingEvalContext.bind(timeline)
-  // Find current active video clip
-  val activeClip = remember(timeline.videoClips, currentPosMs) {
-    timeline.videoClips.find {
-      currentPosMs >= it.timelineStartMs && currentPosMs < it.timelineStartMs + it.durationMs
-    } ?: timeline.videoClips.lastOrNull()
-  }
-
-  // Hiding a track only switches its picture off — the mix (mute / solo) is handled by the
-  // player, exactly like the export pipeline does it.
-  val isMainVideoTrackHidden = timeline.trackSettings[TrackType.MAIN_VIDEO]?.isHidden == true
-  val isOverlayTrackHidden = timeline.trackSettings[TrackType.OVERLAY]?.isHidden == true
-
-  val activeOverlays = remember(timeline.overlayClips, currentPosMs, isOverlayTrackHidden) {
-    if (isOverlayTrackHidden) {
-      emptyList()
-    } else {
-      timeline.overlayClips.filter {
-        com.example.engine.timeline.TimelineClipVisibility.isActiveAt(
-          currentPosMs, it.timelineStartMs, it.durationMs
-        )
-      }
-    }
-  }
-
-  val activeTexts = remember(timeline.textClips, currentPosMs, selectedElement, isPlaying) {
-    val selectedId = (selectedElement as? SelectedTrackElement.Text)?.clipId
-    timeline.textClips.filter {
-      val inRange = com.example.engine.timeline.TimelineClipVisibility.isActiveAt(
-        currentPosMs, it.timelineStartMs, it.durationMs
-      )
-      // Keep the selected layer visible while paused so it can be transformed outside its range;
-      // during playback and export only the time range is shown.
-      inRange || (!isPlaying && it.id == selectedId)
-    }.sortedWith(compareBy({ it.trackIndex }, { it.timelineStartMs }))
-  }
-
-  val activeStickers = remember(timeline.stickerClips, currentPosMs) {
-    timeline.stickerClips.filter {
-      com.example.engine.timeline.TimelineClipVisibility.isActiveAt(
-        currentPosMs, it.timelineStartMs, it.durationMs
-      )
-    }
-  }
-
-  val activeEffects = remember(timeline.effectClips, currentPosMs, selectedElement, activeClip) {
-    timeline.effectClips.filter { clip ->
-      val isSelected = (selectedElement as? SelectedTrackElement.Effect)?.clipId == clip.id
-      !clip.isHidden && (
-        isSelected ||
-        if (clip.targetClipId != null) {
-          activeClip != null && activeClip.id == clip.targetClipId &&
-            currentPosMs >= activeClip.timelineStartMs &&
-            currentPosMs < activeClip.timelineStartMs + activeClip.durationMs
-        } else {
-          currentPosMs >= clip.timelineStartMs && currentPosMs < clip.timelineStartMs + clip.durationMs
-        }
-      )
-    }.sortedBy { it.timelineStartMs }
-  }
+  // The player fallback and its edit targets must use the same time, visibility and painter
+  // order as the GL preview/export. Selection is not a reason to paint an inactive clip.
+  val evaluator = remember { com.example.engine.timeline.TimelineEvaluator() }
+  val frame = remember(timeline, currentPosMs) { evaluator.evaluate(timeline, currentPosMs).toComposedFrame() }
+  val compositorActive by playbackEngine.compositorActive.collectAsState()
+  val activeClip = frame.activeClip
+  val activeEffects = frame.activeEffects.map { it.clip.copy(intensity = it.intensity) }
 
   // Calculate accumulated motion transform from active effects (shake, zoom, skater zoom, vertigo dolly, spin, pan, mirror)
   val effectMotion = remember(activeEffects, currentPosMs) {
@@ -2171,27 +2100,12 @@ fun VideoPreviewSurface(
     }
   }
 
-  val transitionEvaluator = remember { com.example.engine.timeline.TimelineEvaluator() }
-  val transitionPose = remember(timeline, currentPosMs, activeClip?.id) {
-    val transition = transitionEvaluator.evaluate(timeline, currentPosMs).activeTransition
-    if (transition == null || activeClip == null) {
-      null
-    } else {
-      com.example.engine.composition.TransitionPreviewMotion.resolve(
-        transition.type,
-        transition.progress,
-        incoming = activeClip.id == transition.clipAfter.id
-      )
-    }
+  val transitionPose = frame.activeTransition?.let { transition ->
+    com.example.engine.composition.TransitionPreviewMotion.resolve(
+      transition.type, transition.progress, incoming = activeClip?.id == transition.clipAfter.id
+    )
   }
-
-  // Keyframe calculations
-  val clipTransform = remember(activeClip, currentPosMs) {
-    if (activeClip != null) {
-      val rel = currentPosMs - activeClip.timelineStartMs
-      KeyframeInterpolator.interpolate(activeClip, rel)
-    } else null
-  }
+  val clipTransform = frame.activeClipTransform
 
   val liveApplies = PreviewLookPolicy.appliesTo(liveLook, activeClip?.id)
   val previewAdjustments = if (liveApplies && liveLook != null) {
@@ -2333,234 +2247,252 @@ fun VideoPreviewSurface(
             translationY = previewPanOffset.y
           }
       ) {
-        // Background Video / Image Layer. The player layer STAYS COMPOSED while the GPU
-        // compositor draws: the compositor's TextureView is transparent until its first graded
-        // frame lands, so the frozen player frame below fills that gap - activating the GPU
-        // preview no longer flashes black (CapCut-style swap). The video track is disabled in
-        // compositor mode, so the player below simply holds its last presented frame.
-        if (activeClip != null) {
-          Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .graphicsLayer {
-                val baseScaleX = clipTransform?.scaleX ?: 1f
-                val baseScaleY = clipTransform?.scaleY ?: 1f
-                val baseRot = clipTransform?.rotation ?: 0f
-                val baseTransX = (clipTransform?.posX ?: 0f) * size.width
-                val baseTransY = (clipTransform?.posY ?: 0f) * size.height
-                val baseAlpha = clipTransform?.opacity ?: 1f
-                val pose = transitionPose
+        InteractiveTransformOverlay(
+          frame = frame,
+          allowOffscreenTextHandles = !isPlaying,
+          selectedElement = selectedElement,
+          onSelectElement = onSelectElement,
+          onUpdateText = onUpdateText,
+          onUpdateOverlay = onUpdateOverlay,
+          onUpdateSticker = onUpdateSticker,
+          onDeleteClip = onDeleteClip,
+          onDuplicateClip = onDuplicateClip,
+          onEditText = onEditText,
+          getOverlayPlayer = onGetOverlayPlayer,
+          overlayPlayerIds = overlayPlayerIds,
+          drawLayerPixels = !compositorActive,
+          onBindOverlaySurface = onBindOverlaySurface,
+          timeline = timeline,
+          liveLook = liveLook,
+          modifier = Modifier.fillMaxSize()
+        ) {
+          // Background Video / Image Layer. The player layer STAYS COMPOSED while the GPU
+          // compositor draws: the compositor's TextureView is transparent until its first graded
+          // frame lands, so the frozen player frame below fills that gap - activating the GPU
+          // preview no longer flashes black (CapCut-style swap). The video track is disabled in
+          // compositor mode, so the player below simply holds its last presented frame.
+          if (activeClip != null) {
+            Box(
+              modifier = Modifier
+                .zIndex(if (compositorActive) -1f else frame.visualZ(activeClip.id).toFloat())
+                .fillMaxSize()
+                .graphicsLayer {
+                  val baseScaleX = clipTransform?.scaleX ?: 1f
+                  val baseScaleY = clipTransform?.scaleY ?: 1f
+                  val baseRot = clipTransform?.rotation ?: 0f
+                  val baseTransX = (clipTransform?.posX ?: 0f) * size.width
+                  val baseTransY = (clipTransform?.posY ?: 0f) * size.height
+                  val baseAlpha = clipTransform?.opacity ?: 1f
+                  val pose = transitionPose
 
-                // Real 3D state (Advanced Animation 3D presets / 3D Normal presets): the plain
-                // preview approximates the GL pipeline's perspective divide with the Compose
-                // camera - same model (Perspective3D docs), so the motion direction matches
-                // export. Depth translates along Z; the w-divide becomes a scale factor.
-                var depthScale = 1f
-                val kf3d = clipTransform
-                if (kf3d != null && kf3d.has3D) {
-                  rotationX = kf3d.rotationX
-                  rotationY = kf3d.rotationY
-                  // Compose cameraDistance is in dp-like units (multiplied by density): a GL
-                  // camera at `perspective` NDC units from a frame `size.height` px tall sits at
-                  // perspective * size.height / 2 px.
-                  cameraDistance = (kf3d.perspective.coerceAtLeast(0.5f) * size.height * 0.5f) / density
-                  if (kf3d.depthZ != 0f) {
-                    depthScale = kf3d.perspective /
-                      (kf3d.perspective - kf3d.depthZ).coerceAtLeast(0.1f)
-                  }
-                }
-
-                // Flip Tool / Rotate ops commit flipHorizontal / flipVertical / rotationDegrees
-                // on the clip itself (NOT on keyframes). The GPU compositor reads those same
-                // three fields when it is active, but when no effect switches the compositor on
-                // the preview is drawn by the player path / AsyncImage / SyntheticClipPreview
-                // below this graphicsLayer — and they did not honour the clip's transform, so a
-                // flip or rotate on an image (or a plain video with no effects) did nothing
-                // visibly. Composing them into this layer (negative scale for flips, additive
-                // degrees for rotation) makes the non-compositor preview match the compositor's
-                // matrix (translate -> rotate -> scale, scale carries the flip sign) exactly, so
-                // flip/rotate changes are visible the very next frame in BOTH render paths.
-                val flipScaleX = if (activeClip?.flipHorizontal == true) -1f else 1f
-                val flipScaleY = if (activeClip?.flipVertical == true) -1f else 1f
-                val clipRotationDegrees = activeClip?.rotationDegrees?.toFloat() ?: 0f
-
-                scaleX = baseScaleX * depthScale * effectMotion.scaleX * (pose?.scale ?: 1f) * flipScaleX
-                scaleY = baseScaleY * depthScale * effectMotion.scaleY * (pose?.scale ?: 1f) * flipScaleY
-                rotationZ = baseRot + effectMotion.rotation + (pose?.rotationDeg ?: 0f) + clipRotationDegrees
-                translationX = baseTransX + effectMotion.translationX * size.width + (pose?.translateX ?: 0f) * size.width
-                translationY = baseTransY + effectMotion.translationY * size.height + (pose?.translateY ?: 0f) * size.height
-                alpha = (baseAlpha * effectMotion.alpha * (pose?.opacity ?: 1f)).coerceIn(0f, 1f)
-              }
-              .drawWithContent {
-                val pose = transitionPose
-                if (pose?.clipStart != null && pose.clipEnd != null) {
-                  clipRect(
-                    left = pose.clipStart * size.width,
-                    top = 0f,
-                    right = pose.clipEnd * size.width,
-                    bottom = size.height
-                  ) {
-                    this@drawWithContent.drawContent()
-                  }
-                } else {
-                  drawContent()
-                }
-              },
-            contentAlignment = Alignment.Center
-          ) {
-            // Always attach the TextureView for a video clip that has a player. Gating on a
-            // remembered isRealPlayableMedia() check left reopened projects without a surface
-            // (black picture, no audio) even after the clip URI was hydrated to a local file.
-            if (activeClip.isVideo && player != null && !isMainVideoTrackHidden) {
-              val clipRot = if (activeClip.naturalRotation != 0) activeClip.naturalRotation else activeClip.rotationDegrees
-              val (clipW, clipH) = AspectRatio.resolveEffectiveDimensions(activeClip.width, activeClip.height, clipRot)
-              val videoFilterMatrix = remember(previewAdjustments, previewFilter) {
-                PreviewDisplayFilter.matrixFor(previewAdjustments, previewFilter)
-              }
-              key(player) {
-              AndroidView(
-                factory = { ctx ->
-                  android.view.TextureView(ctx).apply {
-                    layoutParams = FrameLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.MATCH_PARENT
-                    )
-                    surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
-                      override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
-                        PreviewVideoSurfaceRegistry.attach(player, this@apply, isPrimarySurface)
-                      }
-                      override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
-                        applyTextureViewAspectFit(this@apply, clipW, clipH)
-                      }
-                      override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
-                        PreviewVideoSurfaceRegistry.detach(player, this@apply)
-                        return true
-                      }
-                      override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                  // Real 3D state (Advanced Animation 3D presets / 3D Normal presets): the plain
+                  // preview approximates the GL pipeline's perspective divide with the Compose
+                  // camera - same model (Perspective3D docs), so the motion direction matches
+                  // export. Depth translates along Z; the w-divide becomes a scale factor.
+                  var depthScale = 1f
+                  val kf3d = clipTransform
+                  if (kf3d != null && kf3d.has3D) {
+                    rotationX = kf3d.rotationX
+                    rotationY = kf3d.rotationY
+                    // Compose cameraDistance is in dp-like units (multiplied by density): a GL
+                    // camera at `perspective` NDC units from a frame `size.height` px tall sits at
+                    // perspective * size.height / 2 px.
+                    cameraDistance = (kf3d.perspective.coerceAtLeast(0.5f) * size.height * 0.5f) / density
+                    if (kf3d.depthZ != 0f) {
+                      depthScale = kf3d.perspective /
+                        (kf3d.perspective - kf3d.depthZ).coerceAtLeast(0.1f)
                     }
-                    if (isAvailable) PreviewVideoSurfaceRegistry.attach(player, this, isPrimarySurface)
-                    addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-                      applyTextureViewAspectFit(this, clipW, clipH)
+                  }
+
+                  // Flip Tool / Rotate ops commit flipHorizontal / flipVertical / rotationDegrees
+                  // on the clip itself (NOT on keyframes). The GPU compositor reads those same
+                  // three fields when it is active, but when no effect switches the compositor on
+                  // the preview is drawn by the player path / AsyncImage / SyntheticClipPreview
+                  // below this graphicsLayer — and they did not honour the clip's transform, so a
+                  // flip or rotate on an image (or a plain video with no effects) did nothing
+                  // visibly. Composing them into this layer (negative scale for flips, additive
+                  // degrees for rotation) makes the non-compositor preview match the compositor's
+                  // matrix (translate -> rotate -> scale, scale carries the flip sign) exactly, so
+                  // flip/rotate changes are visible the very next frame in BOTH render paths.
+                  val flipScaleX = if (activeClip?.flipHorizontal == true) -1f else 1f
+                  val flipScaleY = if (activeClip?.flipVertical == true) -1f else 1f
+                  val clipRotationDegrees = activeClip?.rotationDegrees?.toFloat() ?: 0f
+
+                  scaleX = baseScaleX * depthScale * effectMotion.scaleX * (pose?.scale ?: 1f) * flipScaleX
+                  scaleY = baseScaleY * depthScale * effectMotion.scaleY * (pose?.scale ?: 1f) * flipScaleY
+                  rotationZ = baseRot + effectMotion.rotation + (pose?.rotationDeg ?: 0f) + clipRotationDegrees
+                  translationX = baseTransX + effectMotion.translationX * size.width + (pose?.translateX ?: 0f) * size.width
+                  translationY = baseTransY + effectMotion.translationY * size.height + (pose?.translateY ?: 0f) * size.height
+                  alpha = (baseAlpha * effectMotion.alpha * (pose?.opacity ?: 1f)).coerceIn(0f, 1f)
+                }
+                .drawWithContent {
+                  val pose = transitionPose
+                  if (pose?.clipStart != null && pose.clipEnd != null) {
+                    clipRect(
+                      left = pose.clipStart * size.width,
+                      top = 0f,
+                      right = pose.clipEnd * size.width,
+                      bottom = size.height
+                    ) {
+                      this@drawWithContent.drawContent()
                     }
-                    applyTextureViewAspectFit(this, clipW, clipH)
-                    PreviewDisplayFilter.apply(this, videoFilterMatrix)
+                  } else {
+                    drawContent()
                   }
                 },
-                update = { tv ->
-                  // Always route through the registry: it knows whether this view still owns the
-                  // player output (closing the fullscreen dialog used to leave the inline preview
-                  // without any surface, frozen on its last frame).
-                  PreviewVideoSurfaceRegistry.attach(player, tv, isPrimarySurface)
-                  applyTextureViewAspectFit(tv, clipW, clipH)
-                  PreviewDisplayFilter.apply(tv, videoFilterMatrix)
-                },
-                onReset = { /* Preserve texture view across recompositions */ },
-                onRelease = { tv ->
-                  PreviewVideoSurfaceRegistry.detach(player, tv)
-                },
-                modifier = Modifier.fillMaxSize()
-              )
-              }
-            } else if (isMainVideoTrackHidden) {
-              // Video track hidden: no picture, but the player keeps running so its audio
-              // stays in the mix exactly like the export pipeline does it.
-            } else if (!activeClip.isVideo && activeClip.uri.isNotBlank() && !activeClip.uri.startsWith("stock://") && !activeClip.uri.startsWith("sample://")) {
-              AsyncImage(
-                model = activeClip.uri,
-                contentDescription = activeClip.name,
-                contentScale = ContentScale.Fit,
-                colorFilter = combinedColorFilter,
-                modifier = Modifier.fillMaxSize()
-              )
-            } else {
-              SyntheticClipPreview(
-                clip = activeClip,
-                currentPosMs = currentPosMs,
-                colorFilter = combinedColorFilter,
-                modifier = Modifier.fillMaxSize()
-              )
-            }
-            val flash = transitionPose?.flash ?: 0f
-            if (flash > 0.01f) {
-              Box(
-                modifier = Modifier
-                  .fillMaxSize()
-                  .background(Color.White.copy(alpha = (flash * 0.85f).coerceIn(0f, 1f)))
-              )
-            }
-          }
-        } else if (timeline.videoClips.isEmpty() && timeline.overlayClips.isEmpty() && timeline.textClips.isEmpty() && timeline.stickerClips.isEmpty() && timeline.shapeClips.isEmpty() && timeline.audioClips.isEmpty()) {
-          Box(
-            modifier = Modifier
-              .fillMaxSize()
-              .clickable { onAddMedia?.invoke() }
-              .testTag("empty_timeline_canvas"),
-            contentAlignment = Alignment.Center
-          ) {
-            Column(
-              horizontalAlignment = Alignment.CenterHorizontally,
-              verticalArrangement = Arrangement.spacedBy(8.dp)
+              contentAlignment = Alignment.Center
             ) {
-              Box(
-                modifier = Modifier
-                  .size(52.dp)
-                  .clip(CircleShape)
-                  .background(Color(0xFF1E293B))
-                  .border(1.dp, CyanAccent.copy(alpha = 0.5f), CircleShape),
-                contentAlignment = Alignment.Center
-              ) {
-                Icon(
-                  imageVector = Icons.Default.VideoLibrary,
-                  contentDescription = "Add Media",
-                  tint = CyanAccent,
-                  modifier = Modifier.size(26.dp)
+              // Always attach the TextureView for a video clip that has a player. Gating on a
+              // remembered isRealPlayableMedia() check left reopened projects without a surface
+              // (black picture, no audio) even after the clip URI was hydrated to a local file.
+              if (activeClip.isVideo && player != null) {
+                val clipRot = if (activeClip.naturalRotation != 0) activeClip.naturalRotation else activeClip.rotationDegrees
+                val (clipW, clipH) = AspectRatio.resolveEffectiveDimensions(activeClip.width, activeClip.height, clipRot)
+                val videoFilterMatrix = remember(previewAdjustments, previewFilter) {
+                  PreviewDisplayFilter.matrixFor(previewAdjustments, previewFilter)
+                }
+                key(player) {
+                AndroidView(
+                  factory = { ctx ->
+                    android.view.TextureView(ctx).apply {
+                      layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                      )
+                      surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
+                        override fun onSurfaceTextureAvailable(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                          PreviewVideoSurfaceRegistry.attach(player, this@apply, isPrimarySurface)
+                        }
+                        override fun onSurfaceTextureSizeChanged(st: android.graphics.SurfaceTexture, w: Int, h: Int) {
+                          applyTextureViewAspectFit(this@apply, clipW, clipH)
+                        }
+                        override fun onSurfaceTextureDestroyed(st: android.graphics.SurfaceTexture): Boolean {
+                          PreviewVideoSurfaceRegistry.detach(player, this@apply)
+                          return true
+                        }
+                        override fun onSurfaceTextureUpdated(st: android.graphics.SurfaceTexture) {}
+                      }
+                      if (isAvailable) PreviewVideoSurfaceRegistry.attach(player, this, isPrimarySurface)
+                      addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                        applyTextureViewAspectFit(this, clipW, clipH)
+                      }
+                      applyTextureViewAspectFit(this, clipW, clipH)
+                      PreviewDisplayFilter.apply(this, videoFilterMatrix)
+                    }
+                  },
+                  update = { tv ->
+                    // Always route through the registry: it knows whether this view still owns the
+                    // player output (closing the fullscreen dialog used to leave the inline preview
+                    // without any surface, frozen on its last frame).
+                    PreviewVideoSurfaceRegistry.attach(player, tv, isPrimarySurface)
+                    applyTextureViewAspectFit(tv, clipW, clipH)
+                    PreviewDisplayFilter.apply(tv, videoFilterMatrix)
+                  },
+                  onReset = { /* Preserve texture view across recompositions */ },
+                  onRelease = { tv ->
+                    PreviewVideoSurfaceRegistry.detach(player, tv)
+                  },
+                  modifier = Modifier.fillMaxSize()
+                )
+                }
+              } else if (!activeClip.isVideo && activeClip.uri.isNotBlank() && !activeClip.uri.startsWith("stock://") && !activeClip.uri.startsWith("sample://")) {
+                AsyncImage(
+                  model = activeClip.uri,
+                  contentDescription = activeClip.name,
+                  contentScale = ContentScale.Fit,
+                  colorFilter = combinedColorFilter,
+                  modifier = Modifier.fillMaxSize()
+                )
+              } else {
+                SyntheticClipPreview(
+                  clip = activeClip,
+                  currentPosMs = currentPosMs,
+                  colorFilter = combinedColorFilter,
+                  modifier = Modifier.fillMaxSize()
                 )
               }
-              Text(
-                text = "Tap to add video or photo",
-                style = MaterialTheme.typography.bodyMedium.copy(
-                  color = TextPrimary,
-                  fontWeight = FontWeight.SemiBold,
-                  fontSize = 13.sp
+              val flash = transitionPose?.flash ?: 0f
+              if (flash > 0.01f) {
+                Box(
+                  modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = (flash * 0.85f).coerceIn(0f, 1f)))
                 )
-              )
-              Text(
-                text = "Clean blank timeline ready for your media",
-                style = MaterialTheme.typography.labelSmall.copy(
-                  color = TextTertiary,
-                  fontSize = 11.sp
+              }
+            }
+          } else if (!timeline.hasAnyTrackContent) {
+            Box(
+              modifier = Modifier
+                .fillMaxSize()
+                .clickable { onAddMedia?.invoke() }
+                .testTag("empty_timeline_canvas"),
+              contentAlignment = Alignment.Center
+            ) {
+              Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+              ) {
+                Box(
+                  modifier = Modifier
+                    .size(52.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF1E293B))
+                    .border(1.dp, CyanAccent.copy(alpha = 0.5f), CircleShape),
+                  contentAlignment = Alignment.Center
+                ) {
+                  Icon(
+                    imageVector = Icons.Default.VideoLibrary,
+                    contentDescription = "Add Media",
+                    tint = CyanAccent,
+                    modifier = Modifier.size(26.dp)
+                  )
+                }
+                Text(
+                  text = "Tap to add video or photo",
+                  style = MaterialTheme.typography.bodyMedium.copy(
+                    color = TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                  )
                 )
-              )
+                Text(
+                  text = "Clean blank timeline ready for your media",
+                  style = MaterialTheme.typography.labelSmall.copy(
+                    color = TextTertiary,
+                    fontSize = 11.sp
+                  )
+                )
+              }
             }
           }
-        }
 
-        // GPU compositor output, drawn ON TOP of the (frozen) player layer above: its
-        // TextureView is transparent until the first graded frame is presented, so the swap
-        // from the player path is flash-free. All visual pixels are composited here; edit handles draw above.
-        //
-        // Real-device fix: ALWAYS mount the compositor's TextureView (even when the compositor
-        // is not yet active) so its SurfaceTexture is attached to the engine BEFORE the user
-        // taps their first effect. The first effect tap activates the compositor; on a fresh
-        // activation the engine's `enterCompositorMode` reads `compositorSurfaces.lastOrNull`
-        // and immediately binds the already-attached surface. Without this pre-mount, the
-        // compositor activated into a surface-less window, `requestRender` was a silent no-op,
-        // and the user saw no effect at all - the surface attached a frame or two later, by
-        // which time the user had already concluded "the effect did nothing".
-        //
-        // Delete-effect fix: the view is INVISIBLE (alpha 0) whenever the compositor is not
-        // active. The old code left the last composited frame painted on this always-mounted
-        // TextureView after the compositor tore down - it covered the live player path, so the
-        // preview froze on the deleted effect's final frame while the play button kept working:
-        // the "deleted the effect and now nothing plays / a small image stays" report. Keeping
-        // the view mounted (not removed) preserves the pre-mount fix above.
-        val compositorViewActive by playbackEngine.compositorActive.collectAsState()
-        com.example.ui.components.player.PreviewCompositorView(
-          playbackEngine,
-          Modifier
-            .fillMaxSize()
-            .graphicsLayer { alpha = if (compositorViewActive) 1f else 0f }
-        )
+          // GPU compositor output, drawn ON TOP of the (frozen) player layer above: its
+          // TextureView is transparent until the first graded frame is presented, so the swap
+          // from the player path is flash-free. All visual pixels are composited here; edit handles draw above.
+          //
+          // Real-device fix: ALWAYS mount the compositor's TextureView (even when the compositor
+          // is not yet active) so its SurfaceTexture is attached to the engine BEFORE the user
+          // taps their first effect. The first effect tap activates the compositor; on a fresh
+          // activation the engine's `enterCompositorMode` reads `compositorSurfaces.lastOrNull`
+          // and immediately binds the already-attached surface. Without this pre-mount, the
+          // compositor activated into a surface-less window, `requestRender` was a silent no-op,
+          // and the user saw no effect at all - the surface attached a frame or two later, by
+          // which time the user had already concluded "the effect did nothing".
+          //
+          // Delete-effect fix: the view is INVISIBLE (alpha 0) whenever the compositor is not
+          // active. The old code left the last composited frame painted on this always-mounted
+          // TextureView after the compositor tore down - it covered the live player path, so the
+          // preview froze on the deleted effect's final frame while the play button kept working:
+          // the "deleted the effect and now nothing plays / a small image stays" report. Keeping
+          // the view mounted (not removed) preserves the pre-mount fix above.
+          com.example.ui.components.player.PreviewCompositorView(
+            playbackEngine,
+            Modifier
+              .fillMaxSize()
+              .zIndex(if (compositorActive) 0f else -2f)
+              .graphicsLayer { alpha = if (compositorActive) 1f else 0f }
+          )
+        }
 
         // Effect tap-preview loading indicator: shown from the tap until the GPU compositor has
         // PROVEN it presented the processed frame (or a short timeout) - never during playback.

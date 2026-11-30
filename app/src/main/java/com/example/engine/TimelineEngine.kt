@@ -4390,51 +4390,23 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     }
   }
 
-  fun toggleClipHide(clipId: String) {
-    withStateLock {
-      recordHistory()
-      if (_timeline.value.textClips.any { it.id == clipId }) {
-        val list = _timeline.value.textClips.map {
-          if (it.id == clipId) it.copy(isHidden = !it.isHidden) else it
-        }
-        _timeline.value = _timeline.value.copy(textClips = list)
-      } else if (_timeline.value.overlayClips.any { it.id == clipId }) {
-        val list = _timeline.value.overlayClips.map {
-          if (it.id == clipId) it.copy(isHidden = !it.isHidden) else it
-        }
-        _timeline.value = _timeline.value.copy(overlayClips = list)
-      } else if (_timeline.value.stickerClips.any { it.id == clipId }) {
-        val list = _timeline.value.stickerClips.map {
-          if (it.id == clipId) it.copy(isHidden = !it.isHidden) else it
-        }
-        _timeline.value = _timeline.value.copy(stickerClips = list)
-      } else if (_timeline.value.videoClips.any { it.id == clipId }) {
-        val list = _timeline.value.videoClips.map {
-          if (it.id == clipId) it.copy(isHidden = !it.isHidden) else it
-        }
-        _timeline.value = _timeline.value.copy(videoClips = list)
-      } else if (_timeline.value.audioClips.any { it.id == clipId }) {
-        val list = _timeline.value.audioClips.map {
-          if (it.id == clipId) it.copy(isHidden = !it.isHidden) else it
-        }
-        _timeline.value = _timeline.value.copy(audioClips = list)
-      } else if (_timeline.value.shapeClips.any { it.id == clipId }) {
-        _timeline.value = _timeline.value.copy(shapeClips = _timeline.value.shapeClips.map {
-          if (it.id == clipId) it.copy(isHidden = !it.isHidden) else it
-        })
-      } else if (_timeline.value.effectClips.any { it.id == clipId }) {
-        val list = _timeline.value.effectClips.map {
-          if (it.id == clipId) it.copy(isHidden = !it.isHidden) else it
-        }
-        _timeline.value = _timeline.value.copy(effectClips = list)
-      }
-    }
+  fun toggleClipHide(clipId: String) = withStateLock {
+    if (_timeline.value.trackElementFor(clipId) == SelectedTrackElement.None) return@withStateLock
+    recordHistory(description = "Toggle Layer Visibility", clipIds = setOf(clipId))
+    // recordHistory may have finalized a drag and restored its original implicit order.
+    _timeline.value = com.example.engine.timeline.TimelineClipVisibility.toggle(_timeline.value, clipId)
   }
 
   /** Track type lookup retained for existing tools, not used as a stacking band. */
   fun zBandOf(clipId: String): TrackType? =
     com.example.engine.layers.LayerOrdering.buildLayers(_timeline.value)
       .firstOrNull { it.id == clipId }?.trackType
+
+  /** Resolve a drop against the current snapshot, not a row index from an older composition. */
+  fun moveLayerToLayer(clipId: String, targetId: String): Boolean = withStateLock {
+    val position = layerPositionInBand(targetId) ?: return@withStateLock false
+    moveLayerToPosition(clipId, position)
+  }
 
   fun moveLayerToPosition(clipId: String, targetPosition: Int): Boolean = withStateLock {
     val before = _timeline.value

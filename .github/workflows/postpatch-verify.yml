@@ -515,6 +515,28 @@ jobs:
                   logcats.append((name, body))
               else:
                   crashes.append(f"--- {name} ---\n{body[:6000]}")
+          # The one thing neither the XML nor the runner's per-test .txt files carry is WHY a test
+          # process died. `Test instrumentation process crashed` (9+8 cases here) is exactly that
+          # case, and on this image the cause is in logcat: a FATAL EXCEPTION, a native abort, a
+          # DEBUG/tombstone line, or a crash in the media codec. Extract those, in order.
+          crash_sig = []
+          if os.path.exists("logcat.txt"):
+              import re as _re
+              keys = ("FATAL EXCEPTION", "AndroidRuntime", "Fatal signal", "DEBUG   :", "bugreport",
+                      "SIGSEGV", "SIGABRT", "SIGILL", "SIGBUS", "UnsatisfiedLinkError",
+                      "java.lang.OutOfMemoryError", "java.lang.IllegalStateException",
+                      "UnknownHostException", "ClassNotFoundException", "NoClassDefFoundError",
+                      "ActivityManager: Process com.aistudio", "Force finishing",
+                      "am_crash", "am_anr", "ANR in")
+              lines = open("logcat.txt", errors="replace").read().splitlines()
+              for i, line in enumerate(lines):
+                  if any(k in line for k in keys):
+                      crash_sig.append("\n".join(lines[i:i + 14]))
+                      if len(crash_sig) >= 6:
+                          break
+          if crash_sig:
+              out += ["", "### Why the test process died (logcat crash signatures)", "", "```",
+                      "\n\n".join(crash_sig)[:16000], "```"]
           if failures:
               # The full message and stack trace, not a 700-character preview: this comment is the
               # only channel that reaches the reviewing workstation (runner logs and artifact

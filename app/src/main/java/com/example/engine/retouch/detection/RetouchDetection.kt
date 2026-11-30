@@ -71,12 +71,28 @@ object RetouchDetection {
    */
   fun meshesAt(clipId: String, sourceTimeUs: Long, blocking: Boolean): List<RetouchFaceMesh> {
     val mesh = meshSource
+    // A mesh-source failure is NOT a "no face" answer. In the export (`blocking = true`) the failure
+    // used to be swallowed here, the box fallback then found nothing, and the frame was rendered
+    // UNRETOUCHED while the export reported success - the pipeline's own contract is the opposite
+    // ("a decode failure is not a detection result; the export path fails loudly"). The exception is
+    // therefore kept and rethrown when neither source produced real geometry.
+    var meshFailure: Throwable? = null
     if (mesh != null) {
-      val meshes = runCatching { mesh.meshAt(clipId, sourceTimeUs, blocking) }.getOrDefault(emptyList())
-      val usable = com.example.engine.retouch.mesh.RetouchMeshSanitizer.usableOnly(meshes)
-      if (usable.isNotEmpty()) {
-        record(clipId, sourceTimeUs, usable.size, false, "ok")
-        return usable
+      // The export gets exactly one retry: the tracker deliberately does not cache a decode failure
+      // ("the next request retries"), and a single transient `MediaMetadataRetriever` hiccup must
+      // not cost the user a finished export. A second failure is real and is reported below.
+      val attempts = if (blocking) 2 else 1
+      for (attempt in 0 until attempts) {
+        meshFailure = null
+        val meshes = runCatching { mesh.meshAt(clipId, sourceTimeUs, blocking) }
+          .onFailure { meshFailure = it }
+          .getOrDefault(emptyList())
+        val usable = com.example.engine.retouch.mesh.RetouchMeshSanitizer.usableOnly(meshes)
+        if (usable.isNotEmpty()) {
+          record(clipId, sourceTimeUs, usable.size, false, "ok")
+          return usable
+        }
+        if (meshFailure == null) break
       }
     }
     val box = boxSource ?: FaceWarpRegistry.faceSource
@@ -92,6 +108,15 @@ object RetouchDetection {
       // The old face_${idx+1} keys swapped identities between two people whenever their
       // detection order changed, silently trading each other's retouch settings.
       return faces.map { f -> RetouchFallbackMesh.fromTrackedFace(f, "face_${f.trackId.value}") }
+    }
+    val failure = meshFailure
+    if (blocking && failure != null) {
+      record(clipId, sourceTimeUs, 0, false, "detection_failed")
+      throw IllegalStateException(
+        "Retouch detection failed for $clipId@$sourceTimeUs; the export must not write an " +
+          "unretouched frame and call it a success",
+        failure
+      )
     }
     record(
       clipId, sourceTimeUs, 0, false,

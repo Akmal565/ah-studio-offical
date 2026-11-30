@@ -80,11 +80,29 @@ class ClipMeshTracker(
   private fun cacheFor(clipId: String): LinkedHashMap<Long, List<RetouchFaceMesh>> =
     caches.getOrPut(clipId) {
       object : LinkedHashMap<Long, List<RetouchFaceMesh>>(64, 0.75f, true) {
+        // An export at 30 fps analyses ~30 timestamps per second of footage; the old 4000-entry
+        // cap therefore evicted the START of a clip while its end was still rendering, so a retry
+        // (or the seek back to the clip's first frame) re-paid the whole detection cost.
         override fun removeEldestEntry(eldest: Map.Entry<Long, List<RetouchFaceMesh>>): Boolean =
           size > MAX_CACHE_ENTRIES
       }
     }
 
+  /**
+   * Export lookups: one probe per rendered frame, and the render loop returns a MISS as "no face on
+   * this frame". `EffectChainStream`-style analysis of the export path shows why that is not good
+   * enough on its own: the prewarm thins its samples (`TrackingPrewarmPlan`), so between two warmed
+   * timestamps the per-frame probe is a real `MediaMetadataRetriever` decode plus an ML Kit
+   * inference on the GL thread that also has to keep the encoder fed - 40-200 ms per frame, i.e. an
+   * export that is minutes of detection rather than minutes of encoding.
+   *
+   * For export the sampled mesh is therefore *held* between analyses within
+   * [ClipMeshLookup.EXPORT_NEAREST_FACE_HOLD_US] (the same rule the preview uses for its nearest
+   * cached mesh), so the masks keep tracking a moving face across a thinned track instead of
+   * flickering out for three frames in four. It never invents a mesh: a frame further than the hold
+   * distance from any analysed mesh is still analysed exactly (and an empty analysis is still
+   * cached as empty, so a cut to a faceless shot stays faceless).
+   */
   override fun meshAt(clipId: String, sourceTimeUs: Long, blocking: Boolean): List<RetouchFaceMesh> {
     val cache = cacheFor(clipId)
     if (blocking) {
@@ -92,9 +110,28 @@ class ClipMeshTracker(
         lastSeen[clipId] = sourceTimeUs to cached
         return cached
       }
+      // A thinned prewarm leaves gaps between analysed timestamps; hold the nearest analysis inside
+      // the export hold window instead of paying a decode + inference for every frame in the gap.
+      val nearestHeld = synchronized(cache) {
+        ClipMeshLookup.pickCachedPreview(
+          cache, sourceTimeUs, ClipMeshLookup.quantizePreviewTimeUs(sourceTimeUs),
+          nearestFaceHoldUs = ClipMeshLookup.EXPORT_NEAREST_FACE_HOLD_US
+        )
+      }
+      if (nearestHeld != null) {
+        lastSeen[clipId] = nearestHeld
+        return nearestHeld.second
+      }
       // Export: compute the exact frame's result (throws on failure so the export fails loudly
       // instead of silently exporting an unretouched segment).
-      return analyzeBlocking(clipId, sourceTimeUs, blocking = true)
+      //
+      // Taken under the clip's lock, exactly like the preview kick and `warmAll`: the analysis shares
+      // the retriever, the ML Kit analyzer and the temporal IDENTITY tracker with every other caller.
+      // Running it unlocked let the export's blocking detection race the background prewarm on the
+      // same clip - two decodes and two inferences for one timestamp, and `identity.assign` called
+      // concurrently so a face could be handed another person's track id (each person then baked
+      // with the other's retouch settings).
+      return lockFor(clipId).withLock { analyzeBlocking(clipId, sourceTimeUs, blocking = true) }
     }
 
     val bucketUs = ClipMeshLookup.quantizePreviewTimeUs(sourceTimeUs)
@@ -285,13 +322,15 @@ class ClipMeshTracker(
     if (timesUs.isEmpty()) return 0
     val sorted = timesUs.distinct().sorted()
     val lock = lockFor(clipId)
-    var warmed = 0
+    // Atomic: the tasks below complete on different pool threads, and a plain Int increment lost
+    // updates (the export log then under-reported how much of the track was actually warmed).
+    val warmed = java.util.concurrent.atomic.AtomicInteger(0)
     val futures = sorted.map { t ->
       pool.submit<Any?> {
         if (System.currentTimeMillis() >= deadlineMs) return@submit null
         try {
           lock.withLock { analyzeBlocking(clipId, t, blocking = true) }
-          warmed++
+          warmed.incrementAndGet()
         } catch (t2: Throwable) {
           Log.w(TAG, "warmAll failed for $clipId@$t", t2)
         }
@@ -299,7 +338,7 @@ class ClipMeshTracker(
       }
     }
     futures.forEach { runCatching { it.get() } }
-    return warmed
+    return warmed.get()
   }
 
   override fun requestAhead(clipId: String, timesUs: List<Long>) {
@@ -402,7 +441,7 @@ class ClipMeshTracker(
   companion object {
     private const val TAG = "ClipMeshTracker"
     private const val PARALLEL_CLIPS = 3
-    private const val MAX_CACHE_ENTRIES = 4000
+    private const val MAX_CACHE_ENTRIES = 20_000
     private const val PREVIEW_HOLD_US = RetouchConfig.PREVIEW_HOLD_MS * 1000L
 
     /**

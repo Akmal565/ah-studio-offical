@@ -44,10 +44,25 @@ object TrackingPrewarmPlan {
    * Source times the render loop will ask for while drawing [clip], thinned to at most
    * [maxSamples] entries (first and last frame always kept) so warming stays bounded.
    */
-  fun samplesFor(clip: VideoClip, fps: Int, maxSamples: Int = 240): List<Sample> {
+  fun samplesFor(
+    clip: VideoClip,
+    fps: Int,
+    maxSamples: Int = 240,
+    /**
+     * Coarsest sampled interval the caller can still use. The export holds the nearest analysed mesh
+     * for [com.example.engine.retouch.mesh.ClipMeshLookup.EXPORT_NEAREST_FACE_HOLD_US], so warming
+     * more finely than that is inference time spent for nothing - it used to analyse EVERY frame of
+     * a short clip, which on a phone is minutes of ML Kit inside the export's pre-roll.
+     */
+    minStrideUs: Long = 0L
+  ): List<Sample> {
     if (maxSamples <= 0) return emptyList()
     val frames = frameCount(clip.durationMs, fps).coerceAtLeast(1L)
-    val step = ((frames + maxSamples - 1L) / maxSamples.toLong()).coerceAtLeast(1L)
+    val byCount = ((frames + maxSamples - 1L) / maxSamples.toLong()).coerceAtLeast(1L)
+    val byStride = if (minStrideUs > 0L) {
+      (minStrideUs * fps.coerceAtLeast(1) / 1_000_000L).coerceAtLeast(1L)
+    } else 1L
+    val step = maxOf(byCount, byStride)
     val positions = ArrayList<Long>()
     var frame = 0L
     while (frame < frames) {
@@ -64,10 +79,15 @@ object TrackingPrewarmPlan {
    * Samples for every clip of [clips] that needs tracking, thinned evenly across the whole list so
    * the total stays within [maxTotalSamples]. An empty result means there is nothing to warm.
    */
-  fun samplesFor(clips: List<VideoClip>, fps: Int, maxTotalSamples: Int = 600): List<Sample> {
+  fun samplesFor(
+    clips: List<VideoClip>,
+    fps: Int,
+    maxTotalSamples: Int = 600,
+    minStrideUs: Long = 0L
+  ): List<Sample> {
     if (maxTotalSamples <= 0) return emptyList()
     val perClip = (maxTotalSamples / clips.size.coerceAtLeast(1)).coerceAtLeast(1)
-    return clips.flatMap { samplesFor(it, fps, maxSamples = perClip) }
+    return clips.flatMap { samplesFor(it, fps, maxSamples = perClip, minStrideUs = minStrideUs) }
       .take(maxTotalSamples)
   }
 }

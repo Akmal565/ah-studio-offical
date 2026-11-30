@@ -128,7 +128,10 @@ object ExportTrackingPrewarm {
       return 0
     }
 
-    val samples = TrackingPrewarmPlan.samplesFor(clips, fps, MAX_SAMPLES)
+    // Never warm more finely than the export can reuse: the retouch/face stages hold the nearest
+    // analysed result for the export hold window, so a denser track only costs inference time.
+    val retouchHoldUs = com.example.engine.retouch.mesh.ClipMeshLookup.EXPORT_NEAREST_FACE_HOLD_US
+    val samples = TrackingPrewarmPlan.samplesFor(clips, fps, MAX_SAMPLES, minStrideUs = retouchHoldUs)
     if (samples.isEmpty()) return 0
 
     val deadlineMs = System.currentTimeMillis() + budgetMs.coerceAtLeast(0L)

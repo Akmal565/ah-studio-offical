@@ -122,7 +122,18 @@ object ExportStallWatchdog {
      * Milliseconds since the background audio path (mix chunk or PCM feed batch) last progressed;
      * -1 while nothing has. Only meaningful together with [awaitingAudioMix].
      */
-    val sinceAudioPipelineProgressMs: Long = -1L
+    val sinceAudioPipelineProgressMs: Long = -1L,
+    /**
+     * True while the timeline audio mix is STILL RUNNING (it has neither finished nor failed).
+     *
+     * Why this is separate from [awaitingAudioMix]: that flag is set by the drain thread when it
+     * starts parking video samples, which only happens once the encoder has produced output - i.e.
+     * after the render loop is already running. The reported 4-5 % export never got that far: it sat
+     * in the pre-roll with the mix still inside its first chunk, and no rule in this watchdog looked
+     * at the audio path at all. With this flag the mix is judged by its own budget from the moment it
+     * starts, whether or not a single frame exists yet.
+     */
+    val audioMixPending: Boolean = false
   )
 
   sealed class Verdict {
@@ -158,6 +169,26 @@ object ExportStallWatchdog {
     if (heartbeat.paused) return Verdict.Continue
     val phase = heartbeat.phase
     val budget = budgetsOf(overrides)[phase] ?: budgetFor(phase)
+
+    // The background audio mix, judged as soon as it starts - not only once the drain thread is
+    // throttling video behind it. This is the rule the reported freeze needed: the mix had not
+    // produced its first chunk for minutes (a whole-clip Audio Effects bake inside the first chunk),
+    // so no frame could be encoded, so no frame-side clock in this watchdog could ever fire.
+    if (heartbeat.audioMixPending && !phase.isFrameStage) {
+      val mixBudget = budgetsOf(overrides)[ExportPhase.MIXING_AUDIO] ?: budgetFor(ExportPhase.MIXING_AUDIO)
+      val sinceMix = heartbeat.sinceAudioPipelineProgressMs
+      if (sinceMix >= 0L && sinceMix > mixBudget.noProgressMs) {
+        return stall(
+          Kind.PHASE_NO_PROGRESS,
+          ExportPhase.MIXING_AUDIO,
+          sinceMix,
+          "the timeline audio mix stopped making progress for ${seconds(sinceMix)} " +
+            "(no chunk has been completed since then; the export cannot produce its audio track " +
+            "and therefore cannot start the muxer - frames submitted=${heartbeat.framesSubmitted}, " +
+            "encoded=${heartbeat.framesEncoded})"
+        )
+      }
+    }
 
     // A stage that produces frames is judged by its frames, never by a wall clock: rendering a
     // ten-minute project is *supposed* to take minutes, so "the phase is older than its budget" can

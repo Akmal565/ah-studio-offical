@@ -446,12 +446,14 @@ class ChromaBackgroundExportInstrumentedTest {
         aspectRatio = aspect
       )
       val out = export(timeline, "f-$label.mp4")
-      val expected = ExportDimensionResolver.resolve(config.resolution, aspect)
+      // `resolve` returns an even-aligned (width, height) PAIR - it has never returned an object with
+      // `.width`/`.height` members, so the old `expected.width` did not compile (pre-existing on main).
+      val expected = ExportDimensionResolver.resolve(config.resolution, aspect).let { (w, h) -> w to h }
       val frame = frameAt(out, 300_000L)
-      LookVerificationReport.line("orientation $label: decoded=${frame.width}x${frame.height} expected=${expected.width}x${expected.height}")
+      LookVerificationReport.line("orientation $label: decoded=${frame.width}x${frame.height} expected=${expected.first}x${expected.second}")
       assertTrue(
-        "$label export has wrong dimensions (decoded ${frame.width}x${frame.height}, expected ${expected.width}x${expected.height})",
-        frame.width == expected.width && frame.height == expected.height
+        "$label export has wrong dimensions (decoded ${frame.width}x${frame.height}, expected ${expected.first}x${expected.second})",
+        frame.width == expected.first && frame.height == expected.second
       )
       assertKeyedFrameShowsBackgroundAndSubject(
         out, 300_000L, "red image ($label)",

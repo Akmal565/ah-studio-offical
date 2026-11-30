@@ -500,6 +500,7 @@ jobs:
           # writes next to the XML. Without it the comment is unactionable, and neither the runner
           # log nor the artifact is reachable from the reviewing workstation.
           crashes = []
+          logcats = []
           for path in sorted(glob.glob("app/build/outputs/androidTest-results/**/*.txt", recursive=True)):
               try:
                   body = open(path, errors="replace").read().strip()
@@ -508,7 +509,12 @@ jobs:
               if not body:
                   continue
               name = os.path.basename(path).replace(".txt", "")
-              crashes.append(f"--- {name} ---\n{body[:6000]}")
+              if name.startswith("logcat-"):
+                  # Per-test logcat is megabytes of codec chatter; it must never crowd out the
+                  # crash files (it did: 10 logcat dumps filled the whole section).
+                  logcats.append((name, body))
+              else:
+                  crashes.append(f"--- {name} ---\n{body[:6000]}")
           if failures:
               # The full message and stack trace, not a 700-character preview: this comment is the
               # only channel that reaches the reviewing workstation (runner logs and artifact
@@ -519,6 +525,16 @@ jobs:
                   # Instrumentation crashes especially: they are the only clue to a native abort.
                   out += ["", "### Crash / instrumentation output (from the runner's .txt files)",
                           "", "```", "\n\n".join(crashes[:10])[:16000], "```"]
+              if logcats:
+                  # Only the tail, and only from the test classes that actually failed: this is
+                  # where a native abort or a FATAL EXCEPTION names its cause.
+                  picked = []
+                  for name, body in logcats:
+                      if any(f.split(":")[0] in name for f in failures):
+                          picked.append(f"--- {name} (tail) ---\n" + body[-4000:])
+                  if picked:
+                      out += ["", "### Device log around the failing tests", "", "```",
+                              "\n\n".join(picked[:6])[:16000], "```"]
           else:
               out += ["", "No failing device test."]
           report_candidates = [

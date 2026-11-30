@@ -59,6 +59,9 @@ SOURCES=(
   "$MAIN/com/example/engine/export/TrackingHealth.kt"
   "$MAIN/com/example/engine/export/TrackingPrewarmPlan.kt"
   "$MAIN/com/example/engine/export/ExportOrientationPolicy.kt"
+  # The import media-kind classifier — pure Kotlin; guards the Photo "Not Selected" root cause
+  # (HEIC/AVIF/GIF/BMP photos must classify as images, never as videos).
+  "$MAIN/com/example/engine/media/MediaKindClassifier.kt"
   # The export's stall/progress model and the chunked PCM mix - the two pieces of this patch whose
   # arithmetic decides what the panel shows and what the mix sounds like. They use no android.* at
   # all, which is the point: the numbers can be executed here.
@@ -117,8 +120,12 @@ SOURCES=(
   "$MAIN/com/example/engine/captions/TimelineCaptionPlanner.kt"
   # tests
   "$TEST/com/example/captions/CaptionsCoreUnitTest.kt"
-  "$TEST/com/example/captions/OfflineAutoCaptionsLogicTest.kt"
-  "$TEST/com/example/captions/AutoCaptionsTenPointVerificationTest.kt"
+  # NOTE (2026-11-30 effects audit): OfflineAutoCaptionsLogicTest and
+  # AutoCaptionsTenPointVerificationTest use RobolectricTestRunner and CANNOT compile in this
+  # plain-JVM harness — their single kotlinc invocation failed wholesale, so ZERO logic tests
+  # ran (silently) since they were added. They keep running in CI's testDebugUnitTest, where
+  # Robolectric is on the classpath. Keep them out of this list.
+
   "$TEST/com/example/engine/export/ExportSurfaceSizeTest.kt"
   "$TEST/com/example/engine/export/ExportBlackFrameGuardTest.kt"
   "$TEST/com/example/engine/export/DecoderBudgetTest.kt"
@@ -133,6 +140,7 @@ SOURCES=(
   "$TEST/com/example/engine/export/TimelineAudioMixerTest.kt"
   "$TEST/com/example/engine/export/AudioExportWindowTest.kt"
 
+  "$TEST/com/example/engine/media/MediaKindClassifierTest.kt"
   "$TEST/com/example/engine/composition/gpu/GpuSamplerContractTest.kt"
   "$TEST/com/ahstudio/color/gpu/ColorVariantShaderContractTest.kt"
   "$TEST/com/example/engine/composition/ChromaKeyMathTest.kt"
@@ -225,8 +233,7 @@ echo "== running tests"
 "$JAVA_BIN" --enable-native-access=ALL-UNNAMED -Xmx384m -Dfile.encoding=UTF-8 -Djava.awt.headless=true "${NATIVE_PROPS[@]}" -cp "$RUN_CP" \
   com.example.toolchain.TestRunner \
   com.example.captions.CaptionsCoreUnitTest \
-  com.example.captions.OfflineAutoCaptionsLogicTest \
-  com.example.captions.AutoCaptionsTenPointVerificationTest \
+  com.example.engine.media.MediaKindClassifierTest \
   com.example.engine.composition.ChromaKeyMathTest \
   com.example.engine.composition.ChromaKeyResolverTest \
   com.example.engine.composition.CompositionLookResolverTest \

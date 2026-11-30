@@ -3492,8 +3492,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   val bodyPersonMissing: kotlinx.coroutines.flow.StateFlow<Boolean> = _bodyPersonMissing
 
   /**
-   * Probes the body effect window's anchor frame (the frame the tap preview seeks to and shows
-   * first) with the SAME detection stack the effects render with. Runs off the UI thread, one
+   * Probes the frame under the playhead with the SAME detection stack the effects render with —
+   * the frame the user is actually looking at when the "no person" chip appears. Runs off the UI thread, one
    * probe per draft activation; a newer draft or a cancel supersedes the previous probe.
    */
   private fun launchBodyPresenceProbe(clip: com.example.domain.model.VideoClip) {
@@ -3502,8 +3502,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     bodyPresenceProbeJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.Default) {
       // probe never throws except CancellationException (which must propagate so a superseded
       // draft's probe stops without touching the state).
+      // "This frame" from the user's perspective is the frame under the PLAYHEAD (the panel chip
+      // tells them to scrub for a person, and re-tapping the preset re-probes) — not the clip's
+      // first frame, which the user was never looking at.
+      val playheadMs = timelineEngine.currentPositionMs.value
+      val anchorSourceMs = clip.sourceStartMs +
+        (playheadMs - clip.timelineStartMs).coerceIn(0L, clip.durationMs)
       val presence = com.example.engine.effects.master.BodyPersonPresenceProbe.probe(
-        getApplication(), clip, clip.sourceStartMs
+        getApplication(), clip, anchorSourceMs
       )
       _bodyPersonMissing.value =
         presence == com.example.engine.effects.master.BodyPersonPresenceProbe.Presence.ABSENT
@@ -3601,8 +3607,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     definition: com.example.engine.effects.master.MasterEffectDefinition,
     intensity: Float,
     colorArgb: Long? = null,
+    clipId: String? = null,
   ) {
-    val clip = targetClipForEffects() ?: return
+    // The panel passes the CATEGORY-FILTERED target (the PHOTO tab filters out video clips).
+    // Resolving targetClipForEffects() again here ignored that filter, so tapping a photo
+    // effect with a video clip selected previewed it ON the video while commit was blocked
+    // for the same target — preview and commit disagreed.
+    val clip = (clipId?.let { id -> mediaClip(id) } ?: targetClipForEffects()) ?: return
     if (definition.effectType == null) return
     com.example.engine.effects.master.VideoEffectsDraftRegistry.set(
       com.example.engine.effects.master.VideoEffectsDraft(clip.id, definition, intensity.coerceIn(0f, 1f), colorArgb)
@@ -3654,16 +3665,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     definition: com.example.engine.effects.master.MasterEffectDefinition,
     intensity: Float,
     colorArgb: Long? = null,
+    clipId: String? = null,
   ) {
     when (definition.category) {
       com.example.engine.effects.master.MasterEffectCategory.BODY ->
         previewBodyDraft(definition, intensity, colorArgb)
       com.example.engine.effects.master.MasterEffectCategory.VIDEO,
       com.example.engine.effects.master.MasterEffectCategory.PHOTO ->
-        previewVideoEffectDraft(definition, intensity, colorArgb)
+        previewVideoEffectDraft(definition, intensity, colorArgb, clipId)
       else -> return
     }
-    val clip = targetClipForEffects() ?: run {
+    val clip = (clipId?.let { id -> mediaClip(id) } ?: targetClipForEffects()) ?: run {
       _effectPreviewLoading.value = false
       return
     }

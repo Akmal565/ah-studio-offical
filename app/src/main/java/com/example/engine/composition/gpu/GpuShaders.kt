@@ -622,6 +622,17 @@ object GpuShaders {
    *  half of the 320 ms cycle and cyan in the second (matches the Canvas renderer exactly). */
   const val EFFECT_STROBE = 34
 
+  /** Unsharp-mask sharpen — its OWN branch, never the blur path: mapping SHARPEN onto
+   *  EFFECT_BLUR made the "Sharpen" preset BLUR the frame (higher strength = stronger blur,
+   *  the exact inverse of the preset's promise). */
+  const val EFFECT_SHARPEN = 35
+
+  /** Golden Hour Glow — its OWN branch, never the light-leak path: welding it to
+   *  EFFECT_LIGHT_LEAK made "Golden Hour Glow" and "Vintage Light Leak" render pixel-identical
+   *  output (the same distinctness failure the Soft Focus / Strobe / Wave / Fisheye splits
+   *  below already fixed for their own welded pairs). */
+  const val EFFECT_GOLDEN_HOUR = 36
+
   val EFFECT_FRAGMENT_SHADER = """
     precision mediump float;
     varying vec2 vTextureCoord;
@@ -1028,6 +1039,40 @@ object GpuShaders {
         return;
       }
       
+      if (uEffectType == $EFFECT_SHARPEN) {
+        // Unsharp mask: boost high-frequency detail, never a resampling blur. The radius stays
+        // sub-texel to a couple of texels so the 9-tap kernel samples a tight neighbourhood.
+        vec4 base = texture2D(uTexture, uv);
+        float rad = (0.8 + intensity * 1.8) * uTexelSize.x;
+        vec3 blur = vec3(0.0);
+        blur += texture2D(uTexture, clamp(uv + vec2(-rad, -rad), 0.0, 1.0)).rgb * 0.0625;
+        blur += texture2D(uTexture, clamp(uv + vec2(0.0, -rad), 0.0, 1.0)).rgb * 0.125;
+        blur += texture2D(uTexture, clamp(uv + vec2(rad, -rad), 0.0, 1.0)).rgb * 0.0625;
+        blur += texture2D(uTexture, clamp(uv + vec2(-rad, 0.0), 0.0, 1.0)).rgb * 0.125;
+        blur += base.rgb * 0.25;
+        blur += texture2D(uTexture, clamp(uv + vec2(rad, 0.0), 0.0, 1.0)).rgb * 0.125;
+        blur += texture2D(uTexture, clamp(uv + vec2(-rad, rad), 0.0, 1.0)).rgb * 0.0625;
+        blur += texture2D(uTexture, clamp(uv + vec2(0.0, rad), 0.0, 1.0)).rgb * 0.125;
+        blur += texture2D(uTexture, clamp(uv + vec2(rad, rad), 0.0, 1.0)).rgb * 0.0625;
+        vec3 sharpened = base.rgb + (base.rgb - blur) * (intensity * 2.4);
+        gl_FragColor = vec4(clamp(sharpened, 0.0, 1.0), base.a);
+        return;
+      }
+
+      if (uEffectType == $EFFECT_GOLDEN_HOUR) {
+        // Golden Hour Glow: a top-down warm gradient wash plus a soft highlight bloom —
+        // visually distinct from Vintage Light Leak's diagonal streak hotspot.
+        vec4 base = texture2D(uTexture, uv);
+        vec3 gold = vec3(1.0, 0.72, 0.32);
+        vec3 sunset = vec3(0.95, 0.48, 0.18);
+        vec3 tint = mix(sunset, gold, smoothstep(0.0, 1.0, uv.y));
+        vec3 graded = base.rgb * mix(vec3(1.0), tint, 0.38 * intensity);
+        float luma = dot(graded, vec3(0.299, 0.587, 0.114));
+        graded += smoothstep(0.55, 1.0, luma) * tint * intensity * 0.45;
+        gl_FragColor = vec4(clamp(graded, 0.0, 1.0), base.a);
+        return;
+      }
+
       // Clean default passthrough
       vec4 def = texture2D(uTexture, uv);
       gl_FragColor = vec4(clamp(def.rgb, 0.0, 1.0), def.a);

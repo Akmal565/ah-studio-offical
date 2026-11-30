@@ -76,9 +76,12 @@ class ClipBodyTracker(
           }
         }
       }
-      // Coast: any cached pose for this clip is better than dropping the warp mid-clip; the
-      // confidence gate in the warp stage keeps a stale-appearing pose from over-deforming.
-      return nearest(clipId, sourceTimeUs, Long.MAX_VALUE)
+      // Coast: a RECENT cached pose is better than dropping the warp mid-gesture, but an
+      // UNBOUNDED one rendered a pose from an arbitrarily old frame onto the current frame
+      // after a seek (the mask pipeline already refuses cross-position masks; the pose
+      // pipeline must too). A miss past the budget renders unwarped until the fresh
+      // detection lands — the onPoseDetected hook repaints the paused preview then.
+      return nearest(clipId, sourceTimeUs, PREVIEW_COAST_US)
     }
     // CapCut-style: the export / blocking path MUST NOT run ML Kit on the GL thread. The old
     // code called `detectAndCache(...)` directly here, which meant the GL thread (the only
@@ -340,6 +343,10 @@ class ClipBodyTracker(
     const val BLOCK_TOLERANCE_US = 33_333L
     /** How far a blocking lookup may coast to the last-good pose before giving up. */
     const val EXPORT_COAST_US = 150_000L
+    /** How far a non-blocking (preview) lookup may coast to a cached pose before rendering
+     *  unwarped — matched to the smoothing break distance so a seek never shows a pose that
+     *  is temporally discontinuous with the frame on screen. */
+    const val PREVIEW_COAST_US = 300_000L
     /** Landmark EMA time constant (~0.12 s): fast enough to follow motion, slow enough to de-jitter. */
     const val SMOOTHING_TAU_US = 120_000f
     /** Gaps larger than this are treated as a jump (no smoothing across it). */

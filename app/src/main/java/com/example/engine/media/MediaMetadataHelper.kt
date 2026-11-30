@@ -65,40 +65,26 @@ object MediaMetadataHelper {
       ""
     }
 
-    val isImageMime = mimeType.startsWith("image/") ||
-      uriString.endsWith(".jpg", ignoreCase = true) ||
-      uriString.endsWith(".jpeg", ignoreCase = true) ||
-      uriString.endsWith(".png", ignoreCase = true) ||
-      uriString.endsWith(".webp", ignoreCase = true)
+    // A persisted clip is a file:// path whose ContentResolver mime is ALWAYS empty, so image
+    // classification cannot rest on the mime alone: camera-default HEIC, AVIF, GIF and BMP
+    // photos must classify as images too, or they land as video clips and the Photo Effects
+    // panel reports a freshly picked photo as "not selected" (the misclassification root cause).
+    val isImageMime = MediaKindClassifier.looksLikeImage(uriString, mimeType)
 
     if (isImageMime) {
-      var width = 1080
-      var height = 1920
-      try {
-        if (uri != null) {
-          contentResolver.openInputStream(uri)?.use { stream ->
-            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeStream(stream, null, options)
-            if (options.outWidth > 0 && options.outHeight > 0) {
-              width = options.outWidth
-              height = options.outHeight
-            }
-          }
-        }
-      } catch (e: Exception) {
-        Log.w(TAG, "Failed reading image bounds for $uriString", e)
-      }
-
-      return RealMediaMetadata(
-        durationMs = defaultImageDurationMs,
-        width = width,
-        height = height,
-        rotationDegrees = 0,
-        frameRate = 30f,
-        mimeType = if (mimeType.isNotBlank()) mimeType else "image/jpeg",
-        hasAudio = false,
-        isVideo = false
-      )
+      return imageMetadataFromBounds(context, uri, mimeType, uriString, defaultImageDurationMs)
+        ?: RealMediaMetadata(
+          durationMs = defaultImageDurationMs,
+          width = 1080,
+          height = 1920,
+          rotationDegrees = 0,
+          frameRate = 30f,
+          mimeType = MediaKindClassifier.imageMimeFor(uriString)
+            ?: mimeType.takeIf { it.startsWith("image/") }
+            ?: "image/jpeg",
+          hasAudio = false,
+          isVideo = false
+        )
     }
 
     // Try MediaMetadataRetriever for video / audio
@@ -117,6 +103,14 @@ object MediaMetadataHelper {
       val hasAudioStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO)
       val extractedMime = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_MIMETYPE)
       val captureFpsStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_CAPTURE_FRAMERATE)
+
+      // MediaMetadataRetriever "succeeds" on still images too (a frame IS decodable) — the honest
+      // signal that the file is NOT a video is a zero/absent duration. Classify those as images
+      // instead of returning isVideo=true with a bogus fallback duration.
+      val rawDurationMs = durationStr?.toLongOrNull() ?: 0L
+      if (rawDurationMs <= 0L) {
+        imageMetadataFromBounds(context, uri, mimeType, uriString, defaultImageDurationMs)?.let { return it }
+      }
 
       val durationMs = durationStr?.toLongOrNull()?.coerceAtLeast(300L) ?: 4000L
       var width = widthStr?.toIntOrNull() ?: 1920
@@ -215,5 +209,38 @@ object MediaMetadataHelper {
       return clip.naturalRotation
     }
     return extractRotation(context, clip.uri)
+  }
+
+  /** Decodes image bounds without loading pixels; null when the stream is not a decodable image. */
+  private fun imageMetadataFromBounds(
+    context: Context,
+    uri: Uri?,
+    mimeType: String,
+    uriString: String,
+    defaultImageDurationMs: Long,
+  ): RealMediaMetadata? {
+    if (uri == null) return null
+    return try {
+      val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, options)
+      }
+      if (options.outWidth <= 0 || options.outHeight <= 0) return null
+      RealMediaMetadata(
+        durationMs = defaultImageDurationMs,
+        width = options.outWidth,
+        height = options.outHeight,
+        rotationDegrees = 0,
+        frameRate = 30f,
+        mimeType = MediaKindClassifier.imageMimeFor(uriString)
+          ?: mimeType.takeIf { it.startsWith("image/") }
+          ?: "image/jpeg",
+        hasAudio = false,
+        isVideo = false
+      )
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed reading image bounds for $uriString", e)
+      null
+    }
   }
 }

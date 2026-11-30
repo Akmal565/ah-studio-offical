@@ -173,6 +173,8 @@ sealed interface EditorToolRoute {
   data object Export : EditorToolRoute
   data object TextMenu : EditorToolRoute
   data object EditMenu : EditorToolRoute
+  /** Swaps the selected clip's source media through the system photo/video picker. */
+  data object ReplaceMedia : EditorToolRoute
   data class Panel(val tab: EditorToolbarTab) : EditorToolRoute
   data object None : EditorToolRoute
 }
@@ -234,6 +236,7 @@ fun EditorToolItem.resolveRoute(): EditorToolRoute {
   val action = actionKey.trim().uppercase()
   return when {
     action.contains("SPLIT") -> EditorToolRoute.Split
+    action == "TOOL_REPLACE_MEDIA" -> EditorToolRoute.ReplaceMedia
     action == "TOOL_EXPORT_PRESETS" -> EditorToolRoute.Export
     action == "TOOL_TEXT" -> EditorToolRoute.TextMenu
     action == "TOOL_EDIT" -> EditorToolRoute.EditMenu

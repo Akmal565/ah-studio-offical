@@ -2507,7 +2507,7 @@ fun VideoPreviewSurface(
         }
 
         // Active Visual Effects Overlay (procedural shaders, flares, sparks, scanlines, glitch, wings, grids)
-        if (compositorEngine == null && activeEffects.isNotEmpty()) {
+        if (!compositorActive && activeEffects.isNotEmpty()) {
           androidx.compose.foundation.Canvas(
             modifier = Modifier.fillMaxSize()
           ) {
@@ -2530,32 +2530,6 @@ fun VideoPreviewSurface(
             }
           }
         }
-
-        // Touch-Based Interactive Transformation Layer (Text, PIP Overlays, Stickers, Shapes)
-        InteractiveTransformOverlay(
-          activeTexts = activeTexts,
-          activeOverlays = activeOverlays,
-          activeStickers = activeStickers,
-          selectedElement = selectedElement,
-          currentPosMs = currentPosMs,
-          onSelectElement = onSelectElement,
-          onUpdateText = onUpdateText,
-          onUpdateOverlay = onUpdateOverlay,
-          onUpdateSticker = onUpdateSticker,
-          onTransformStart = onTransformStart,
-          onTransformEnd = onTransformEnd,
-          onDeleteClip = onDeleteClip,
-          onDuplicateClip = onDuplicateClip,
-          onEditText = onEditText,
-          getOverlayPlayer = onGetOverlayPlayer,
-          overlayPlayerIds = overlayPlayerIds,
-          renderOverlayMedia = compositorEngine == null,
-          renderTextAndStickers = compositorEngine == null,
-          onBindOverlaySurface = onBindOverlaySurface,
-          timeline = timeline,
-          liveLook = liveLook,
-          modifier = Modifier.fillMaxSize()
-        )
 
         // Advanced Animation direct-manipulation layer (keyframe drag + motion path drawing on
         // the LIVE preview). The content is provided by the caller, which owns the viewModel and

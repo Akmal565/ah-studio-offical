@@ -431,15 +431,6 @@ data class VideoClip(
    * default, so keying one layer never keys the others. Saves, undoes and exports with the timeline.
    */
   val chromaKey: ChromaKeySettings? = null,
-  /**
-   * Crop System 2.0 state for THIS clip (see [CropSettings]): the aspect-ratio window plus the
-   * rotation-ruler value, both as insets of the clip's display frame. null = never cropped, so
-   * every project saved before Crop System 2.0 loads unchanged (Moshi reflection leaves absent
-   * keys null) and an uncropped clip renders bit-for-bit as before. `CropDraftRegistry` and the
-   * crop render path resolve this field; undo/redo snapshots it with the timeline like every
-   * other per-clip setting.
-   */
-  val crop: CropSettings? = null,
   /** Expression + bone-parent script (see ClipMotion.kt). */
   val motion: ClipMotionScript = ClipMotionScript(),
   /**

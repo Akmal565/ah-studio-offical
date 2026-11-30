@@ -469,12 +469,15 @@ fun InteractiveTransformOverlay(
       // EXACTLY the layer scale the preview graphicsLayer applies (uniform kf.scale, the same
       // 3D depth factor, the flip riding on the sign) — the drag delta mapping must cancel the
       // very transform the pointer coordinates were measured through.
-      val overlayDepthScale = if (kf.has3D && kf.depthZ != 0f) {
+      // ComposedOverlay (the arena's per-layer pose) has no has3D flag: the depth zoom factor
+      // only depends on depthZ, exactly as the graphicsLayer below computes it.
+      val overlayDepthScale = if (kf.depthZ != 0f) {
         kf.perspective / (kf.perspective - kf.depthZ).coerceAtLeast(0.1f)
       } else 1f
-      overlayGeometry[TransformGestureMath.GEO_SCALE_X] = kf.scale * overlayDepthScale *
+      // Per-axis, matching the graphicsLayer EXACTLY (it uses kf.scaleX/scaleY, not the average).
+      overlayGeometry[TransformGestureMath.GEO_SCALE_X] = kf.scaleX * overlayDepthScale *
         (if (overlay.flipHorizontal) -1f else 1f)
-      overlayGeometry[TransformGestureMath.GEO_SCALE_Y] = kf.scale * overlayDepthScale *
+      overlayGeometry[TransformGestureMath.GEO_SCALE_Y] = kf.scaleY * overlayDepthScale *
         (if (overlay.flipVertical) -1f else 1f)
 
       Box(

@@ -53,16 +53,30 @@ object StickerDisplayMetrics {
  * so resize and nudge never overwrite tracking keyframes inside [StickerClip.trackBindJson].
  */
 object StickerUserTransform {
+  /**
+   * Applies a two-finger scale + rotation. When [focalNormX]/[focalNormY] are provided (the
+   * gesture's focal point in normalized centered pose units) the position is scaled around that
+   * point, so the sticker stays under the fingers; with null the position is kept unchanged
+   * (scale about the element's own center) — the same maths [TransformGestureMath
+   * .focalScaledPosition] uses.
+   */
   fun applyScaleRotation(
     clip: StickerClip,
     scaleFactor: Float,
     rotDelta: Float,
-    currentPosMs: Long
+    currentPosMs: Long,
+    focalNormX: Float? = null,
+    focalNormY: Float? = null
   ): StickerClip {
     val newScale = StickerDisplayMetrics.clampUserScale(clip.scale * scaleFactor)
     val newRot = (clip.rotation + rotDelta) % 360f
     if (!clip.trackBindJson.isNullOrBlank()) {
-      return clip.copy(scale = newScale, rotation = newRot)
+      return clip.copy(
+        scale = newScale,
+        rotation = newRot,
+        posX = focalScaled(clip.posX, focalNormX, scaleFactor),
+        posY = focalScaled(clip.posY, focalNormY, scaleFactor)
+      )
     }
     val rel = currentPosMs - clip.timelineStartMs
     val activeKf = clip.keyframes.find { abs(it.timeMs - rel) <= 150L }
@@ -71,6 +85,8 @@ object StickerUserTransform {
         keyframes = clip.keyframes.map { kfItem ->
           if (kfItem.id == activeKf.id) {
             kfItem.copy(
+              posX = focalScaled(kfItem.posX, focalNormX, scaleFactor),
+              posY = focalScaled(kfItem.posY, focalNormY, scaleFactor),
               scaleX = (kfItem.scaleX * scaleFactor).coerceIn(
                 StickerDisplayMetrics.MIN_USER_SCALE,
                 StickerDisplayMetrics.MAX_USER_SCALE
@@ -85,9 +101,22 @@ object StickerUserTransform {
         }
       )
     } else {
-      clip.copy(scale = newScale, rotation = newRot)
+      clip.copy(
+        scale = newScale,
+        rotation = newRot,
+        posX = focalScaled(clip.posX, focalNormX, scaleFactor),
+        posY = focalScaled(clip.posY, focalNormY, scaleFactor)
+      )
     }
   }
+
+  /**
+   * One focal-point scale application. null focal (corner-handle drags) = scale about the
+   * element's OWN center, so the pose position stays exactly where it is.
+   */
+  private fun focalScaled(posNorm: Float, focalNorm: Float?, factor: Float): Float =
+    if (focalNorm == null) posNorm
+    else focalNorm + (posNorm - focalNorm) * factor
 
   fun applyPositionDelta(
     clip: StickerClip,

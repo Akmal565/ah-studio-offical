@@ -38,7 +38,8 @@ class ExportStallWatchdogTest {
     swapPending: Boolean = false,
     paused: Boolean = false,
     awaitingAudioMix: Boolean = false,
-    sinceAudioPipelineProgressMs: Long = -1L
+    sinceAudioPipelineProgressMs: Long = -1L,
+    audioMixPending: Boolean = false
   ) = ExportStallWatchdog.Heartbeat(
     phase = phase,
     attemptElapsedMs = attemptElapsedMs,
@@ -52,7 +53,8 @@ class ExportStallWatchdogTest {
     swapPending = swapPending,
     paused = paused,
     awaitingAudioMix = awaitingAudioMix,
-    sinceAudioPipelineProgressMs = sinceAudioPipelineProgressMs
+    sinceAudioPipelineProgressMs = sinceAudioPipelineProgressMs,
+    audioMixPending = audioMixPending
   )
 
   // ------------------------------------------------------------------ the reported state
@@ -352,6 +354,67 @@ class ExportStallWatchdogTest {
         framesEncoded = 0L,
         awaitingAudioMix = true,
         sinceAudioPipelineProgressMs = 2_000L
+      )
+    )
+    assertTrue(verdict is ExportStallWatchdog.Verdict.Continue)
+  }
+
+  // ------------------------------------------------------------------ the mix judged from its own start
+
+  @Test
+  fun aMixWedgedInsideItsFirstChunkIsAVerdictBeforeAnyFrameExists() {
+    // The reported failure, exactly: an Audio Effects clip forced the whole-clip bake inside the
+    // FIRST 5 s chunk of the mix, so no chunk was ever published, the AAC encoder never announced
+    // its format and the muxer never started. No frame existed, so no frame clock could fire - the
+    // mix itself is the only signal, and it stopped moving.
+    val verdict = ExportStallWatchdog.verdict(
+      heartbeat(
+        phase = ExportPhase.MIXING_AUDIO,
+        attemptElapsedMs = 5 * 60_000L,
+        phaseElapsedMs = 5 * 60_000L,
+        framesSubmitted = 0L,
+        framesEncoded = 0L,
+        sinceAudioPipelineProgressMs = 61_000L,
+        audioMixPending = true
+      )
+    )
+    val stall = verdict as? ExportStallWatchdog.Verdict.Stall ?: error("expected a stall, got $verdict")
+    assertEquals(ExportStallWatchdog.Kind.PHASE_NO_PROGRESS, stall.kind)
+    assertEquals(ExportPhase.MIXING_AUDIO, stall.phase)
+    assertTrue(
+      "the verdict must name the mix as the stalled component: ${stall.message}",
+      stall.message.contains("audio mix")
+    )
+    assertFalse("a wedged mix is not a retryable condition", stall.retryable)
+  }
+
+  @Test
+  fun aMixThatKeepsPublishingChunksIsAliveEvenWhenThePhaseIsOld() {
+    // A long project's mix legitimately outlives the phase budget; what matters is that its own
+    // progress counter keeps moving (one step per mixed chunk).
+    val verdict = ExportStallWatchdog.verdict(
+      heartbeat(
+        phase = ExportPhase.MIXING_AUDIO,
+        attemptElapsedMs = 25 * 60_000L,
+        phaseElapsedMs = 25 * 60_000L,
+        phaseProgressAgoMs = 2_000L,
+        sinceAudioPipelineProgressMs = 2_000L,
+        audioMixPending = true
+      )
+    )
+    assertTrue("a progressing mix must not be killed, was $verdict", verdict is ExportStallWatchdog.Verdict.Continue)
+  }
+
+  @Test
+  fun theMixRuleDoesNotSecondGuessTheRenderLoopWhileFramesAreFlowing() {
+    // Once the mix is done its flag is cleared; a healthy render loop is judged by its frames.
+    val verdict = ExportStallWatchdog.verdict(
+      heartbeat(
+        framesSubmitted = 900L,
+        framesEncoded = 880L,
+        sinceLastFrameSubmittedMs = 100L,
+        sinceLastEncodedMs = 200L,
+        audioMixPending = false
       )
     )
     assertTrue(verdict is ExportStallWatchdog.Verdict.Continue)

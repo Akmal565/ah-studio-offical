@@ -73,8 +73,49 @@ class AudioExportProcessor(
 
     private val pcmCache = mutableMapOf<AudioDecodeKey, DecodedPcm>()
 
+    /**
+     * One continuous Audio Effects render per track of the current export ([EffectChainStream]).
+     *
+     * Created on the track's first window and fed window by window in timeline order, so the chain
+     * carries its filter/envelope/WSOLA state across window boundaries exactly like the whole-clip
+     * bake did - while the memory and the work stay bounded by one window. This is what turns the
+     * reported 4-5 % freeze into a normal export: the first 5 s chunk finishes after 5 s of DSP
+     * instead of after the whole clip, the AAC encoder announces its format and the muxer starts.
+     *
+     * Thread-safety: only touched from the mix thread (`AH-AudioMix`), which is the only caller.
+     */
+    private val effectSessions = HashMap<Int, TrackEffectSession>()
+
+    private class TrackEffectSession(
+        val key: AudioDecodeKey,
+        val plan: EffectChainStream.Plan,
+        val stream: EffectChainStream.Session,
+        /** Decode cursor (ms of the source file) the next contiguous read starts at. */
+        var nextReadMs: Long,
+        /** Rate the chain was configured for (the timeline's). */
+        val sampleRate: Int,
+        /** Channels the chain was configured for (the timeline's). */
+        val channels: Int
+    ) {
+        /** Sequential window driver; see [EffectChainStream.WindowReader]. */
+        val reader = EffectChainStream.WindowReader(stream, channels)
+
+        /** Set when the decoder's real output format cannot feed this chain. */
+        var wrongFormat = false
+
+        /** Source frames (of the clip's in-point) the reader has been fed up to. */
+        val fedThroughFrame: Int get() = reader.fedFrames
+
+        fun readStartMsFor(fromFrame: Int, rate: Int, inPointMs: Long): Long =
+            inPointMs + fromFrame.toLong() * 1000L / rate.coerceAtLeast(1)
+
+        fun readEndMsFor(toFrame: Int, rate: Int, inPointMs: Long): Long =
+            inPointMs + toFrame.toLong() * 1000L / rate.coerceAtLeast(1) + 1L
+    }
+
     fun clearCache() {
         pcmCache.clear()
+        effectSessions.clear()
     }
 
     private fun selectAudioTrack(extractor: MediaExtractor): Int {
@@ -432,6 +473,19 @@ class AudioExportProcessor(
             }
             return window
         }
+        // An Audio Effects preset used to force this whole track through decodeTrackOrFail (whole
+        // clip, whole bake) inside the FIRST chunk of the mix - the 4-5 % freeze. It now streams:
+        // decode the window the chunk needs (plus the chain's run-in and look-ahead) and push it
+        // through the same chain. Nothing about the samples changes (EffectChainStreamParityTest).
+        val plan = effectPlanFor(track)
+        if (plan.canStream && plan.hasToolChain) {
+            return decodeEffectWindow(
+                track, request, plan, sampleRate, channelCount, isCancelled, deadlineMs,
+                onProgress = { fraction -> onWindowProcessed(track.timelineStartMs +
+                    (track.durationMs * fraction.toDouble()).toLong(), totalDurationMs.coerceAtLeast(1L)) },
+                onDecodeHeartbeat = onDecodeHeartbeat
+            )
+        }
         val decoded = decodePcmFromMedia(
             track.uri, request.startMs, request.endMs, deadlineMs, isCancelled,
             onDecodeHeartbeat = onDecodeHeartbeat
@@ -569,6 +623,169 @@ class AudioExportProcessor(
      * trimmed to 10 seconds was fully decoded (and kept in memory) for nothing.
      */
     private fun sourceWindowFor(track: AudioTrackDescriptor): Pair<Long, Long> = audioSourceWindow(track)
+
+    /**
+     * The whole-buffer features of [track], as one value the mixer and this class agree on
+     * ([EffectChainStream.Plan]). An Audio Effects preset is NOT one of them any more: the chain is a
+     * stateful block processor and is streamed per window from [decodeEffectWindow].
+     */
+    private fun effectPlanFor(track: AudioTrackDescriptor): EffectChainStream.Plan =
+        EffectChainStream.planFor(
+            toolPreset = com.example.engine.audio.effects.AudioEffectsEngine.parametersFor(track.audioEffectTool),
+            legacyWholeBufferDsp = track.audioEffects.hasActiveEffects(),
+            reversed = track.isReversed,
+            speed = track.speed
+        )
+
+    /**
+     * Streaming replacement for the whole-clip Audio Effects bake.
+     *
+     * The mixer asks for `[request.startMs, request.endMs)` of the *chain output*. A persistent
+     * [EffectChainStream.Session] per track holds the chain (biquads, envelopes, STFT overlap-add,
+     * WSOLA read pointer) across windows, so the source is decoded **once, forward**, window by
+     * window, and the result is bit-identical to the whole-clip bake (`EffectChainStreamParityTest`
+     * compares all 40 presets sample by sample).
+     *
+     * The decode is contiguous and monotone inside a session: each call reads from the cursor the
+     * previous one stopped at, and every decoded slice is trimmed to the source range it was asked
+     * for. That is what makes the result exact - a seek back to a codec sync point would feed the
+     * chain duplicate samples, which the old per-window implementation did.
+     *
+     * A window that cannot be decoded returns null and is counted as a decode failure by the mixer;
+     * it is never a silent hole and never a re-seek.
+     */
+    private fun decodeEffectWindow(
+        track: AudioTrackDescriptor,
+        request: AudioMixWindowRequest,
+        plan: EffectChainStream.Plan,
+        sampleRate: Int,
+        channels: Int,
+        isCancelled: () -> Boolean,
+        deadlineMs: Long,
+        onProgress: (Float) -> Unit,
+        onDecodeHeartbeat: () -> Unit
+    ): MixPcmWindow? {
+        if (plan.toolPreset == null) return null
+        val ch = channels.coerceAtLeast(1)
+        val rate = sampleRate.coerceAtLeast(1)
+        // The mixer's own planned source origin (`sampleIndex`), not a millisecond round-trip: the
+        // returned window is indexed as `sampleIndex(relFrame) - originSample`, so this is the only
+        // value that cannot shift the chunk by a sample. Output frame `f` of the session is source
+        // frame `f` of the clip's in-point, so `origin` is also the frame to start taking at.
+        val origin = request.originSample.coerceAtLeast(0)
+        val spanFrames = (((request.endMs - request.startMs).coerceAtLeast(1L)) * rate / 1000L).toInt()
+        if (spanFrames <= 0) return null
+        val inPointMs = track.sourceStartMs.coerceAtLeast(0L)
+        val key = AudioDecodeKey.forTrack(track, audioSourceWindow(track))
+
+        var current = effectSessions[request.trackIndex]
+        if (current != null && (current.key != key || origin < current.stream.outputFramesTaken)) {
+            // The chain is a sequential filter: it cannot serve a window that starts before what it
+            // has already emitted. Rebuild it from the clip's in-point (the mixer loops forward, so
+            // this only happens after a cancelled or restarted mix - and it is logged).
+            Log.w(
+                TAG,
+                "Audio effect stream for '${track.title}' was asked for overlap (window ${request.startMs}ms, " +
+                    "origin $origin, already emitted ${current.stream.outputFramesTaken}); restarting from the clip in-point"
+            )
+            effectSessions.remove(request.trackIndex)
+            current = null
+        }
+        if (current == null) {
+            current = TrackEffectSession(
+                key = key,
+                plan = plan,
+                stream = EffectChainStream.Session(plan, rate, ch),
+                nextReadMs = inPointMs,
+                sampleRate = rate,
+                channels = ch
+            )
+            effectSessions[request.trackIndex] = current
+            Log.i(
+                TAG,
+                "Audio effect stream opened for '${track.title}' (latency=${current.stream.latencyFrames} frames, " +
+                    "rate=$rate, ch=$ch, inPoint=${inPointMs}ms)"
+            )
+        }
+        // The window bookkeeping (sequential take, look-ahead, short reads, end of source) lives in
+        // EffectChainStream.WindowReader - pure Kotlin, executed by the JVM harness against a fake
+        // decoder so the "bit-identical to the whole-clip bake" claim is measured, not asserted.
+        val session = current
+        val result = session.reader.window(origin, spanFrames) { fromFrame, wantFrames ->
+            if (isCancelled()) return@window null
+            val readStartMs = session.readStartMsFor(fromFrame, rate, inPointMs)
+            val readEndMs = session.readEndMsFor(fromFrame + wantFrames, rate, inPointMs)
+            val decoded = decodePcmFromMedia(
+                track.uri, readStartMs, readEndMs, deadlineMs, isCancelled,
+                onDecodeHeartbeat = onDecodeHeartbeat
+            )
+            onDecodeHeartbeat()
+            val srcChannels = decoded?.channels?.coerceAtLeast(1) ?: 0
+            val srcRate = decoded?.sampleRate?.coerceAtLeast(1) ?: 0
+            if (decoded == null || decoded.samples.isEmpty() || srcChannels <= 0) {
+                if (session.reader.fedFrames == 0) {
+                    Log.w(TAG, "Audio effect stream for '${track.title}' could not decode its first window")
+                } else {
+                    Log.i(
+                        TAG,
+                        "Audio effect stream for '${track.title}': source ended at ${readStartMs}ms " +
+                            "(fed ${session.reader.fedFrames} frames); flushing the chain"
+                    )
+                }
+                return@window null
+            }
+            if (srcRate != rate || srcChannels != ch) {
+                // The chain is configured for the timeline's rate/channels (the mixer resamples, as
+                // it always did). A decoder whose real output differs must not be pushed into a chain
+                // configured for another rate: mark the session for the whole-clip fallback.
+                session.wrongFormat = true
+                return@window null
+            }
+            // Advance the decode cursor by exactly what the caller will consume (the reader trims
+            // the overshoot of a whole codec buffer), and never by zero.
+            session.nextReadMs = maxOf(
+                session.readStartMsFor(session.reader.fedFrames, rate, inPointMs) +
+                    wantFrames.toLong() * 1000L / rate,
+                session.nextReadMs + 1L
+            )
+            decoded.samples
+        }
+        if (session.wrongFormat) {
+            Log.w(
+                TAG,
+                "Audio effect stream for '${track.title}' got a source rate/channel layout the timeline chain " +
+                    "cannot be fed at (${rate}Hz x$ch); using the whole-clip bake for this track"
+            )
+            effectSessions.remove(request.trackIndex)
+            val whole = decodeTrackOrFail(track, maxOf(deadlineMs, 10 * 60_000L), isCancelled, onProgress)
+                ?: return null
+            return MixPcmWindow(
+                samples = whole.samples,
+                sampleRate = whole.sampleRate,
+                channels = whole.channels,
+                windowStartMs = request.startMs,
+                originSample = origin
+            )
+        }
+        if (result == null) {
+            // A window that could not be produced is a real failure for this track, not a slow one:
+            // drop the session so a retry starts from the clip's in-point instead of continuing a
+            // chain whose input jumped.
+            effectSessions.remove(request.trackIndex)
+            return null
+        }
+        onProgress(
+            (session.reader.fedFrames.toFloat() / (origin + spanFrames).coerceAtLeast(1).toFloat())
+                .coerceIn(0f, 1f)
+        )
+        return MixPcmWindow(
+            samples = result,
+            sampleRate = rate,
+            channels = ch,
+            windowStartMs = request.startMs,
+            originSample = origin
+        )
+    }
 
     private fun decodeTrackOrFail(
         track: AudioTrackDescriptor,

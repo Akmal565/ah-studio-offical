@@ -13,7 +13,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.domain.model.AspectRatio
 import com.example.domain.model.FrameRate
-import com.example.domain.model.OverlayClip
 import com.example.domain.model.ProjectSettings
 import com.example.domain.model.Resolution
 import com.example.domain.model.Timeline

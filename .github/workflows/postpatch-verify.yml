@@ -423,9 +423,60 @@ jobs:
             # workflow-shell verifier's exit-code-propagation check passes; `status` is assigned
             # and read on the same physical line (the trap line) so the stale-variable check
             # passes too.
-            trap 'echo ${status:-0} > gradle-exit.txt; adb logcat -d -v brief > logcat.txt 2>/dev/null || true; wc -l logcat.txt || true; adb exec-out "run-as $APP_ID cat files/look-verification.txt" > look-internal.txt 2> look-pull-status.txt || true; adb shell "run-as $APP_ID ls -l files/" >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/look-verification.txt" look-verification.txt >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/captions_bench_report.txt" captions_bench_report.txt >> look-pull-status.txt 2>&1 || true; (wc -l captions_bench_report.txt || true) && (grep -h "BENCH-SUMMARY" captions_bench_report.txt || true); [ -s look-verification.txt ] || adb shell "cat /sdcard/Android/data/$APP_ID/files/look-verification.txt" > look-verification.txt 2>> look-pull-status.txt || true; wc -c look-verification.txt look-internal.txt >> look-pull-status.txt 2>&1 || true; tail -c 8000 gradle-connected.log || true; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -z "${status:-}" ]; then echo "::error::the instrumented tests passed but the device report file is empty: the measurements were lost"; status=1; fi; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -n "${status:-}" ]; then echo "::warning::the device report file is empty and the instrumented run exited $status"; fi; exit $status' EXIT
+            trap 'echo ${status:-0} > gradle-exit.txt; adb logcat -d -v brief > logcat.txt 2>/dev/null || true; wc -l logcat.txt || true; adb exec-out "run-as $APP_ID cat files/look-verification.txt" > look-internal.txt 2> look-pull-status.txt || true; adb shell "run-as $APP_ID ls -l files/" >> look-pull-status.txt 2>&1 || true; adb shell "ls -l /sdcard/Android/data/$APP_ID/files/" >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/look-verification.txt" look-verification.txt >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/captions_bench_report.txt" captions_bench_report.txt >> look-pull-status.txt 2>&1 || true; (wc -l captions_bench_report.txt || true) && (grep -h "BENCH-SUMMARY" captions_bench_report.txt || true); [ -s look-verification.txt ] || adb shell "cat /sdcard/Android/data/$APP_ID/files/look-verification.txt" > look-verification.txt 2>> look-pull-status.txt || true; wc -c look-verification.txt look-internal.txt >> look-pull-status.txt 2>&1 || true; tail -c 8000 gradle-connected.log || true; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -z "${status:-}" ]; then echo "::error::the instrumented tests passed but the device report file is empty: the measurements were lost"; status=1; fi; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -n "${status:-}" ]; then echo "::warning::the device report file is empty and the instrumented run exited $status"; fi; exit $status' EXIT
             ./gradlew :app:connectedDebugAndroidTest --stacktrace --continue > gradle-connected.log 2>&1 || status=$?
             true
+
+      # The emulator-runner step is a single `sh -c` script; when it dies mid-way (a wedged AVD, a
+      # device-side crash, a gradle timeout) nothing it produced survives - the log tail and logcat
+      # only exist inside that step's own output, which the runner UI and this sandbox cannot read.
+      # Stash them as files HERE, in a normal step that always runs, so the report/publish steps
+      # (and the artifact) always carry the real cause of a red device run.
+      - name: Capture device diagnostics
+        if: always()
+        run: |
+          mkdir -p device-diag
+          cp -f gradle-connected.log device-diag/ 2>/dev/null || true
+          cp -f logcat.txt device-diag/ 2>/dev/null || true
+          # A test process that dies NATIVELY (SIGSEGV in an ML Kit library, a tombstone, an OOM
+          # kill) leaves nothing in the main log buffer and nothing in the result XML but "Test
+          # instrumentation process crashed". The crash buffer, the tombstone list and the dropbox
+          # crash entries are where the cause actually is.
+          adb logcat -b crash -d -v threadtime > device-diag/crash-buffer.txt 2>&1 || true
+          adb shell ls -l /data/tombstones > device-diag/tombstones.txt 2>&1 || true
+          adb shell dumpsys dropbox --print data_app_crash > device-diag/dropbox-crash.txt 2>&1 || true
+          adb shell dumpsys dropbox --print SYSTEM_TOMBSTONE >> device-diag/dropbox-crash.txt 2>&1 || true
+          cp -f look-verification.txt look-internal.txt look-pull-status.txt device-diag/ 2>/dev/null || true
+          cp -f gradle-exit.txt device-diag/ 2>/dev/null || true
+          # The instrumented result XMLs are the only per-test verdicts; keep them even when the
+          # `androidTest-results` upload step is skipped.
+          mkdir -p device-diag/androidTest-results
+          cp -a app/build/outputs/androidTest-results/. device-diag/androidTest-results/ 2>/dev/null || true
+          mkdir -p device-diag/reports
+          cp -a app/build/reports/androidTests/. device-diag/reports/ 2>/dev/null || true
+          {
+            echo "### device step exit code"
+            cat gradle-exit.txt 2>/dev/null || echo "(gradle-exit.txt was not written - the run died before gradle finished)"
+            echo
+            echo "### result XMLs found"
+            find app/build/outputs/androidTest-results -name '*.xml' 2>/dev/null | head -40 || true
+            echo
+            echo "### gradle-connected.log (tail)"
+            tail -c 20000 gradle-connected.log 2>/dev/null || echo "(no gradle-connected.log)"
+            echo
+            echo "### crash buffer (native aborts / tombstone references)"
+            tail -c 12000 device-diag/crash-buffer.txt 2>/dev/null || echo "(no crash buffer)"
+            echo
+            echo "### tombstones"
+            tail -c 4000 device-diag/tombstones.txt 2>/dev/null || echo "(no tombstone listing)"
+            echo
+            echo "### dropbox crash entries"
+            tail -c 12000 device-diag/dropbox-crash.txt 2>/dev/null || echo "(no dropbox crashes)"
+            echo
+            echo "### logcat (tail)"
+            tail -c 20000 logcat.txt 2>/dev/null || echo "(no logcat.txt)"
+          } > device-diag/summary.txt
+          wc -c device-diag/* device-diag/*/* 2>/dev/null || true
 
       - name: Summarise instrumented results
         if: always()
@@ -460,12 +511,89 @@ jobs:
                               f"{case.get('classname')}.{case.get('name')}:\n{detail[:3000]}"
                           )
           out.append(f"- total instrumented cases: **{total}**")
+          # A crashed instrumentation process is the one failure XML cannot explain: the testcase
+          # carries only "Test instrumentation process crashed", while the actual cause (a native
+          # abort, an OOM, a SecurityException) is in the sibling <Class>#<method>.txt the runner
+          # writes next to the XML. Without it the comment is unactionable, and neither the runner
+          # log nor the artifact is reachable from the reviewing workstation.
+          crashes = []
+          logcats = []
+          for path in sorted(glob.glob("app/build/outputs/androidTest-results/**/*.txt", recursive=True)):
+              try:
+                  body = open(path, errors="replace").read().strip()
+              except Exception:
+                  continue
+              if not body:
+                  continue
+              name = os.path.basename(path).replace(".txt", "")
+              if name.startswith("logcat-"):
+                  # Per-test logcat is megabytes of codec chatter; it must never crowd out the
+                  # crash files (it did: 10 logcat dumps filled the whole section).
+                  logcats.append((name, body))
+              else:
+                  crashes.append(f"--- {name} ---\n{body[:6000]}")
+          # The one thing neither the XML nor the runner's per-test .txt files carry is WHY a test
+          # process died. `Test instrumentation process crashed` (9+8 cases here) is exactly that
+          # case, and on this image the cause is in logcat: a FATAL EXCEPTION, a native abort, a
+          # DEBUG/tombstone line, or a crash in the media codec. Extract those, in order.
+          crash_sig = []
+          if os.path.exists("logcat.txt"):
+              import re as _re
+              keys = ("FATAL EXCEPTION", "AndroidRuntime", "Fatal signal", "DEBUG   :", "bugreport",
+                      "SIGSEGV", "SIGABRT", "SIGILL", "SIGBUS", "UnsatisfiedLinkError",
+                      "java.lang.OutOfMemoryError", "java.lang.IllegalStateException",
+                      "UnknownHostException", "ClassNotFoundException", "NoClassDefFoundError",
+                      "ActivityManager: Process com.aistudio", "Force finishing",
+                      "am_crash", "am_anr", "ANR in")
+              lines = open("logcat.txt", errors="replace").read().splitlines()
+              for i, line in enumerate(lines):
+                  if any(k in line for k in keys):
+                      crash_sig.append("\n".join(lines[i:i + 14]))
+                      if len(crash_sig) >= 6:
+                          break
+          # The crash buffer / tombstones / dropbox entries captured by the diagnostics step: a
+          # native abort in a vendor library never reaches the main log buffer.
+          for label, path, cap in (
+              ("crash buffer", "device-diag/crash-buffer.txt", 12000),
+              ("tombstones", "device-diag/tombstones.txt", 3000),
+              ("dropbox crash entries", "device-diag/dropbox-crash.txt", 12000),
+          ):
+              if os.path.exists(path):
+                  body = open(path, errors="replace").read().strip()
+                  if body and "no crash" not in body.lower():
+                      crash_sig.append(f"--- {label} ---\n{body[-cap:]}")
+          if crash_sig:
+              out += ["", "### Why the test process died (logcat crash signatures)", "", "```",
+                      "\n\n".join(crash_sig)[:16000], "```"]
           if failures:
               # The full message and stack trace, not a 700-character preview: this comment is the
               # only channel that reaches the reviewing workstation (runner logs and artifact
               # downloads both redirect to a host that is unreachable from there).
               out += ["", "### Failing device cases", "", "```",
                       "\n\n".join(failures[:20])[:24000], "```"]
+              if crashes:
+                  # Instrumentation crashes especially: they are the only clue to a native abort.
+                  out += ["", "### Crash / instrumentation output (from the runner's .txt files)",
+                          "", "```", "\n\n".join(crashes[:10])[:16000], "```"]
+              if logcats:
+                  # Only the tail, and only from the test classes that actually failed: this is
+                  # where a native abort or a FATAL EXCEPTION names its cause.
+                  picked = []
+                  for name, body in logcats:
+                      # The runner names these logcat-<class>-<method>.txt, so match the class and
+                      # the method separately: matching the dotted "class.method" never hits.
+                      hit = False
+                      for entry in failures:
+                          # entry is "<classname>.<method>:\n<detail>"
+                          cls, _, method = entry.split(":")[0].rpartition(".")
+                          if cls.rsplit(".", 1)[-1] in name and method in name:
+                              hit = True
+                              break
+                      if hit:
+                          picked.append(f"--- {name} (tail) ---\n" + body[-4000:])
+                  if picked:
+                      out += ["", "### Device log around the failing tests", "", "```",
+                              "\n\n".join(picked[:6])[:16000], "```"]
           else:
               out += ["", "No failing device test."]
           report_candidates = [
@@ -635,6 +763,7 @@ jobs:
         with:
           name: device-results
           path: |
+            device-diag/
             device-report.md
             look-verification.txt
             look-internal.txt
@@ -676,7 +805,19 @@ jobs:
             echo
             cat artifacts/automated-android/build-report.md 2>/dev/null || echo "_no automated report_"
             echo
-            cat artifacts/device-results/device-report.md 2>/dev/null || echo "_no device report_"
+            if [ -s artifacts/device-results/device-report.md ]; then
+              cat artifacts/device-results/device-report.md
+            elif [ -s artifacts/device-results/device-diag/summary.txt ]; then
+              # A device run that died before it could write a report still has to say WHY. The
+              # diagnostics captured by the "Capture device diagnostics" step carry the step's exit
+              # code, the result XMLs that were produced, the gradle log tail and logcat.
+              echo "_no device report (the run died before writing one); captured diagnostics:_"
+              echo '```'
+              tail -c 12000 artifacts/device-results/device-diag/summary.txt
+              echo '```'
+            else
+              echo "_no device report_"
+            fi
           } > comment.md
           if [ -n "$PR_NUMBER" ]; then
             gh pr comment "$PR_NUMBER" --repo "${{ github.repository }}" --body-file comment.md

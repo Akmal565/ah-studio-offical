@@ -94,19 +94,23 @@ object AudioMixPlan {
 
   /**
    * True when this track's samples can be decoded window-by-window **without changing the mixed
-   * result**. A track is streamable when nothing is applied to it that depends on the whole buffer:
-   * no reversal (a chunk-wise reverse is a different signal), no pitch-safe speed stretch (WSOLA is
-   * stateful across the buffer) and no audio-effects chain (EQ/normalisation stages carry state and
-   * `normalizeVolume` is a whole-buffer measurement). Those tracks keep the previous single-window
-   * decode, which the mix maths still bounds by the trim window.
+   * result**.
+   *
+   * This used to return false for ANY clip carrying an Audio Effects preset, which made the export
+   * decode and bake the whole clip inside the first 5 s chunk of the mix - the root cause of the
+   * 4-5 % freeze (see [EffectChainStream] for the full chain of consequences). The Audio Effects
+   * chain is a stateful *block* processor (`AudioEffectChain.process`), so it CAN be evaluated
+   * window by window with an identical result: one persistent [EffectChainStream.Session] per track
+   * is fed the source in timeline order, so its filters, envelopes, STFT overlap-add and WSOLA
+   * read pointer simply continue across a window boundary. The mixer still excludes what genuinely
+   * cannot be chunked - a reverse (a chunk-wise reverse is a different signal), a WSOLA speed
+   * stretch over the whole clip and the legacy per-clip DSP (its `normalizeVolume` is a
+   * whole-buffer measurement).
    */
   fun isStreamable(track: AudioTrackDescriptor): Boolean =
     !track.isReversed &&
       com.example.engine.audio.PitchSafeStretch.isUnity(track.speed) &&
-      !track.audioEffects.hasActiveEffects() &&
-      // The Audio Effects chain is stateful across the whole clip (pitch/filter/reverb tails), so a
-      // track that carries it is decoded once for its window and never chunked.
-      track.audioEffectTool?.let { it.isActive && it.parameters != null } != true
+      !track.audioEffects.hasActiveEffects()
 
   /**
    * Source window (milliseconds, `[start, end)`) a streaming decode must cover for [chunk].

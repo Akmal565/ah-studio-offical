@@ -998,7 +998,11 @@ class AsyncFramePipelineEngine(private val context: Context) {
       paused = isPaused(),
       awaitingAudioMix = audioBackpressureSinceMs > 0L,
       sinceAudioPipelineProgressMs =
-        if (lastAudioPipelineProgressMs > 0L) now - lastAudioPipelineProgressMs else -1L
+        if (lastAudioPipelineProgressMs > 0L) now - lastAudioPipelineProgressMs else -1L,
+      // The mix is judged from the moment it starts, not only once the drain thread is parking
+      // video behind it: a mix wedged inside its FIRST chunk never produces the audio track the
+      // muxer waits for, and that is exactly the state the reported 4-5 % export was frozen in.
+      audioMixPending = audioMixPending
     )
   }
 

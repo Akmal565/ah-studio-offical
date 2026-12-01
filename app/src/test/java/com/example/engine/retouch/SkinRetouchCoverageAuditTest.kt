@@ -431,6 +431,39 @@ class SkinRetouchCoverageAuditTest {
     assertTrue("a stale mask beyond the hold must be refused", outside == null)
   }
 
+  @Test
+  fun exportHoldsTheNearestAnalysedMeshLongEnoughToBridgeThePrewarmStride() {
+    // The export asks for a mesh on EVERY frame, and the prewarm track is thinned. Without a hold,
+    // every frame between two analysed timestamps pays a MediaMetadataRetriever decode plus an ML
+    // Kit inference on the GL thread that also has to keep the encoder fed - the difference between
+    // "minutes of encoding" and "minutes of detection". The hold bridges the export prewarm stride
+    // while staying short enough that a real cut still re-analyses.
+    assertTrue(
+      "the export hold must bridge the export prewarm stride",
+      ClipMeshLookup.EXPORT_NEAREST_FACE_HOLD_US >= 400_000L
+    )
+    assertTrue(
+      "an export mask older than a scene cut is worse than a gap",
+      ClipMeshLookup.EXPORT_NEAREST_FACE_HOLD_US <= 700_000L
+    )
+    val mesh = faceMeshAt("face_1", 0.5f, 0.3f)
+    val entries = mapOf(1_000_000L to listOf(mesh))
+    // 450 ms after the only analysed frame: preview refuses (its 400 ms rule), export serves.
+    assertTrue(ClipMeshLookup.pickCachedPreview(entries, 1_450_000L) == null)
+    val exported = ClipMeshLookup.pickCachedPreview(
+      entries, 1_450_000L,
+      nearestFaceHoldUs = ClipMeshLookup.EXPORT_NEAREST_FACE_HOLD_US
+    )
+    assertNotNull("the export must hold the nearest analysis inside its hold window", exported)
+    // Beyond it the frame is analysed exactly.
+    assertTrue(
+      ClipMeshLookup.pickCachedPreview(
+        entries, 1_600_000L,
+        nearestFaceHoldUs = ClipMeshLookup.EXPORT_NEAREST_FACE_HOLD_US
+      ) == null
+    )
+  }
+
   // ---- 7. the look grade keeps natural skin (shader contract is JVM-pinned where possible) -------
 
   @Test

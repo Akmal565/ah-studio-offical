@@ -31,6 +31,18 @@ object ClipMeshLookup {
    */
   const val PREVIEW_NEAREST_FACE_HOLD_US = 400_000L
 
+  /**
+   * How far an EXPORT frame may hold the nearest analysed mesh.
+   *
+   * The export is a strict per-frame consumer: without a hold, a thinned prewarm track turns every
+   * un-warmed frame into a blocking decode + ML Kit inference inside the render loop, and a mesh
+   * that is one prewarm stride away from the frame is the difference between a mask that follows
+   * the face and a mask that blinks out. 500 ms keeps the mask on a moving face across the export
+   * prewarm's stride while staying short enough that a real scene change still re-analyses (an
+   * exact-time hit always wins, and empty detections are cached as empty).
+   */
+  const val EXPORT_NEAREST_FACE_HOLD_US = 500_000L
+
   /** Default background timeline warm stride (350 ms) across an active clip. */
   const val PREVIEW_WARM_STEP_US = 350_000L
 

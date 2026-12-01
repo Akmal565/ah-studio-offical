@@ -122,8 +122,12 @@ class GpuCompositionRenderer(private val context: Context) {
       // Blur and Soft Focus cards render pixel-identical thumbnails on device.
       EffectType.SOFT_FOCUS -> GpuShaders.EFFECT_SOFT_FOCUS
 
+      // Unsharp-mask sharpen (its own branch — welding it onto the blur shader made the
+      // Sharpen preset BLUR the frame: higher slider = stronger blur).
+      EffectType.SHARPEN -> GpuShaders.EFFECT_SHARPEN
+
       // Blur (uniform resampling)
-      EffectType.BLUR, EffectType.SHARPEN,
+      EffectType.BLUR,
       EffectType.VFX_BLUR_1, EffectType.VFX_BLUR_3, EffectType.VFX_BLUR_8,
       EffectType.VFX_BLUR_9, EffectType.VFX_BLUR_10, EffectType.VFX_BLUR_11,
       EffectType.VFX_BLUR_12, EffectType.VFX_BLUR_13, EffectType.VFX_BLUR_15 -> GpuShaders.EFFECT_BLUR
@@ -190,11 +194,15 @@ class GpuCompositionRenderer(private val context: Context) {
       EffectType.LENS_FLARE, EffectType.VFX_LIGHT_2 -> GpuShaders.EFFECT_LENS_FLARE
       EffectType.SOLAR_FLARE -> GpuShaders.EFFECT_SOLAR_FLARE
 
-      // Light Leak, Golden Hour, Bokeh, Prism
-      EffectType.LIGHT_LEAK, EffectType.GOLDEN_HOUR,
+      // Light Leak, Bokeh, Prism
+      EffectType.LIGHT_LEAK,
       EffectType.VFX_LIGHT_1, EffectType.VFX_LIGHT_3, EffectType.VFX_LIGHT_5,
       EffectType.VFX_LIGHT_10, EffectType.VFX_LIGHT_17, EffectType.VFX_RETRO_7,
       EffectType.VFX_VIRAL_24 -> GpuShaders.EFFECT_LIGHT_LEAK
+
+      // Golden Hour Glow (its own branch — it rendered pixel-identical to Vintage Light Leak
+      // while both welded onto EFFECT_LIGHT_LEAK).
+      EffectType.GOLDEN_HOUR -> GpuShaders.EFFECT_GOLDEN_HOUR
 
       EffectType.BOKEH -> GpuShaders.EFFECT_BOKEH
       EffectType.PARTY_PRISM -> GpuShaders.EFFECT_PRISM
@@ -277,6 +285,8 @@ class GpuCompositionRenderer(private val context: Context) {
     private const val STAB_MESH_ROWS = 32
     private const val STAB_MESH_VERTEX_COUNT = STAB_MESH_COLS * STAB_MESH_ROWS * 6
     private const val MAX_UNTOUCHED_CACHE_FRAMES = 60
+    /** Per-overlay full-viewport RGBA FBOs kept alive between frames (one per overlay clip id). */
+    private const val MAX_OVERLAY_FBO_POOL = 24
     /** Above the base clip (z 0), below PIP overlays (z 100+). */
     private const val AR_OVERLAY_Z = 50
     private const val AR_OVERLAY_LAYER_ID = 0x41524F56L
@@ -1449,7 +1459,10 @@ class GpuCompositionRenderer(private val context: Context) {
 
   /** Decoded + uploaded chroma background image for [uri]; Android rejects unknown schemes without throwing. */
   private fun chromaBackgroundTexture(uri: String): CachedTexture? {
-    chromaBackgroundBitmaps[uri]?.let { return it }
+    chromaBackgroundBitmaps[uri]?.let {
+      it.lastFrameUsed = currentFrameCounter
+      return it
+    }
     // The export pre-loader uploads every chroma-key background image under its plain URI key
     // (AsyncFramePipelineEngine image pre-load -> uploadImageTexture). Reuse that already-decoded,
     // export-sized texture instead of decoding the FULL-SIZE bitmap again on the GL thread - the
@@ -2798,6 +2811,32 @@ class GpuCompositionRenderer(private val context: Context) {
       }
       proceduralEffectCache.remove(id)
     }
+
+    // imageTextureCache and chromaBackgroundBitmaps previously had NO eviction at all: one GPU
+    // texture per distinct image for the whole session (project switch scaled it linearly). The
+    // stale-filter eviction below reuses the same untouched-frame budget as the other caches; a
+    // miss simply re-uploads the texture next frame.
+    val imgToDel = imageTextureCache.filter { currentFrameCounter - it.value.lastFrameUsed > MAX_UNTOUCHED_CACHE_FRAMES }
+    for ((id, tex) in imgToDel) {
+      if (tex.texId > 0) {
+        GLES20.glDeleteTextures(1, intArrayOf(tex.texId), 0)
+      }
+      imageTextureCache.remove(id)
+    }
+    val chromaToDel = chromaBackgroundBitmaps.filter { currentFrameCounter - it.value.lastFrameUsed > MAX_UNTOUCHED_CACHE_FRAMES }
+    for ((id, tex) in chromaToDel) {
+      if (tex.texId > 0) {
+        GLES20.glDeleteTextures(1, intArrayOf(tex.texId), 0)
+      }
+      chromaBackgroundBitmaps.remove(id)
+    }
+
+    // Cap the per-overlay FBO pool: every entry holds a full-viewport RGBA framebuffer and the
+    // map previously grew without bound (deleted only on release / context loss).
+    while (fboOverlayMap.size > MAX_OVERLAY_FBO_POOL) {
+      val eldestId = fboOverlayMap.keys.firstOrNull() ?: break
+      fboOverlayMap.remove(eldestId)?.release()
+    }
   }
 
   /**
@@ -3251,6 +3290,11 @@ class GpuCompositionRenderer(private val context: Context) {
       programStabOes = 0
     }
 
+    // GL program names are small integers the driver RECYCLES: a later re-initGl() on this
+    // instance could bind a NEW program while ProgramUniformCache still handed out the OLD
+    // program's cached uniform locations (wrong uniform writes, no guaranteed GL error).
+    // Drop the cache together with the programs.
+    ProgramUniformCache.clearAll()
     isInitialized = false
     if (nativeHandle != 0L) {
       NativeRenderBridge.release(nativeHandle)
@@ -3445,10 +3489,13 @@ class GpuCompositionRenderer(private val context: Context) {
   }
 
   fun invalidateAll() {
+    for ((_, texture) in shapeTextureCache) {
+      if (texture.texId > 0) GLES20.glDeleteTextures(1, intArrayOf(texture.texId), 0)
+    }
+    shapeTextureCache.clear()
     for ((_, item) in textTextureCache) {
       if (item.texId > 0) GLES20.glDeleteTextures(1, intArrayOf(item.texId), 0)
     }
-    shapeTextureCache.clear()
     textTextureCache.clear()
     for ((_, item) in stickerTextureCache) {
       if (item.texId > 0) GLES20.glDeleteTextures(1, intArrayOf(item.texId), 0)
@@ -3458,5 +3505,17 @@ class GpuCompositionRenderer(private val context: Context) {
       if (item.texId > 0) GLES20.glDeleteTextures(1, intArrayOf(item.texId), 0)
     }
     imageTextureCache.clear()
+    for ((_, item) in proceduralEffectCache) {
+      if (item.texId > 0) GLES20.glDeleteTextures(1, intArrayOf(item.texId), 0)
+    }
+    proceduralEffectCache.clear()
+    for ((_, texture) in chromaBackgroundBitmaps) {
+      if (texture.texId > 0) GLES20.glDeleteTextures(1, intArrayOf(texture.texId), 0)
+    }
+    chromaBackgroundBitmaps.clear()
+    for ((_, fbo) in fboOverlayMap) {
+      fbo.release()
+    }
+    fboOverlayMap.clear()
   }
 }

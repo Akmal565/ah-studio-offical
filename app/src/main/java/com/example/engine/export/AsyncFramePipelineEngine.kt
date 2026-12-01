@@ -1980,6 +1980,13 @@ class AsyncFramePipelineEngine(private val context: Context) {
           var chromaBgVideoDecodedOnce = false
           var chromaBgVideoFailures = 0
           val chromaBgMaxColdFailures = 30
+          // Background-removal background-video decode health — mirrors the chroma-key counters
+          // above. A failed decode used to composite the subject over black for that frame with
+          // only a log line: silent, per-frame visual corruption with no failure signal.
+          var cutoutBgVideoDecodedOnce = false
+          var cutoutBgVideoFailures = 0
+          var cutoutBgLastGood: ChromaBackgroundFrame? = null
+          val cutoutBgMaxColdFailures = 30
 
           for (frameIndex in 0 until totalFrames) {
             renderingFrame = frameIndex
@@ -2129,8 +2136,29 @@ class AsyncFramePipelineEngine(private val context: Context) {
                   height = bgDec.effectiveHeight,
                   rotationDegrees = bgDec.rotationDegrees
                 )
+                cutoutBgVideoDecodedOnce = true
+                cutoutBgVideoFailures = 0
+                cutoutBgLastGood = cutoutBackgroundFrame
               } else {
-                Log.w(tag, "Background-removal background video could not be decoded at ${cutoutSrcMs}ms; the subject is composited over black for this frame")
+                // Hold the last decoded background frame (the decoder's cached texture stays
+                // alive for the attempt) instead of compositing the subject over black; abort
+                // with a real failure when nothing was EVER decoded — the same contract the
+                // chroma-key background path enforces.
+                cutoutBackgroundFrame = cutoutBgLastGood
+                cutoutBgVideoFailures++
+                Log.w(
+                  tag,
+                  "Background-removal background video could not be decoded at ${cutoutSrcMs}ms " +
+                    "(failure $cutoutBgVideoFailures); the renderer holds the last decoded background frame"
+                )
+                if (!cutoutBgVideoDecodedOnce && cutoutBgVideoFailures >= cutoutBgMaxColdFailures) {
+                  throw ExportPipelineException(
+                    "The background-removal background video '" + cutoutBgClip.name + "' could not be " +
+                      "decoded (" + cutoutBgVideoFailures + " consecutive attempts). Export stopped instead " +
+                      "of compositing the subject over a black background.",
+                    retryable = true
+                  )
+                }
               }
             }
 

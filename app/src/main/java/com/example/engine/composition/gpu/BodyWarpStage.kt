@@ -53,6 +53,13 @@ class BodyWarpStage {
     if (clip == null || srcTex <= 0 || width <= 0 || height <= 0) return srcTex
     if (!blocking && System.currentTimeMillis() < cooldownUntilElapsedMs) return srcTex
     val params = paramsOverride ?: BodyWarpRegistry.paramsFor(clip.id) ?: return srcTex
+    // Evict stale smoothing entries: the map previously grew per clipId for the whole session
+    // (a deleted or re-added clip kept its old torso radius; long sessions leaked entries).
+    // When the budget is exceeded, keep only the current clip's entry — it re-smooths in a
+    // frame or two after a fresh pose lands.
+    if (smoothedTorso.size > MAX_SMOOTHED_TORSO_ENTRIES) {
+      smoothedTorso.keys.retainAll(setOf(clip.id))
+    }
     val source = BodyWarpRegistry.poseSource ?: return srcTex
     val pose = try {
       source.poseAt(clip.id, faceSourceTimeUs(clip, timelinePosMs), blocking)
@@ -264,6 +271,8 @@ class BodyWarpStage {
     const val TAG = "BodyWarpStage"
     /** Reuse only a nearby frame's matte; cut/seek transitions safely disable the warp. */
     const val MASK_REUSE_TOLERANCE_US = 50_000L
+    /** Per-clip smoothed torso radius entries kept before eviction (see apply()). */
+    const val MAX_SMOOTHED_TORSO_ENTRIES = 32
     /** Skip this many ms after a failed frame before trying again (preview only). */
     const val RETRY_COOLDOWN_MS = 250L
     /** Poses below this overall confidence do not drive the warp at all. */

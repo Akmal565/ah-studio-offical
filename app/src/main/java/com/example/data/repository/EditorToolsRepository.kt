@@ -22,7 +22,8 @@ class EditorToolsRepository {
     EditorToolItem("tool_audio_effects", "Audio Effects", "TOOL_AUDIO_EFFECTS", "audio", 105, true),
     // Flip Tools: brand-new dedicated transform panel (flip H/V + rotate left/right/180 + reset).
     // Appended last, so the existing order of every other navigation item is untouched.
-    EditorToolItem("tool_flip", "Flip", "TOOL_FLIP", "transform", 106, true)
+    EditorToolItem("tool_flip", "Flip", "TOOL_FLIP", "transform", 106, true),
+    EditorToolItem("tool_replace_media", "Replace Media", "TOOL_REPLACE_MEDIA", "transform", 107, true)
   )
 
   /**

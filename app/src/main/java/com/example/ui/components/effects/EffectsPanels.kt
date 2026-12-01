@@ -427,7 +427,7 @@ fun EffectsLibraryPanel(
     }
 
     if (!canBrowse) {
-      EmptyTargetMessage(category, Modifier.weight(1f))
+      EmptyTargetMessage(category, timelineHasImage, Modifier.weight(1f))
       return@Column
     }
 
@@ -521,7 +521,7 @@ fun EffectsLibraryPanel(
               // EVERY category tap-previews immediately (spec: no checkmark needed to preview):
               // the real engines render the drafted effect on the current frame, then a bounded
               // ~3-second preview plays so the animation is visible.
-              viewModel.beginEffectTapPreview(definition, draftIntensity, draftColor)
+              viewModel.beginEffectTapPreview(definition, draftIntensity, draftColor, clipId)
             }
           )
         }
@@ -542,11 +542,14 @@ fun EffectsLibraryPanel(
     )
     }
 
-    // ---- Strength slider for the drafted effect (VIDEO / PHOTO / AI categories) -------------
+    // ---- Strength slider for the drafted effect (VIDEO / PHOTO categories) -----------------
     // The Body Effects panel intentionally has NO adjustment row: the gallery and the live
-    // preview own the whole sheet. Strength / colour configuration stays internal (the engine
-    // keeps the committed values; defaults apply to new drafts).
-    if (draft != null && category != MasterEffectCategory.BODY) {
+    // preview own the whole sheet. The AI category is excluded too: its only registered effect
+    // (on-device background removal) has no tunable strength — EffectsEngine.commit ignores the
+    // intensity, so showing the slider promised a control nothing consumes.
+    if (draft != null && category != MasterEffectCategory.BODY &&
+      category != MasterEffectCategory.AI
+    ) {
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -566,6 +569,52 @@ fun EffectsLibraryPanel(
             .semantics { contentDescription = "Effect strength" }
         )
         Text("${(draftIntensity * 100).toInt()}%", fontSize = 11.sp, color = TextPrimary)
+      }
+    }
+
+    // Colour swatches for effects that declare supportsColor (Glowing Double / Hand Drawn /
+    // Electric Border): the engine path (commitColor -> EffectClip.colorArgb -> stage Params)
+    // always existed, the panel just never exposed it. Picking a swatch re-runs the live tap
+    // preview so the change is visible immediately; "Default" restores the engine colour.
+    val swatchDraft = draft
+    if (swatchDraft?.supportsColor == true && clipId != null) {
+      val palette = listOf<Pair<Long?, String>>(
+        null to "Default",
+        0xFFFF3B30L to "Red",
+        0xFFFF9500L to "Orange",
+        0xFFFFD60AL to "Yellow",
+        0xFF34C759L to "Green",
+        0xFF32ADE6L to "Cyan",
+        0xFFBF5AF2L to "Purple",
+        0xFFFFFFFFL to "White"
+      )
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .padding(horizontal = 14.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+      ) {
+        Text("Colour", fontSize = 11.sp, color = TextSecondary)
+        palette.forEach { (argb, label) ->
+          val selected = draftColor == argb
+          Box(
+            modifier = Modifier
+              .size(22.dp)
+              .clip(androidx.compose.ui.draw.CircleShape)
+              .background(argb?.let { Color(it) } ?: Color(0xFF3A4356))
+              .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) EffectsGreen else EffectsBorder,
+                shape = androidx.compose.ui.draw.CircleShape
+              )
+              .clickable {
+                draftColor = argb
+                viewModel.beginEffectTapPreview(swatchDraft, draftIntensity, argb, clipId)
+              }
+              .semantics { contentDescription = "Effect colour $label" }
+          )
+        }
       }
     }
   }
@@ -781,10 +830,21 @@ private fun StatusChip(
 }
 
 @Composable
-private fun EmptyTargetMessage(category: MasterEffectCategory, modifier: Modifier = Modifier) {
+private fun EmptyTargetMessage(
+  category: MasterEffectCategory,
+  timelineHasImage: Boolean,
+  modifier: Modifier = Modifier
+) {
   val message = when (category) {
     MasterEffectCategory.VIDEO -> "Add a video or photo clip to the timeline first, then open Effects."
-    MasterEffectCategory.PHOTO -> "No photo clip found. Import a photo, then tap it on the timeline to apply photo effects."
+    MasterEffectCategory.PHOTO ->
+      // timelineHasImage counts photo overlays too: when a photo exists but is not the resolved
+      // target, "No photo clip found" would be a LIE — tell the user to tap the photo instead.
+      if (timelineHasImage) {
+        "Tap a photo on the timeline to apply photo effects."
+      } else {
+        "No photo clip found. Import a photo, then tap it on the timeline to apply photo effects."
+      }
     MasterEffectCategory.BODY -> "Select a video clip on the timeline — body effects work on video with a detectable person."
     MasterEffectCategory.AI -> "Select a video or photo clip on the timeline to use AI effects."
   }

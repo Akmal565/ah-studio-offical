@@ -209,10 +209,16 @@ fun EditorScreen(
           sourceUriString = uri.toString(),
           suggestedName = "Replaced Media"
         )
+        // Extract the REAL kind of the new media (the Replace Media tool allows swapping a photo
+        // for a video or vice versa); replaceMedia keeps the old isVideo when none is passed,
+        // which used to leave a video typed as a photo (or the reverse) after a swap.
+        val meta = com.example.engine.media.MediaMetadataHelper.extractMetadata(context, persistentPath)
         viewModel.timelineEngine.replaceMedia(
           clipId = clipId,
           newUri = persistentPath,
-          newName = "Replaced Media"
+          newName = "Replaced Media",
+          newDurationMs = meta.durationMs,
+          isVideo = meta.isVideo
         )
         pendingReplaceClipId = null
       }
@@ -563,6 +569,28 @@ fun EditorScreen(
         isEditToolsOpen = true
         isTextToolsOpen = false
         viewModel.setActiveToolbarTab(null)
+      }
+      EditorToolRoute.ReplaceMedia -> {
+        // The Replace Media tool was unreachable for its whole life: pendingReplaceClipId was
+        // never assigned and the picker never launched. Wire it to the selected visual clip.
+        val clipId = when (val sel = selectedElement) {
+          is SelectedTrackElement.Video -> sel.clipId
+          is SelectedTrackElement.Overlay -> sel.clipId
+          else -> null
+        }
+        if (clipId != null) {
+          pendingReplaceClipId = clipId
+          replaceMediaPickerLauncher.launch(
+            androidx.activity.result.PickVisualMediaRequest(
+              ActivityResultContracts.PickVisualMedia.ImageAndVideo
+            )
+          )
+        } else {
+          android.widget.Toast.makeText(
+            context, "Select a video or photo clip on the timeline first",
+            android.widget.Toast.LENGTH_SHORT
+          ).show()
+        }
       }
       is EditorToolRoute.Panel -> {
         isTextToolsOpen = false

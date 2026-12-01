@@ -134,3 +134,13 @@ was not removed, it is now **reported** instead of looking like a dead export. I
 bake is still too slow on low-end hardware, the next step is to bake once into a cached file shared by
 preview and export (`AudioEffectsPreviewCache` already does this for the legacy chain), rather than to
 change the DSP.
+
+---
+
+> **2026-11-30 correction (Effects System audit):** §3 items 4-5 above describe an
+> `ExportProgressModel.mixBoundFraction()` 5%→40% reporting band. That helper does not exist in
+> the shipped code (verified by repo-wide grep) — the mechanism it describes was superseded by
+> the streaming mix design (`AudioChunkStream` + `mixTimelineAudioStreaming`, per-window
+> `onWindowProcessed` heartbeats) with a monotonic progress clamp in `ProfessionalExportEngine`
+> whose comment states the 5-40% band "no longer" exists. The stall fix itself is real and
+> verified in the current code; the *mechanism* described in §3 items 4-5 is outdated.

@@ -27,6 +27,10 @@ class BodyMaskFxStage {
   private val quad = FullscreenQuad()
   private var program = 0
   private var disabled = false
+  /** Consecutive apply failures; 3 in a row disable the stage (reset only via context loss /
+   *  release). ONE transient GL failure no longer kills every mask-based Body Effect for the
+   *  whole session the way the old instant latch did — matches SubjectCutoutStage's policy. */
+  private var consecutiveFailures = 0
 
   private var aPos = 0
   private var uTex = 0
@@ -146,10 +150,12 @@ class BodyMaskFxStage {
       GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
       GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
       GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+      consecutiveFailures = 0
       out.getTextureId()
     } catch (t: Throwable) {
       Log.e(TAG, "Body mask FX failed; passing frames through", t)
-      disabled = true
+      consecutiveFailures++
+      if (consecutiveFailures >= 3) disabled = true
       srcTex
     } finally {
       GlEsCompat.bindVao(prevVao)

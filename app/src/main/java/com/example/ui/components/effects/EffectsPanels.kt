@@ -601,12 +601,12 @@ fun EffectsLibraryPanel(
           Box(
             modifier = Modifier
               .size(22.dp)
-              .clip(androidx.compose.ui.draw.CircleShape)
+              .clip(CircleShape)
               .background(argb?.let { Color(it) } ?: Color(0xFF3A4356))
               .border(
                 width = if (selected) 2.dp else 1.dp,
                 color = if (selected) EffectsGreen else EffectsBorder,
-                shape = androidx.compose.ui.draw.CircleShape
+                shape = CircleShape
               )
               .clickable {
                 draftColor = argb

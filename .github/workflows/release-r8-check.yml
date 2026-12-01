@@ -1,0 +1,64 @@
+# Release R8 build gate.
+#
+# Why this exists: the fast gate (main.yml) assembles DEBUG, which never runs R8 - so the
+# whole class of release-only breakage has no automated check. On 2026-12-01 the first
+# R8-minified install crashed the app on the first timeline change: R8 full-mode class
+# merging turned CropSettings into a synthetic abstract parent and Moshi's reflection
+# (TimelineSerializer + KotlinJsonAdapterFactory) threw "Cannot serialize abstract class"
+# inside its <clinit>. The keep rules in proguard-rules.pro fix it; this workflow verifies
+# R8 still completes and that the kept model names actually survive in the dex.
+#
+# Runs only when the things that can change R8's view of the model graph change, so it
+# costs nothing on ordinary code PRs.
+
+name: release-r8-check
+
+on:
+  pull_request:
+    paths:
+      - 'app/proguard-rules.pro'
+      - 'app/build.gradle.kts'
+      - 'app/src/main/java/com/example/domain/model/**'
+  push:
+    branches: [main]
+    paths:
+      - 'app/proguard-rules.pro'
+      - 'app/build.gradle.kts'
+      - 'app/src/main/java/com/example/domain/model/**'
+
+jobs:
+  assemble-release:
+    name: :app:assembleRelease (R8 runs) + model-graph dex sanity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Assemble release (this is where R8 actually runs)
+        run: ./gradlew :app:assembleRelease --stacktrace --max-workers=2
+
+      - name: Dex sanity — Moshi-reflected model names survive R8
+        run: |
+          # A class-level -keep keeps the ORIGINAL names in the dex string pool. If the names
+          # are gone, the classes were merged/renamed and TimelineSerializer's <clinit> will
+          # crash on the first non-empty-timeline save ("Cannot serialize abstract class").
+          unzip -o app/build/outputs/apk/release/app-release*.apk 'classes*.dex' -d /tmp/r8check >/dev/null
+          MISSING=0
+          for NAME in CropSettings VideoClip Timeline MasterAudioSettings; do
+            if ! grep -q "$NAME" /tmp/r8check/classes*.dex; then
+              echo "MISSING from dex: $NAME (R8 merged/renamed it away)"; MISSING=1
+            else
+              echo "present in dex: $NAME"
+            fi
+          done
+          exit $MISSING

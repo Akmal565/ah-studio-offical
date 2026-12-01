@@ -72,6 +72,28 @@
 # Master audio settings and EQ bands are nested in the serialized AudioClip.
 -keepclassmembers class com.ahstudio.audio.master.integration.MasterAudioSettings { <fields>; }
 -keepclassmembers class com.ahstudio.audio.master.dsp.eq.EqualizerBand { <fields>; }
+# ---------------------------------------------------------------------------
+# Symptom (2026-12-01): first R8-minified install after Crop System 2.0 crashed the app the
+# moment ANY clip (media/text/overlay/sticker/shape) was added:
+#   java.lang.ExceptionInInitializerError
+#   Caused by: java.lang.IllegalArgumentException: Cannot serialize abstract class r21
+#     for class r21 crop | for class to6 | for List<to6> overlayClips | for class l86
+# Root cause: the keepclassmembers rules above preserve FIELD names for
+# KotlinJsonAdapterFactory, but not the class SHAPE. R8 full mode may still merge small
+# data classes into a synthetic abstract parent; Moshi's ClassJsonAdapter binds field
+# adapters eagerly at construction, so building the Timeline adapter inside
+# TimelineSerializer's <clinit> walked VideoClip.crop -> CropSettings, hit the abstract
+# merged runtime class and threw on the main thread. The blank new-project save is
+# skipped (hasAnyTrackContent == false), so the very first non-empty-timeline save after
+# adding the first clip is the first time this class graph is ever adapted - hence the
+# deterministic "add anything -> instant crash". Debug builds never minify, which is why
+# it never reproduced locally.
+# A class-level -keep forbids obfuscation, shrinking AND class merging for the whole
+# serialized model graph. domain.model is 8 small pure-data files; the APK cost is
+# negligible, and every future model field is covered by construction.
+-keep class com.example.domain.model.** { *; }
+-keep class com.ahstudio.audio.master.integration.MasterAudioSettings { *; }
+-keep class com.ahstudio.audio.master.dsp.eq.EqualizerBand { *; }
 
 # Compose tooling-free release is fine, but keep the runtime metadata R8 needs
 # (consumer rules normally cover this; these lines are defence in depth).

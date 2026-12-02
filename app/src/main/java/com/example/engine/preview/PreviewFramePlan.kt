@@ -131,7 +131,7 @@ class PreviewRenderGate {
   fun renderIfNeeded(posMs: Long, fps: Int, draw: (Timeline) -> Boolean, swap: () -> Boolean): Boolean {
     val scene = requested
     val pulse = repaint.get()
-    val frameIndex = posMs * fps.coerceAtLeast(1) / 1000L
+    val frameIndex = com.example.engine.timeline.TimelineFrameMath.timeToFrame(posMs, fps)
     if (scene === handled && frameIndex == lastFrameIndex && pulse == lastRepaint) return false
     val ready = draw(scene.timeline)
     // Submission boundary. Do not hold an editor lock across a potentially blocking BufferQueue

@@ -136,7 +136,7 @@ object TimelineSplitEngine {
       rawRel > dur -> dur
       else -> rawRel
     }
-    val offset = Math.round(rel * clip.speed.coerceAtLeast(0.01f).toDouble())
+    val offset = Math.round(rel * clip.speed.coerceAtLeast(ClipTrimMath.MIN_SPEED).toDouble())
     val lo = minOf(clip.sourceStartMs, clip.sourceEndMs)
     val hi = maxOf(clip.sourceStartMs, clip.sourceEndMs)
     val raw = if (clip.isReversed) clip.sourceEndMs - offset else clip.sourceStartMs + offset

@@ -31,11 +31,8 @@ data class TimelineState(
   val isAtEnd: Boolean get() = totalDurationMs > 0L && positionMs >= totalDurationMs
 
   /** Finds the main video clip intersecting the given position in milliseconds. */
-  fun findClipAt(posMs: Long): VideoClip? {
-    return timeline.videoClips.firstOrNull {
-      posMs >= it.timelineStartMs && posMs < (it.timelineStartMs + it.durationMs)
-    }
-  }
+  fun findClipAt(posMs: Long): VideoClip? =
+    com.example.engine.timeline.TimelineClipQueries.mainVideoClipAt(timeline, posMs)
 
   /** Resolves the active clip at the current playhead position. */
   fun resolveActiveClip(): VideoClip? = findClipAt(positionMs)

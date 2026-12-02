@@ -12,6 +12,7 @@ import androidx.media3.common.Player
 import com.example.domain.model.Timeline
 import com.example.domain.model.TrackType
 import com.example.domain.model.VideoClip
+import com.example.engine.timeline.TimelineClipQueries
 import com.example.engine.media.MediaPlayableUri
 import com.example.engine.media.MediaRelinkManager
 import com.example.engine.playback.ProxyMediaEngine
@@ -513,11 +514,8 @@ class PlaybackController(
     return PreviewMixPolicy.clipGainAt(clip, state.timeline, TrackType.MAIN_VIDEO, rel) * state.volume
   }
 
-  private fun findClipAt(timeline: Timeline, posMs: Long): VideoClip? {
-    return timeline.videoClips.firstOrNull {
-      posMs >= it.timelineStartMs && posMs < (it.timelineStartMs + it.durationMs)
-    }
-  }
+  private fun findClipAt(timeline: Timeline, posMs: Long): VideoClip? =
+    TimelineClipQueries.mainVideoClipAt(timeline, posMs)
 
   private fun handleExoPlayerEnded() {
     val currentPos = _timelineState.value.positionMs

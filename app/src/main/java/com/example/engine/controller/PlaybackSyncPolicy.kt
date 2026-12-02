@@ -16,12 +16,9 @@ object PlaybackSyncPolicy {
   /** Let an in-flight seek land before measuring drift again. */
   const val DRIFT_CORRECT_COOLDOWN_MS = 900L
 
-  /**
-   * Player/audio presentation time must never move the editor clock.
-   * The clock is anchored at the CTI and advances monotonically.
-   */
-  fun shouldRebaseMasterClock(@Suppress("UNUSED_PARAMETER") monotonicMs: Long, @Suppress("UNUSED_PARAMETER") externalTimelineMs: Long): Boolean = false
-
+  // NOTE: the master clock NEVER rebases onto player/audio presentation time — that rule is
+  // enforced structurally in MasterPlaybackClock.calculateCurrentPosition (there is no rebase
+  // branch left to switch off). See the class comment there.
   fun shouldCorrectSourceDrift(
     playerSourceMs: Long,
     expectedSourceMs: Long,

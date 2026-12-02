@@ -72,16 +72,12 @@ object TimelineClipQueries {
     )
   }
 
-  fun getClipStartEnd(timeline: Timeline, clipId: String): Pair<Long, Long>? {
-    timeline.videoClips.find { it.id == clipId }?.let { return Pair(it.timelineStartMs, it.timelineStartMs + it.durationMs) }
-    timeline.overlayClips.find { it.id == clipId }?.let { return Pair(it.timelineStartMs, it.timelineStartMs + it.durationMs) }
-    timeline.audioClips.find { it.id == clipId }?.let { return Pair(it.timelineStartMs, it.timelineStartMs + it.durationMs) }
-    timeline.textClips.find { it.id == clipId }?.let { return Pair(it.timelineStartMs, it.timelineStartMs + it.durationMs) }
-    timeline.stickerClips.find { it.id == clipId }?.let { return Pair(it.timelineStartMs, it.timelineStartMs + it.durationMs) }
-    timeline.effectClips.find { it.id == clipId }?.let { return Pair(it.timelineStartMs, it.timelineStartMs + it.durationMs) }
-    timeline.shapeClips.find { it.id == clipId }?.let { return Pair(it.timelineStartMs, it.timelineStartMs + it.durationMs) }
-    return null
-  }
+  fun getClipStartEnd(timeline: Timeline, clipId: String): Pair<Long, Long>? =
+    timeline.clipView(clipId)?.let { it.startMs to it.endMs }
+
+  /** The main-video clip covering [posMs], the one canonical "active clip" lookup. */
+  fun mainVideoClipAt(timeline: Timeline, posMs: Long): VideoClip? =
+    timeline.videoClips.firstOrNull { TimelineClipVisibility.isActiveAt(posMs, it.timelineStartMs, it.durationMs) }
 
   fun getClipTrimmedRange(timeline: Timeline, clipId: String): ClipTrimmedRange? {
     timeline.videoClips.find { it.id == clipId }?.let {
@@ -246,6 +242,10 @@ object TimelineClipQueries {
     } else {
       clip.volume
     }
+    // Clip gain in dB, exactly like the export mix (AudioMixMath applies 10^(gainDb/20));
+    // the preview graph used to drop it, so gain-boosted audio clips previewed quieter
+    // than they exported. 0 dB is the default and is a no-op.
+    baseVol *= kotlin.math.pow(10f, clip.gainDb / 20f)
     if (clip.fadeInMs > 0L && relMs < clip.fadeInMs) {
       val progress = (relMs.toFloat() / clip.fadeInMs).coerceIn(0f, 1f)
       baseVol *= (progress * progress)

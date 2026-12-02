@@ -8,7 +8,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import com.example.domain.model.Timeline
 import com.example.domain.model.VideoClip
-import com.example.engine.composition.VideoCompositionEngine
 import com.example.engine.media.MediaPlayableUri
 import com.example.engine.media.MediaRelinkManager
 import com.example.engine.playback.ProxyMediaEngine
@@ -36,9 +35,6 @@ class CustomVideoEngineController(
   val proxyMediaEngine: ProxyMediaEngine = proxyEngine ?: ProxyMediaEngine(context)
   private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
   val decoderManager = DecoderManager()
-  val renderCacheManager = RenderCacheManager()
-  private val compositionEngine = VideoCompositionEngine(context)
-  val gpuRenderManager = GpuRenderManager(context, compositionEngine, renderCacheManager)
 
   // Indirect reference avoids Kotlin's recursive initializer/type-inference cycle:
   // PlaybackController is created before TimelineSyncManager, but STATE_ENDED must
@@ -261,9 +257,6 @@ class CustomVideoEngineController(
   fun togglePlayPause() { if (isPlaying) pause() else play() }
   fun attachSurfaceView(surfaceView: SurfaceView) = surfaceManager.attachSurfaceView(surfaceView)
   fun attachTextureView(textureView: TextureView) = surfaceManager.attachTextureView(textureView)
-  fun invalidateClip(clipId: String) { renderCacheManager.invalidateClip(clipId); gpuRenderManager.invalidateClip(clipId) }
-  fun invalidateAll() { renderCacheManager.clear(); gpuRenderManager.invalidateAll() }
-
   private fun handleClipTransition(nextClip: VideoClip?, nextTimelinePos: Long, resumeAfter: Boolean = true) {
     // The clip boundary of the master clock must not re-bind the shared player while the
     // Trimming tool has its own clipped item loaded.
@@ -363,8 +356,6 @@ class CustomVideoEngineController(
     timelineSyncManager.release()
     surfaceManager.release()
     playbackController.release()
-    gpuRenderManager.release()
-    renderCacheManager.clear()
     proxyMediaEngine.release()
     scope.cancel()
     _engineState.value = _engineState.value.copy(playbackState = EnginePlaybackState.RELEASED, isPlaying = false)

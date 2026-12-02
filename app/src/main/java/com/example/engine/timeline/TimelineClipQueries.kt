@@ -245,7 +245,7 @@ object TimelineClipQueries {
     // Clip gain in dB, exactly like the export mix (AudioMixMath applies 10^(gainDb/20));
     // the preview graph used to drop it, so gain-boosted audio clips previewed quieter
     // than they exported. 0 dB is the default and is a no-op.
-    baseVol *= kotlin.math.pow(10f, clip.gainDb / 20f)
+    baseVol *= (Math.pow(10.0, clip.gainDb / 20.0)).toFloat()
     if (clip.fadeInMs > 0L && relMs < clip.fadeInMs) {
       val progress = (relMs.toFloat() / clip.fadeInMs).coerceIn(0f, 1f)
       baseVol *= (progress * progress)

@@ -28,7 +28,7 @@ class TimelineOverlapQueriesTest {
 
   @Test
   fun overlapsAreReportedPerLanePair() {
-    val o = TimelineOverlapQueries.trackOverlaps(tl, TrackType.OVERLAY, 1)
+    val o = TimelineClipQueries.getTrackOverlaps(tl, TrackType.OVERLAY, 1)
     assertEquals(listOf("a" to "b", "a" to "c", "b" to "c"), o.map { it.clipAId to it.clipBId })
     assertEquals(500L, o[0].overlapStartMs)
     assertEquals(1000L, o[0].overlapEndMs)
@@ -38,23 +38,23 @@ class TimelineOverlapQueriesTest {
   @Test
   fun touchingClipsDoNotOverlap() {
     val t = Timeline(overlayClips = listOf(overlay("x", 1, 0, 1000), overlay("y", 1, 1000, 1000)))
-    assertTrue(TimelineOverlapQueries.trackOverlaps(t, TrackType.OVERLAY, 1).isEmpty())
+    assertTrue(TimelineClipQueries.getTrackOverlaps(t, TrackType.OVERLAY, 1).isEmpty())
   }
 
   @Test
   fun hasOverlapRespectsLaneAndIgnoredClip() {
-    assertTrue(TimelineOverlapQueries.hasOverlap(tl, TrackType.OVERLAY, 1, 1600, 500))
-    assertFalse(TimelineOverlapQueries.hasOverlap(tl, TrackType.OVERLAY, 1, 1500, 500))
-    assertFalse(TimelineOverlapQueries.hasOverlap(tl, TrackType.OVERLAY, 1, 2100, 100, ignoreClipId = "d"))
-    assertFalse(TimelineOverlapQueries.hasOverlap(tl, TrackType.OVERLAY, 3, 0, 10_000))
+    assertTrue(TimelineClipQueries.hasOverlapOnTrack(tl, TrackType.OVERLAY, 1, 1600, 500))
+    assertFalse(TimelineClipQueries.hasOverlapOnTrack(tl, TrackType.OVERLAY, 1, 1500, 500))
+    assertFalse(TimelineClipQueries.hasOverlapOnTrack(tl, TrackType.OVERLAY, 1, 2100, 100, ignoreClipId = "d"))
+    assertFalse(TimelineClipQueries.hasOverlapOnTrack(tl, TrackType.OVERLAY, 3, 0, 10_000))
   }
 
   @Test
   fun clipStartEndCoversGeneratedLayers() {
     val t = tl.copy(shapeClips = listOf(ShapeClip(id = "s", timelineStartMs = 300, durationMs = 200)))
-    assertEquals(500L to 1500L, TimelineOverlapQueries.clipStartEnd(t, "b"))
-    assertEquals(300L to 500L, TimelineOverlapQueries.clipStartEnd(t, "s"))
-    assertNull(TimelineOverlapQueries.clipStartEnd(t, "missing"))
+    assertEquals(500L to 1500L, TimelineClipQueries.getClipStartEnd(t, "b"))
+    assertEquals(300L to 500L, TimelineClipQueries.getClipStartEnd(t, "s"))
+    assertNull(TimelineClipQueries.getClipStartEnd(t, "missing"))
   }
 
   @Test
@@ -66,9 +66,9 @@ class TimelineOverlapQueriesTest {
       ),
       audioClips = listOf(AudioClip(id = "a", uri = "a", title = "a", durationMs = 1000, sourceStartMs = 250, sourceEndMs = 1250))
     )
-    assertFalse(TimelineOverlapQueries.trimmedRange(t, "full")!!.isTrimmed)
-    assertTrue(TimelineOverlapQueries.trimmedRange(t, "cut")!!.isTrimmed)
-    val a = TimelineOverlapQueries.trimmedRange(t, "a")!!
+    assertFalse(TimelineClipQueries.getClipTrimmedRange(t, "full")!!.isTrimmed)
+    assertTrue(TimelineClipQueries.getClipTrimmedRange(t, "cut")!!.isTrimmed)
+    val a = TimelineClipQueries.getClipTrimmedRange(t, "a")!!
     assertTrue(a.isTrimmed)
     assertEquals(TrackType.AUDIO, a.trackType)
     assertEquals(1000L, a.sourceDurationMs)

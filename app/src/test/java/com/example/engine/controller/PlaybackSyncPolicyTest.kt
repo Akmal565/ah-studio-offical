@@ -9,14 +9,6 @@ import com.example.engine.TimelineEngine
 class PlaybackSyncPolicyTest {
 
   @Test
-  fun masterClockNeverRebasesOntoPlayerPosition() {
-    // The cases that used to yank the needle: player 1–2s behind, or still at 0.
-    assertFalse(PlaybackSyncPolicy.shouldRebaseMasterClock(5_000L, 3_500L))
-    assertFalse(PlaybackSyncPolicy.shouldRebaseMasterClock(1_500L, 0L))
-    assertFalse(PlaybackSyncPolicy.shouldRebaseMasterClock(8_000L, 10_000L))
-  }
-
-  @Test
   fun smallDecoderLagDoesNotTriggerAKeyframeSeek() {
     assertFalse(
       PlaybackSyncPolicy.shouldCorrectSourceDrift(

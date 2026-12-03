@@ -7,7 +7,10 @@ import com.example.engine.effects.media3.PreviewEffectApplyPolicy
  * Recovery / session-reset decisions for the live preview pipeline.
  *
  * Kept as a pure policy so unit tests can lock the fallback order without constructing
- * ExoPlayer or a VideoFrameProcessor:
+ * ExoPlayer or a VideoFrameProcessor. NOTE: production recovery in
+ * VideoPlaybackEngine.recoverPreviewPipelineIfNeeded currently hand-rolls its own order and
+ * does NOT consume [nextRecoveryStep] — the ladder is a test-locked contract for that
+ * wiring, not live dispatch logic:
  *   1. restore the last graph that rendered a frame
  *   2. install the identity / passthrough transform
  *   3. recreate ExoPlayer + MediaCodec + VideoFrameProcessor when the processor is dead

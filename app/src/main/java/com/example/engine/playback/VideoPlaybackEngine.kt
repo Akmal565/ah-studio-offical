@@ -29,6 +29,9 @@ import com.example.engine.audio.effects.AudioEffectsEngine
 import com.example.engine.audio.effects.AudioEffectsRenderersFactory
 import com.example.engine.controller.CustomVideoEngineController
 import com.example.engine.controller.PlaybackSyncPolicy
+import com.example.engine.timeline.ClipTrimMath
+import com.example.engine.timeline.TimelineClipQueries
+import com.example.engine.timeline.TimelineDefaults
 import com.example.engine.controller.PreviewMixPolicy
 import com.example.engine.color.ColorEngineHost
 import com.example.engine.effects.media3.ColorGradingGlEffect
@@ -1801,7 +1804,7 @@ class VideoPlaybackEngine(
           }
         }
         try {
-          p.playbackParameters = androidx.media3.common.PlaybackParameters(overlay.speed.coerceAtLeast(0.01f))
+          p.playbackParameters = androidx.media3.common.PlaybackParameters(overlay.speed.coerceAtLeast(ClipTrimMath.MIN_SPEED))
           // Track mute / solo plus the volume envelope, same rule as the export mix.
           val rel = (posMs - overlay.timelineStartMs).coerceAtLeast(0L)
           p.volume = PreviewMixPolicy.clipGainAt(overlay, currentTimeline, TrackType.OVERLAY, rel)
@@ -1921,7 +1924,7 @@ class VideoPlaybackEngine(
           }
         }
         try {
-          p.playbackParameters = androidx.media3.common.PlaybackParameters(audio.speed.coerceAtLeast(0.01f))
+          p.playbackParameters = androidx.media3.common.PlaybackParameters(audio.speed.coerceAtLeast(ClipTrimMath.MIN_SPEED))
           p.volume = audioClipPlaybackGain(audio, currentTimeline, posMs)
           val active = posMs >= audio.timelineStartMs && posMs < audio.timelineStartMs + audio.durationMs
           if (active && engineController.timelineSyncManager.isPlaying) {
@@ -1966,7 +1969,6 @@ class VideoPlaybackEngine(
     try {
       proxyEngine?.invalidateClip(clipId)
       engineController.proxyMediaEngine.invalidateClip(clipId)
-      engineController.invalidateClip(clipId)
       // Overlay / audio players are keyed by URI, so a changed URI is picked up on the next sync.
       syncOverlayPlayers(currentPosMs)
       syncAudioTrackPlayers(currentPosMs)
@@ -2124,10 +2126,15 @@ class VideoPlaybackEngine(
     engineController.togglePlayPause()
   }
 
+  /** One frame step at [fps], else the clip's frame rate, else the project default. */
+  private fun frameStepMs(clipFrameRate: Float?, fps: Int?): Long {
+    val effectiveFps = fps ?: (clipFrameRate?.toInt() ?: TimelineDefaults.DEFAULT_TIMELINE_FPS).coerceIn(12, 120)
+    return (1000L / effectiveFps).coerceAtLeast(1L)
+  }
+
   fun stepFrame(forward: Boolean, fps: Int? = null) {
     pause()
-    val effectiveFps = fps ?: (_activeClip.value?.frameRate?.toInt() ?: 30).coerceIn(12, 120)
-    val frameMs = (1000L / effectiveFps).coerceAtLeast(1L)
+    val frameMs = frameStepMs(_activeClip.value?.frameRate, fps)
     seekTo(if (forward) currentPosMs + frameMs else currentPosMs - frameMs)
   }
 
@@ -2165,8 +2172,7 @@ class VideoPlaybackEngine(
   fun stepTrimFrame(forward: Boolean, fps: Int? = null) {
     if (!isTrimPreviewMode) return
     pauseTrimPreview()
-    val effectiveFps = fps ?: (trimPreviewClip?.frameRate?.toInt() ?: 30).coerceIn(12, 120)
-    val delta = (1000L / effectiveFps).coerceAtLeast(1L)
+    val delta = frameStepMs(trimPreviewClip?.frameRate, fps)
     seekTrimPreviewToSourceMs(if (forward) _trimPlaybackPositionMs.value + delta else _trimPlaybackPositionMs.value - delta)
   }
 
@@ -2209,9 +2215,8 @@ class VideoPlaybackEngine(
     }
   }
 
-  private fun findClipAt(posMs: Long): VideoClip? = currentTimeline.videoClips.firstOrNull {
-    posMs >= it.timelineStartMs && posMs < it.timelineStartMs + it.durationMs
-  }
+  private fun findClipAt(posMs: Long): VideoClip? =
+    TimelineClipQueries.mainVideoClipAt(currentTimeline, posMs)
 
   /** Apply a state-only change from edit, undo or redo without seeking or rebuilding players. */
   fun replaceAudioEffectsTimeline(timeline: Timeline) {

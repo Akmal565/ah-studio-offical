@@ -25,8 +25,8 @@ import com.example.engine.captions.SpeechCleanup
 import com.example.engine.ai.reframe.AutoReframePlanner
 import com.example.engine.ai.reframe.ReframeKey
 import com.example.engine.timeline.TimelineTrackCommands
+import com.example.engine.timeline.TimelineDefaults
 import com.example.engine.timeline.TimelineTrackRules
-import com.example.engine.timeline.TimelineOverlapQueries
 import com.example.engine.timeline.trackElementFor
 import com.example.engine.timeline.clipView
 import com.example.engine.timeline.edit.TimelineClipEdits
@@ -260,7 +260,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     // Keep the caller's sub-millisecond precision unless snapping moved the target. The old code
     // wrote Us only when the ms value happened to match, so a snapped target left Us stale.
     val resolvedUs = if (resolvedMs == requestedMs) {
-      positionUs.coerceIn(0L, maxOf(_timeline.value.totalDurationMs + 10000L, 10000L) * 1000L)
+      positionUs.coerceIn(0L, maxOf(_timeline.value.totalDurationMs + TimelineDefaults.PLAYHEAD_PAST_END_PAD_MS, TimelineDefaults.PLAYHEAD_PAST_END_PAD_MS) * 1000L)
     } else {
       msToUs(resolvedMs)
     }
@@ -280,7 +280,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       positionMs
     }
     val snapped = if (snap) snapPosition(targetPos) else targetPos
-    val maxAllowed = maxOf(total + 10000L, 10000L)
+    val maxAllowed = maxOf(total + TimelineDefaults.PLAYHEAD_PAST_END_PAD_MS, TimelineDefaults.PLAYHEAD_PAST_END_PAD_MS)
     return snapped.coerceIn(0L, maxAllowed)
   }
 
@@ -894,13 +894,13 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     uri: String,
     name: String,
     isVideo: Boolean = true,
-    durationMs: Long = 3000L,
+    durationMs: Long = TimelineDefaults.DEFAULT_CLIP_DURATION_MS,
     atPlayhead: Boolean = true,
-    width: Int = 1920,
-    height: Int = 1080,
+    width: Int = TimelineDefaults.DEFAULT_CLIP_WIDTH,
+    height: Int = TimelineDefaults.DEFAULT_CLIP_HEIGHT,
     rotationDegrees: Int = 0,
     frameRate: Float = 30f,
-    mimeType: String = "video/mp4",
+    mimeType: String = TimelineDefaults.DEFAULT_VIDEO_MIME,
     hasAudio: Boolean = true,
     insertionMode: InsertionMode = if (atPlayhead) InsertionMode.RIPPLE else InsertionMode.APPEND
   ): String = withStateLock {
@@ -1000,17 +1000,17 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     name: String,
     isVideo: Boolean = true,
     startTimeMs: Long? = null,
-    durationMs: Long = 3000L,
+    durationMs: Long = TimelineDefaults.DEFAULT_CLIP_DURATION_MS,
     scale: Float = 0.45f,
     posX: Float = 0.25f,
     posY: Float = -0.25f,
     opacity: Float = 1.0f,
     blendMode: String = "Normal",
-    width: Int = 1920,
-    height: Int = 1080,
+    width: Int = TimelineDefaults.DEFAULT_CLIP_WIDTH,
+    height: Int = TimelineDefaults.DEFAULT_CLIP_HEIGHT,
     rotationDegrees: Int = 0,
     frameRate: Float = 30f,
-    mimeType: String = "video/mp4",
+    mimeType: String = TimelineDefaults.DEFAULT_VIDEO_MIME,
     hasAudio: Boolean = true
   ) = withStateLock {
     // Entire mutation under the state lock: this variant is invoked from UI coroutines on
@@ -1058,7 +1058,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     isVideo: Boolean,
     rotationDegrees: Int = 0,
     frameRate: Float = 30f,
-    mimeType: String = "video/mp4",
+    mimeType: String = TimelineDefaults.DEFAULT_VIDEO_MIME,
     hasAudio: Boolean = true
   ) {
     val selected = _selectedElement.value
@@ -1510,6 +1510,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     tl.textClips.firstOrNull { pos >= it.timelineStartMs && pos < it.timelineStartMs + it.durationMs }?.let { return it.id }
     tl.stickerClips.firstOrNull { pos >= it.timelineStartMs && pos < it.timelineStartMs + it.durationMs }?.let { return it.id }
     tl.effectClips.firstOrNull { pos >= it.timelineStartMs && pos < it.timelineStartMs + it.durationMs }?.let { return it.id }
+    tl.shapeClips.firstOrNull { pos >= it.timelineStartMs && pos < it.timelineStartMs + it.durationMs }?.let { return it.id }
     return null
   }
 
@@ -2858,7 +2859,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
   fun setClipVolume(clipId: String? = null, volume: Float): Boolean {
     val targetId = clipId ?: _selectedClipIds.value.firstOrNull() ?: findClipUnderPlayhead() ?: _timeline.value.videoClips.firstOrNull()?.id ?: _timeline.value.audioClips.firstOrNull()?.id ?: return false
-    val clampedVol = volume.coerceIn(0f, 3.0f)
+    val clampedVol = volume.coerceIn(0f, TimelineDefaults.MAX_CLIP_VOLUME)
     recordHistoryCoalesced("volume:$targetId")
 
     var updated = false
@@ -3374,7 +3375,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       is SelectedTrackElement.Audio -> _timeline.value.audioClips.find { it.id == targetId }?.volume ?: 1.0f
       else -> 1.0f
     }
-    val newVol = (currentVol + step).coerceIn(0f, 3.0f)
+    val newVol = (currentVol + step).coerceIn(0f, TimelineDefaults.MAX_CLIP_VOLUME)
     return setClipVolume(targetId, newVol)
   }
 
@@ -3386,7 +3387,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       is SelectedTrackElement.Audio -> _timeline.value.audioClips.find { it.id == targetId }?.volume ?: 1.0f
       else -> 1.0f
     }
-    val newVol = (currentVol - step).coerceIn(0f, 3.0f)
+    val newVol = (currentVol - step).coerceIn(0f, TimelineDefaults.MAX_CLIP_VOLUME)
     return setClipVolume(targetId, newVol)
   }
 
@@ -3441,7 +3442,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
   fun addTextClip(
     text: String = "",
     timelineStartMs: Long? = null,
-    durationMs: Long = 3000L,
+    durationMs: Long = TimelineDefaults.DEFAULT_CLIP_DURATION_MS,
     fontFamily: String = "Default",
     fontSizeSp: Float = 24f,
     textColor: Long = 0xFFFFFFFF,
@@ -3671,7 +3672,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val newSticker = StickerClip(
       emojiOrAsset = emojiOrAsset,
       timelineStartMs = _currentPositionMs.value,
-      durationMs = 3000L,
+      durationMs = TimelineDefaults.DEFAULT_CLIP_DURATION_MS,
       animationType = animationType,
       badgeType = badgeType,
       category = category,
@@ -3701,7 +3702,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     primaryColor: Long = 0xFF00E5FF,
     secondaryColor: Long = 0xFF7000FF,
     defaultScale: Float = 1.0f,
-    durationMs: Long = 3000L,
+    durationMs: Long = TimelineDefaults.DEFAULT_CLIP_DURATION_MS,
     renderData: String? = null
   ): StickerClip {
     recordHistory()
@@ -3733,7 +3734,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
   fun addShapeClip(
     shapeType: MaskShape = MaskShape.RECTANGLE,
-    durationMs: Long = 3000L,
+    durationMs: Long = TimelineDefaults.DEFAULT_CLIP_DURATION_MS,
     fillColor: Long = 0xFF00E5FF,
     strokeColor: Long = 0xFFFFFFFF,
     strokeWidth: Float = 2f,
@@ -4160,14 +4161,14 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       is SelectedTrackElement.Effect -> {
         val eff = _timeline.value.effectClips.find { it.id == sel.clipId }
         eff?.targetClipId?.let { cid -> _timeline.value.videoClips.find { it.id == cid } }
-          ?: _timeline.value.videoClips.find { _currentPositionMs.value >= it.timelineStartMs && _currentPositionMs.value < it.timelineStartMs + it.durationMs }
+          ?: TimelineClipQueries.mainVideoClipAt(_timeline.value, _currentPositionMs.value)
       }
-      else -> _timeline.value.videoClips.find { _currentPositionMs.value >= it.timelineStartMs && _currentPositionMs.value < it.timelineStartMs + it.durationMs }
+      else -> TimelineClipQueries.mainVideoClipAt(_timeline.value, _currentPositionMs.value)
         ?: _timeline.value.videoClips.firstOrNull()
     }
 
     val startMs = targetVideoClip?.timelineStartMs ?: _currentPositionMs.value
-    val durationMs = targetVideoClip?.durationMs ?: 3000L
+    val durationMs = targetVideoClip?.durationMs ?: TimelineDefaults.DEFAULT_CLIP_DURATION_MS
     val targetClipId = targetVideoClip?.id
 
     val existing = if (targetClipId != null) {
@@ -4248,7 +4249,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val nextTrack = com.example.engine.timeline.TimelineTrackManager.allocateEffectTrackIndex(_timeline.value)
     val startMs = _currentPositionMs.value
     val targetVideoClip = _timeline.value.videoClips.find { startMs >= it.timelineStartMs && startMs < it.timelineStartMs + it.durationMs }
-    val durationMs = targetVideoClip?.durationMs ?: 3000L
+    val durationMs = targetVideoClip?.durationMs ?: TimelineDefaults.DEFAULT_CLIP_DURATION_MS
     val newEffect = EffectClip(
       effectType = effectType,
       timelineStartMs = startMs,
@@ -5777,7 +5778,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
     recordHistory()
     val audioId = "audio_extracted_${UUID.randomUUID().toString().take(8)}"
-    val neededSourceMs = (clip.durationMs * clip.speed.coerceAtLeast(0.01f)).toLong()
+    val neededSourceMs = (clip.durationMs * clip.speed.coerceAtLeast(ClipTrimMath.MIN_SPEED)).toLong()
     val sourceEnd = if (clip.sourceEndMs > clip.sourceStartMs) {
       maxOf(clip.sourceEndMs, clip.sourceStartMs + neededSourceMs)
     } else {
@@ -5840,7 +5841,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       val list = _timeline.value.audioClips.map { clip ->
         if (clip.id == clipId) {
           val clampedTime = relTimeMs.coerceIn(0L, clip.durationMs)
-          val clampedVol = volume.coerceIn(0f, 2f)
+          val clampedVol = volume.coerceIn(0f, TimelineDefaults.MAX_AUDIO_CLIP_VOLUME)
           val filtered = clip.keyframes.filterNot { kotlin.math.abs(it.timeMs - clampedTime) < 30L }
           val newKf = com.example.domain.model.ClipKeyframe(
             timeMs = clampedTime,
@@ -5861,7 +5862,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       val list = _timeline.value.audioClips.map { clip ->
         if (clip.id == clipId) {
           val clampedTime = newTimeMs.coerceIn(0L, clip.durationMs)
-          val clampedVol = newVolume.coerceIn(0f, 2f)
+          val clampedVol = newVolume.coerceIn(0f, TimelineDefaults.MAX_AUDIO_CLIP_VOLUME)
           val updated = clip.keyframes.map { kf ->
             if (kf.id == keyframeId) kf.copy(timeMs = clampedTime, volume = clampedVol) else kf
           }.sortedBy { it.timeMs }
@@ -5967,13 +5968,15 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
   }
 
   /**
-   * Updates base volume level for an audio clip (0.0 to 1.5).
+   * Updates base volume level for an audio clip. The written value is clamped to
+   * 0f..[TimelineDefaults.MAX_AUDIO_CLIP_VOLUME] — the same ceiling the audio ops and
+   * the keyframe editor use (video/overlay clips allow up to [TimelineDefaults.MAX_CLIP_VOLUME]).
    */
   fun setAudioClipBaseVolume(clipId: String, volume: Float) {
     withStateLock {
       val list = _timeline.value.audioClips.map { clip ->
         if (clip.id == clipId) {
-          clip.copy(volume = volume.coerceIn(0f, 2f))
+          clip.copy(volume = volume.coerceIn(0f, TimelineDefaults.MAX_AUDIO_CLIP_VOLUME))
         } else clip
       }
       _timeline.value = _timeline.value.copy(audioClips = list)
@@ -6372,13 +6375,13 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     uri: String,
     name: String,
     startMs: Long = _currentPositionMs.value,
-    durationMs: Long = 3000L,
+    durationMs: Long = TimelineDefaults.DEFAULT_CLIP_DURATION_MS,
     isVideo: Boolean = true,
-    width: Int = 1920,
-    height: Int = 1080,
+    width: Int = TimelineDefaults.DEFAULT_CLIP_WIDTH,
+    height: Int = TimelineDefaults.DEFAULT_CLIP_HEIGHT,
     rotationDegrees: Int = 0,
     frameRate: Float = 30f,
-    mimeType: String = "video/mp4",
+    mimeType: String = TimelineDefaults.DEFAULT_VIDEO_MIME,
     hasAudio: Boolean = true
   ): String = withStateLock {
     if (trackIndex == 0) {
@@ -6430,7 +6433,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     uri: String,
     title: String,
     startMs: Long = _currentPositionMs.value,
-    durationMs: Long = 5000L,
+    durationMs: Long = TimelineDefaults.DEFAULT_AUDIO_CLIP_DURATION_MS,
     volume: Float = 1.0f,
     fadeInMs: Long = 0L,
     fadeOutMs: Long = 0L
@@ -7231,11 +7234,11 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
   fun getTextTrackCount(): Int = TimelineTrackCommands.textTrackCount(_timeline.value)
 
-  fun getClipStartEnd(clipId: String): Pair<Long, Long>? = TimelineOverlapQueries.clipStartEnd(_timeline.value, clipId)
+  fun getClipStartEnd(clipId: String): Pair<Long, Long>? = TimelineClipQueries.getClipStartEnd(_timeline.value, clipId)
 
   fun getClipDuration(clipId: String): Long? = getClipStartEnd(clipId)?.let { it.second - it.first }
 
-  fun getClipTrimmedRange(clipId: String): ClipTrimmedRange? = TimelineOverlapQueries.trimmedRange(_timeline.value, clipId)
+  fun getClipTrimmedRange(clipId: String): ClipTrimmedRange? = TimelineClipQueries.getClipTrimmedRange(_timeline.value, clipId)
 
   fun getAllTrimmedRanges(): List<ClipTrimmedRange> = buildList {
     _timeline.value.videoClips.forEach { getClipTrimmedRange(it.id)?.let { r -> add(r) } }
@@ -7244,7 +7247,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
   }
 
   fun getTrackOverlaps(trackType: TrackType, trackIndex: Int = 0): List<ClipOverlapInfo> =
-    TimelineOverlapQueries.trackOverlaps(_timeline.value, trackType, trackIndex)
+    TimelineClipQueries.getTrackOverlaps(_timeline.value, trackType, trackIndex)
 
   fun getAllOverlaps(): List<ClipOverlapInfo> = TimelineClipQueries.getAllOverlaps(_timeline.value)
 
@@ -7252,7 +7255,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     TimelineClipQueries.getOverlapsAt(_timeline.value, posMs)
 
   fun hasOverlapOnTrack(trackType: TrackType, trackIndex: Int, startMs: Long, durationMs: Long, ignoreClipId: String? = null): Boolean =
-    TimelineOverlapQueries.hasOverlap(_timeline.value, trackType, trackIndex, startMs, durationMs, ignoreClipId)
+    TimelineClipQueries.hasOverlapOnTrack(_timeline.value, trackType, trackIndex, startMs, durationMs, ignoreClipId)
 
   fun resolveOverlapByTrimming(clipAId: String, clipBId: String): Boolean = withStateLock {
     val cur = _timeline.value

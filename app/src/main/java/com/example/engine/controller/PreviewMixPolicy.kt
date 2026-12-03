@@ -41,7 +41,15 @@ object PreviewMixPolicy {
     return !hasSoloedTrack(timeline) || settings.isSolo
   }
 
-  /** Effective preview gain for a main video / overlay clip. 0f = silent, else 0..2. */
+  /**
+   * Effective preview gain for a main video / overlay clip. 0f = silent, else 0..2.
+   *
+   * Deliberate player-side ceiling: the ExoPlayer gain path clamps at 2.0 (locked by
+   * PreviewMixPolicyTest), while the clip STATE may hold up to TimelineDefaults.MAX_CLIP_VOLUME
+   * (3.0, the editor slider max) and the export descriptor carries the raw value. A clip set
+   * above 2.0 therefore previews softer than it exports — known, documented, and locked by
+   * test; change all three together or not at all.
+   */
   fun clipGain(clip: VideoClip, timeline: Timeline, type: TrackType): Float {
     if (!isTrackAudible(timeline, type)) return 0f
     if (!clip.isVideo || !clip.hasAudio || clip.isMuted || clip.isHidden) return 0f

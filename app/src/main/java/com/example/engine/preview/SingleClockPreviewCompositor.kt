@@ -31,7 +31,7 @@ class SingleClockPreviewCompositor(
   private val _overlaySurfaceIds = MutableStateFlow<Set<String>>(emptySet())
   val overlaySurfaceIds: StateFlow<Set<String>> = _overlaySurfaceIds.asStateFlow()
 
-  fun evaluate(timeline: Timeline, clockMs: Long, fps: Int = 30): SharedCompositionGraph {
+  fun evaluate(timeline: Timeline, clockMs: Long, fps: Int = com.example.engine.timeline.TimelineDefaults.DEFAULT_TIMELINE_FPS): SharedCompositionGraph {
     val next = SharedCompositionGraph.evaluate(timeline, clockMs, fps)
     _graph.value = next
     return next
@@ -41,7 +41,7 @@ class SingleClockPreviewCompositor(
    * Samples the shared graph at [clockMs] and presents overlay video frames on that clock.
    * Returns the composed frame so export and preview share the same evaluation.
    */
-  fun sync(timeline: Timeline, clockMs: Long, fps: Int = 30): ComposedFrame {
+  fun sync(timeline: Timeline, clockMs: Long, fps: Int = com.example.engine.timeline.TimelineDefaults.DEFAULT_TIMELINE_FPS): ComposedFrame {
     val graph = evaluate(timeline, clockMs, fps)
     val videos = graph.composedFrame.activeOverlays.filter { it.clip.isVideo && !PreviewFramePlan.isSynthetic(it.clip.uri) }
     val activeIds = videos.mapTo(HashSet()) { it.clip.id }
@@ -73,9 +73,6 @@ class SingleClockPreviewCompositor(
   }
 
   fun composedFrame(): ComposedFrame? = _graph.value?.composedFrame
-
-  fun overlayClipAt(clipId: String, timeline: Timeline): VideoClip? =
-    timeline.overlayClips.find { it.id == clipId }
 
   fun release() {
     overlayDecoders.values.forEach { it.release() }

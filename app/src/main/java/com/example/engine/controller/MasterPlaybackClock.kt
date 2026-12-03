@@ -15,26 +15,17 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
- * Interface providing authoritative audio PTS (presentation timestamp) in milliseconds.
- */
-fun interface AudioClockProvider {
-  fun getAudioPositionMs(): Long?
-}
-
-/**
  * Master timeline playback clock locked to Android Choreographer VSYNC and synchronized
  * with hardware AudioTrack Presentation Time Stamps (PTS).
  *
  * Guarantees zero audio-video drift, frame-accurate pacing, and monotonic clock stability
  * during rapid scrubbing and seeking operations.
  */
-class MasterPlaybackClock(
-  private val scope: CoroutineScope,
-  private var audioClockProvider: AudioClockProvider? = null
-) {
+class MasterPlaybackClock(private val scope: CoroutineScope) {
   companion object {
     private const val TAG = "MasterPlaybackClock"
-    private const val MAX_SUB_AUDIO_INTERPOLATION_MS = 60L
+    /** Choreographer fallback cadence when no frame callback can be posted (tests/headless). */
+    private const val TICK_FALLBACK_MS = 16L
   }
 
   private val _positionMs = MutableStateFlow(0L)
@@ -48,20 +39,10 @@ class MasterPlaybackClock(
   @Volatile private var anchorPositionMs = 0L
   @Volatile private var anchorTimeNs = 0L
   @Volatile private var lastVsyncTimeNs = 0L
-  @Volatile private var lastAudioPositionMs = -1L
-  @Volatile private var lastAudioTimestampNs = 0L
-  @Volatile private var lastRebaseTimestampNs = 0L
 
   private var tickerJob: Job? = null
   private var choreographerCallback: Choreographer.FrameCallback? = null
   private val mainHandler = Handler(Looper.getMainLooper())
-
-  fun setAudioClockProvider(provider: AudioClockProvider?) {
-    synchronized(clockLock) {
-      this.audioClockProvider = provider
-      lastAudioPositionMs = -1L
-    }
-  }
 
   fun play(positionMs: Long = _positionMs.value) {
     synchronized(clockLock) {
@@ -82,7 +63,7 @@ class MasterPlaybackClock(
     }
   }
 
-  fun seekTo(positionMs: Long, isScrubbing: Boolean = false) {
+  fun seekTo(positionMs: Long) {
     synchronized(clockLock) {
       val targetPos = positionMs.coerceAtLeast(0L)
       rebaseInternal(targetPos)
@@ -95,9 +76,6 @@ class MasterPlaybackClock(
     anchorPositionMs = positionMs.coerceAtLeast(0L)
     anchorTimeNs = now
     lastVsyncTimeNs = now
-    lastAudioPositionMs = -1L
-    lastAudioTimestampNs = now
-    lastRebaseTimestampNs = now
     _positionMs.value = anchorPositionMs
   }
 
@@ -141,7 +119,7 @@ class MasterPlaybackClock(
         while (isActive && _isPlaying.value) {
           val calculatedPos = calculateCurrentPosition()
           _positionMs.value = calculatedPos
-          delay(16L)
+          delay(TICK_FALLBACK_MS)
         }
       }
     }
@@ -178,22 +156,12 @@ class MasterPlaybackClock(
     val nowNs = System.nanoTime()
     val vsyncNs = if (lastVsyncTimeNs > 0L) lastVsyncTimeNs else nowNs
 
-    // Monotonic estimated time from anchor
+    // Monotonic estimated time from anchor. The media player is a SLAVE of this clock: its
+    // currentPosition is source time and lags by a GOP after a keyframe seek (commonly 1-2s),
+    // so it must never be fed back into the anchor (that used to yank the CTI backward and
+    // made the next Play start somewhere other than the needle — see PlaybackSyncPolicy).
     val monotonicElapsedNs = (vsyncNs - anchorTimeNs).coerceAtLeast(0L)
     val monotonicMs = anchorPositionMs + TimeUnit.NANOSECONDS.toMillis(monotonicElapsedNs)
-
-    // The media player is a slave of this clock. Its currentPosition is source time and
-    // lags by a GOP after a keyframe seek (commonly 1–2s). Rebasing onto it pulled the
-    // CTI backward and made the next Play start at the wrong place.
-    if (PlaybackSyncPolicy.shouldRebaseMasterClock(monotonicMs, lastAudioPositionMs)) {
-      val external = try { audioClockProvider?.getAudioPositionMs() } catch (_: Throwable) { null }
-      if (external != null && external >= 0L) {
-        anchorPositionMs = external
-        anchorTimeNs = vsyncNs
-        lastRebaseTimestampNs = nowNs
-        return external
-      }
-    }
 
     return monotonicMs.coerceAtLeast(0L)
   }

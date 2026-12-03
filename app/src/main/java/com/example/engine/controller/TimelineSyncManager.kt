@@ -1,12 +1,11 @@
 package com.example.engine.controller
 
 import android.util.Log
-import androidx.media3.common.Player
 import com.example.domain.model.Timeline
 import com.example.domain.model.VideoClip
+import com.example.engine.timeline.TimelineDefaults
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,32 +35,10 @@ class TimelineSyncManager(
   }
 
   private val scope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
-  private var syncJob: Job? = null
   private var currentTimeline: Timeline = Timeline()
   private var activeClip: VideoClip? = null
 
-  val masterClock = MasterPlaybackClock(
-    scope = scope,
-    audioClockProvider = {
-      if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper() && playbackController.isPlaying) {
-        val clip = activeClip
-        if (clip != null && clip.isVideo && !clip.isMuted && clip.volume > 0f) {
-          try {
-            val exo = playbackController.player
-            // Only trust the player's position while it is actually rendering (READY + playing).
-            // While buffering/seeking/loading a new clip it reports a stale position which would
-            // yank the master clock (and therefore the playhead) backwards/forwards.
-            if (exo.playbackState == Player.STATE_READY && exo.isPlaying) {
-              val playerPos = exo.currentPosition
-              if (playerPos >= 0L) clip.sourceToTimelineMs(playerPos) else null
-            } else null
-          } catch (_: Throwable) {
-            null
-          }
-        } else null
-      } else null
-    }
-  )
+  val masterClock = MasterPlaybackClock(scope = scope)
 
   private val _timelinePositionMs = MutableStateFlow(0L)
   val timelinePositionMs: StateFlow<Long> = _timelinePositionMs.asStateFlow()
@@ -106,7 +83,7 @@ class TimelineSyncManager(
 
   fun updateTimeline(timeline: Timeline) {
     currentTimeline = timeline
-    val maxBound = maxOf(timeline.totalDurationMs + 10000L, 10000L)
+    val maxBound = maxOf(timeline.totalDurationMs + TimelineDefaults.PLAYHEAD_PAST_END_PAD_MS, TimelineDefaults.PLAYHEAD_PAST_END_PAD_MS)
     val bounded = _timelinePositionMs.value.coerceIn(0L, maxBound)
     _timelinePositionMs.value = bounded
     masterClock.seekTo(bounded)
@@ -120,7 +97,7 @@ class TimelineSyncManager(
   fun setActiveClip(clip: VideoClip?) { activeClip = clip }
 
   fun setPosition(positionMs: Long) {
-    val maxBound = maxOf(currentTimeline.totalDurationMs + 10000L, 10000L)
+    val maxBound = maxOf(currentTimeline.totalDurationMs + TimelineDefaults.PLAYHEAD_PAST_END_PAD_MS, TimelineDefaults.PLAYHEAD_PAST_END_PAD_MS)
     val bounded = positionMs.coerceIn(0L, maxBound)
     _timelinePositionMs.value = bounded
     masterClock.seekTo(bounded)
@@ -132,9 +109,9 @@ class TimelineSyncManager(
   /** Start the master clock. This is valid even when the current clip is an image. */
   fun startSyncLoop(startPosMs: Long? = null) {
     stopSyncLoop()
-    if (currentTimeline.totalDurationMs <= 0L) return
     val pos = startPosMs ?: _timelinePositionMs.value
     _timelinePositionMs.value = pos
+    if (currentTimeline.totalDurationMs <= 0L) return
     masterClock.play(pos)
   }
 
@@ -179,16 +156,13 @@ class TimelineSyncManager(
     onPlaybackEnded()
   }
 
-  fun findClipAt(positionMs: Long): VideoClip? = currentTimeline.videoClips.firstOrNull {
-    positionMs >= it.timelineStartMs && positionMs < it.timelineStartMs + it.durationMs
-  }
+  fun findClipAt(positionMs: Long): VideoClip? =
+    com.example.engine.timeline.TimelineClipQueries.mainVideoClipAt(currentTimeline, positionMs)
 
   fun stopSyncLoop() {
     masterClock.pause()
     val finalPos = masterClock.positionMs.value.coerceIn(0L, currentTimeline.totalDurationMs.coerceAtLeast(0L))
     publishPosition(finalPos)
-    syncJob?.cancel()
-    syncJob = null
   }
 
   fun release() {

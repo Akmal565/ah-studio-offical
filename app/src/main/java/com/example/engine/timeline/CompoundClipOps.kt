@@ -65,8 +65,8 @@ object CompoundClipOps {
       sourceEndMs = span,
       mimeType = COMPOUND_CLIP_MIME,
       hasAudio = selectedMain.any { it.hasAudio } || timeline.audioClips.any { it.id in selectedClipIds },
-      width = sample?.width ?: 1920,
-      height = sample?.height ?: 1080,
+      width = sample?.width ?: TimelineDefaults.DEFAULT_CLIP_WIDTH,
+      height = sample?.height ?: TimelineDefaults.DEFAULT_CLIP_HEIGHT,
       frameRate = sample?.frameRate ?: 30f,
       trackIndex = lane
     )
@@ -572,7 +572,7 @@ object CompoundClipOps {
     headTrimMs: Long,
     newDurationMs: Long
   ): Pair<Long, Long> {
-    val rate = speed.coerceAtLeast(0.01f)
+    val rate = speed.coerceAtLeast(ClipTrimMath.MIN_SPEED)
     val headSrc = (headTrimMs * rate).toLong()
     val spanSrc = (newDurationMs * rate).toLong().coerceAtLeast(1L)
     val lo = min(sourceStart, sourceEnd)

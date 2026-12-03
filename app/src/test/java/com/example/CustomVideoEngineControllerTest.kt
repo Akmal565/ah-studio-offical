@@ -111,13 +111,6 @@ class CustomVideoEngineControllerTest {
     controller.recoverFromError(); assertNull(controller.engineState.value.error)
   }
 
-  @Test fun testRenderCacheGranularLayerInvalidation() {
-    val cache = controller.renderCacheManager
-    val fakeBitmap = android.graphics.Bitmap.createBitmap(100,100,android.graphics.Bitmap.Config.ARGB_8888)
-    cache.putFrame("clip_101",1000L,fakeBitmap); assertNotNull(cache.getFrame("clip_101",1000L))
-    controller.invalidateClip("clip_101"); assertNull(cache.getFrame("clip_101",1000L)); controller.invalidateAll()
-  }
-
   @Test fun testRapidPlayPauseSeekStressTest() {
     val clip = VideoClip(
       id = "clip_stress",

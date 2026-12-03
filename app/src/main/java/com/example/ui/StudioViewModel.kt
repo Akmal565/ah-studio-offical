@@ -3194,7 +3194,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       }
       val restored = timelineEngine.restoreOriginalClipMedia(clip.id, meta.durationMs, meta.hasAudio)
       if (restored) {
-        runCatching { engineController.invalidateClip(clip.id) }
         runCatching { playbackEngine.onClipMediaReplaced(clip.id) }
         _reverseState.value = _reverseState.value.copy(
           isRunning = false, progress = 1f, stage = "Completed",

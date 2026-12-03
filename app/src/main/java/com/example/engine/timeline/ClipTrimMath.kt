@@ -101,5 +101,6 @@ object ClipTrimMath {
     }
   }
 
-  private const val MIN_SPEED = 0.01f
+  /** Slowest playback/trim rate allowed anywhere in the app — one shared floor. */
+  const val MIN_SPEED = 0.01f
 }

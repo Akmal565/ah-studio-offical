@@ -1,6 +1,5 @@
 package com.example.engine.controller
 
-import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.util.Log
 import android.view.Surface
@@ -18,7 +17,6 @@ class SurfaceManager(
 
   private var activeSurface: Surface? = null
   private var isSurfaceAvailable = false
-  private var lastValidFrame: Bitmap? = null
 
   val isAvailable: Boolean get() = isSurfaceAvailable && activeSurface?.isValid == true
   var onSurfaceAvailabilityChanged: ((Boolean) -> Unit)? = null
@@ -73,19 +71,16 @@ class SurfaceManager(
   }
 
   fun handleSurfaceDestroyed(surface: Surface) {
-    if (surface === activeSurface || !surface.isValid) {
+    // Identity only: a destroy event for a surface that is no longer active (a stale view
+    // callback, or the old surface released in [handleSurfaceCreated]) must NOT tear down
+    // the surface that is currently attached and valid.
+    if (surface === activeSurface) {
       isSurfaceAvailable = false
       playbackController.clearSurface()
       activeSurface = null
       onSurfaceAvailabilityChanged?.invoke(false)
     }
   }
-
-  fun storeLastValidFrame(bitmap: Bitmap?) {
-    if (bitmap != null && !bitmap.isRecycled) lastValidFrame = bitmap
-  }
-
-  fun getLastValidFrame(): Bitmap? = lastValidFrame
 
   /** Re-attaches the current Surface to a newly created player after session reset. */
   fun rebind() {
@@ -100,6 +95,5 @@ class SurfaceManager(
     isSurfaceAvailable = false
     playbackController.clearSurface()
     activeSurface = null
-    lastValidFrame = null
   }
 }

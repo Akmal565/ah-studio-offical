@@ -32,7 +32,10 @@ class PlaybackManager(
   private val onIsPlayingChanged: (Boolean) -> Unit = {},
   private val onPlayerError: (PlaybackException) -> Unit = {}
 ) {
-  companion object { private const val TAG = "PlaybackManager" }
+  companion object {
+    /** Media3's sink accepts up to this many ms of pre-roll media before a clip join. */
+    private const val DEFAULT_VIDEO_JOINING_MS = 5000L
+ private const val TAG = "PlaybackManager" }
 
   private var mainPreviewEffectsProcessor = AudioEffectsAudioProcessor()
   private var audioClipId: String? = null
@@ -124,7 +127,7 @@ class PlaybackManager(
       effectsFactory
         .setEnableDecoderFallback(true)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
-        .setAllowedVideoJoiningTimeMs(5000L)
+        .setAllowedVideoJoiningTimeMs(DEFAULT_VIDEO_JOINING_MS)
     ).setLoadControl(
       DefaultLoadControl.Builder()
         .setBufferDurationsMs(

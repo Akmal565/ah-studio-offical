@@ -22,7 +22,7 @@ data class TimelineActiveSnapshot(
   val transitionClipBefore: VideoClip?,
   val transitionClipAfter: VideoClip?,
   val frameIndex: Long = 0L,
-  val fps: Int = 30,
+  val fps: Int = com.example.engine.timeline.TimelineDefaults.DEFAULT_TIMELINE_FPS,
   val activeOverlaps: List<ClipOverlapInfo> = emptyList(),
   val activeAudioSyncInfo: List<AudioSyncInfo> = emptyList()
 )

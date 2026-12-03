@@ -146,7 +146,7 @@ object TimelineTrackManager {
         timeline: Timeline,
         trackType: TrackType,
         requestedCtiMs: Long,
-        durationMs: Long = 3000L
+        durationMs: Long = TimelineDefaults.DEFAULT_CLIP_DURATION_MS
     ): Pair<Timeline, Int> {
         val effectiveTracks = timeline.getEffectiveTracks()
         val compatibleTracks = effectiveTracks.filter { it.trackType == trackType }

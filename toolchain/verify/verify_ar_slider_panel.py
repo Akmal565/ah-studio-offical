@@ -176,7 +176,9 @@ def verify_source_contracts() -> None:
         "ArAdjustmentMath.quantize", "ArAdjustmentMath.format", "ArAdjustmentMath.fraction",
         "ArAdjustmentMath.isEdited", "ArAdjustmentMath.originFraction",
         "rememberUpdatedState", "ProgressBarRangeInfo", "setProgress", "stateDescription",
-        'fontFeatureSettings = "tnum"', "awaitEachGesture", "doubleTapTimeoutMillis",
+        "import androidx.compose.foundation.gestures.awaitEachGesture",
+        "import androidx.compose.foundation.gestures.awaitFirstDown",
+        "TextStyle(fontFeatureSettings = \"tnum\")", "awaitEachGesture", "doubleTapTimeoutMillis",
         "touchSlop", "StrokeCap.Round",
     ):
         check(token in slider, f"ArAdjustmentSlider missing required mechanism: {token}")

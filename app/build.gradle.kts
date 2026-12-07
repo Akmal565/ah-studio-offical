@@ -342,6 +342,12 @@ android {
           "ah.tests.requireNative",
           System.getProperty("ah.tests.requireNative") ?: "false"
         )
+        // CI sets this so a missing android-all jar fails the test JVM immediately. Without it
+        // Robolectric downloads from Maven Central during the test and a 429/stall holds the
+        // step until the job timeout cancels the whole workflow.
+        if (System.getenv("ROBOLECTRIC_OFFLINE") == "true") {
+          test.systemProperty("robolectric.offline", "true")
+        }
         // Host-JVM accuracy benchmark (LocalWhisperAccuracyBenchmarkTest): when a locally built
         // x86_64 libah_whisper.so is staged here, make its libc++_shared.so dependency resolvable
         // for System.load. On CI the directory does not exist and this is a no-op.

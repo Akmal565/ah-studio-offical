@@ -35,12 +35,17 @@ env:
   CMAKE_VERSION: '3.22.1'
   NDK_VERSION: '28.2.13676358'
   APP_ID: 'com.aistudio.videostudio.hkmqzp'
+  # See main.yml. Stops a missing android-all jar from stalling unit tests until the job is cancelled.
+  ROBOLECTRIC_OFFLINE: 'true'
 
 jobs:
   build-and-unit-tests:
     name: Build, unit tests, lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Failed unit tests retry once. At 60 minutes the job was cancelled after those retries,
+    # so the run concluded "cancelled" instead of posting a finished result. 90 lets a full
+    # green pass (and one retry) finish.
+    timeout-minutes: 90
 
     steps:
       - name: Checkout repository
@@ -82,7 +87,28 @@ jobs:
           key: robolectric-android-all-13-robolectric-9030017-i7-14-robolectric-10818077-i7-16-robolectric-13921718-i7
 
       - name: Prefetch Robolectric android-all jars (repo1.maven.org 429-throttles CI at test time; Robolectric skips fetching when the jar already exists locally)
-        run: b="$HOME/.m2/repository/org/robolectric/android-all-instrumented"; mkdir -p "$b"; miss=0; for v in 13-robolectric-9030017-i7 14-robolectric-10818077-i7 16-robolectric-13921718-i7; do d="$b/$v"; mkdir -p "$d"; f="android-all-instrumented-$v.jar"; if [ ! -s "$d/$f" ]; then curl -fsSL --retry 25 --retry-all-errors --retry-delay 6 --connect-timeout 20 --max-time 900 -o "$d/$f.part" "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$f" && mv "$d/$f.part" "$d/$f" && echo "fetched $f"; fi; if [ -s "$d/$f" ]; then du -h "$d/$f"; else echo "MISSING $f"; miss=1; fi; done; exit $miss
+        timeout-minutes: 6
+        continue-on-error: true
+        run: |
+          b="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
+          mkdir -p "$b"
+          miss=0
+          for v in 13-robolectric-9030017-i7 14-robolectric-10818077-i7 16-robolectric-13921718-i7; do
+            d="$b/$v"
+            mkdir -p "$d"
+            f="android-all-instrumented-$v.jar"
+            if [ ! -s "$d/$f" ]; then
+              curl -fsSL --retry 4 --retry-all-errors --retry-delay 4 --connect-timeout 15 --max-time 40 \
+                -o "$d/$f.part" \
+                "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$f" \
+                && mv "$d/$f.part" "$d/$f" && echo "fetched $f" || rm -f "$d/$f.part"
+            fi
+            if [ -s "$d/$f" ]; then du -h "$d/$f"; else echo "MISSING $f"; miss=1; fi
+          done
+          if [ "$miss" != "0" ]; then
+            echo "Robolectric jars missing after bounded prefetch; continuing so the rest of the workflow can finish."
+            exit 1
+          fi
 
       - name: Make Gradle Wrapper executable
         run: chmod +x gradlew

@@ -270,9 +270,10 @@ internal fun SlimArSlider(
       .pointerInput(Unit) {
         // One gesture owner so tap and drag cannot consume each other's downs. Vertical movement
         // past slop is left unconsumed so the sheet's verticalScroll can take the pointer.
-        // Long.MIN_VALUE, not 0: uptimeMillis is milliseconds since boot and a fresh slider's
-        // first tap can land within doubleTapTimeout of 0, which would reset instead of seek.
-        var lastTapUptime = Long.MIN_VALUE
+        // Negative sentinel, not 0 and not Long.MIN_VALUE. Uptime 0 is a real first tap on
+        // Robolectric, and subtracting Long.MIN_VALUE overflows into a negative gap that still
+        // looks like a double-tap — the first track tap then resets instead of seeking.
+        var lastTapUptime = -1L
         val slop = viewConfiguration.touchSlop
         val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis
         awaitEachGesture {
@@ -294,8 +295,12 @@ internal fun SlimArSlider(
               pressed = false
               dragging = false
               if (latestEnabled && change != null && !horizontal) {
-                val isDouble = down.uptimeMillis - lastTapUptime <= doubleTapTimeout
-                lastTapUptime = if (isDouble) 0L else down.uptimeMillis
+                val isDouble = ArAdjustmentMath.isDoubleTap(
+                  down.uptimeMillis, lastTapUptime, doubleTapTimeout
+                )
+                // A completed double-tap consumes the pair. Reset to the negative sentinel so the
+                // next tap is a seek even when the clock is still inside doubleTapTimeout of 0.
+                lastTapUptime = if (isDouble) -1L else down.uptimeMillis
                 if (isDouble) {
                   latestOnValueChange(latestDefault)
                 } else {

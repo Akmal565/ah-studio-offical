@@ -180,8 +180,10 @@ class PreviewFramePlanTest {
   fun renderGateRedrawsOnNewFrameOrGeneration() {
     val gate = PreviewRenderGate()
     fun present(pos: Long) = gate.renderIfNeeded(pos, 30, { true }, { true })
+    // Nearest frame at 30fps: 16ms is still frame 0, 17ms+ is frame 1 (TimelineFrameMathTest).
+    // 20ms rounds to frame 1, so it must not be used as the "same frame" probe.
     assertTrue(present(0))
-    assertFalse(present(20))
+    assertFalse(present(16))
     assertTrue(present(34))
     gate.invalidate()
     assertTrue(present(34))

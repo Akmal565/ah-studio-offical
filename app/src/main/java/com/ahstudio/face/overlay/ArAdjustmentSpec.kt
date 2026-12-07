@@ -169,6 +169,19 @@ object ArAdjustmentMath {
   /** True when [value] differs from [default] by at least one display step (drives reset affordance). */
   fun isEdited(spec: ArAdjustmentSpec, value: Float, default: Float = spec.defaultValue): Boolean =
     abs(quantize(spec, value) - quantize(spec, default)) >= spec.step - EPSILON
+
+  /**
+   * True only when a previous tap exists and the gap is inside [timeoutMillis].
+   *
+   * [lastTapUptime] must be negative when no tap has been seen. `0` is a real uptime
+   * (Robolectric's clock starts at boot 0) and `Long.MIN_VALUE` underflows
+   * `downUptime - last`, so both sentinels classify the first tap as a double-tap reset.
+   */
+  fun isDoubleTap(downUptimeMillis: Long, lastTapUptime: Long, timeoutMillis: Long): Boolean {
+    if (lastTapUptime < 0L || timeoutMillis < 0L) return false
+    val gap = downUptimeMillis - lastTapUptime
+    return gap in 0L..timeoutMillis
+  }
 }
 
 /**

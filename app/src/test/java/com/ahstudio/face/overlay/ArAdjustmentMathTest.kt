@@ -120,4 +120,17 @@ class ArAdjustmentMathTest {
     assertEquals(89, ArAdjustmentSpecs.OPACITY.steps)      // 90 intervals of 1%
     assertEquals(99, ArAdjustmentSpecs.RESHAPE_EYES.steps) // 100 intervals of 1%
   }
+
+  @Test
+  fun firstTapIsNeverADoubleTapEvenAtUptimeZeroOrMinValue() {
+    val timeout = 300L
+    assertFalse(ArAdjustmentMath.isDoubleTap(0L, -1L, timeout))
+    assertFalse(ArAdjustmentMath.isDoubleTap(0L, Long.MIN_VALUE, timeout))
+    assertFalse(ArAdjustmentMath.isDoubleTap(50L, -1L, timeout))
+    // A real previous tap inside the window is a double-tap, including a tap at uptime 0.
+    assertTrue(ArAdjustmentMath.isDoubleTap(200L, 0L, timeout))
+    assertTrue(ArAdjustmentMath.isDoubleTap(300L, 0L, timeout))
+    assertFalse(ArAdjustmentMath.isDoubleTap(301L, 0L, timeout))
+    assertFalse(ArAdjustmentMath.isDoubleTap(100L, 200L, timeout))
+  }
 }

@@ -179,7 +179,7 @@ def verify_source_contracts() -> None:
         "import androidx.compose.foundation.gestures.awaitEachGesture",
         "import androidx.compose.foundation.gestures.awaitFirstDown",
         "TextStyle(fontFeatureSettings = \"tnum\")", "awaitEachGesture", "doubleTapTimeoutMillis",
-        "var lastTapUptime = Long.MIN_VALUE", "touchSlop", "StrokeCap.Round",
+        "var lastTapUptime = -1L", "ArAdjustmentMath.isDoubleTap", "touchSlop", "StrokeCap.Round",
     ):
         check(token in slider, f"ArAdjustmentSlider missing required mechanism: {token}")
 

@@ -24,7 +24,8 @@ class EditorToolsReachabilityTest {
 
   @Test
   fun flipToolIsRegisteredReachableAndLastInTheRequiredSet() {
-    val flip = repo.getDefaultEditorTools().first { it.actionKey == "TOOL_FLIP" }
+    val tools = repo.getDefaultEditorTools()
+    val flip = tools.first { it.actionKey == "TOOL_FLIP" }
     assertEquals("Flip", flip.name)
     assertEquals(EditorToolbarTab.FLIP, flip.mappedTab)
     assertTrue("Flip tool must be navigable", !flip.isHiddenFromNavigation)
@@ -32,9 +33,12 @@ class EditorToolsReachabilityTest {
       com.example.domain.model.EditorToolRoute.Panel(EditorToolbarTab.FLIP),
       flip.resolveRoute()
     )
-    // Appended after every pre-existing tool: the existing navigation order is untouched.
-    val orders = repo.getDefaultEditorTools().map { it.order }
-    assertEquals(orders.maxOrNull(), flip.order)
+    // Flip is appended after the original toolbar. Replace Media was added after Flip, so the
+    // maximum order belongs to Replace Media — Flip stays immediately before that last tool.
+    val replace = tools.first { it.actionKey == "TOOL_REPLACE_MEDIA" }
+    val afterFlip = tools.filter { it.order > flip.order }.map { it.actionKey }
+    assertEquals(listOf("TOOL_REPLACE_MEDIA"), afterFlip)
+    assertEquals(tools.maxOf { it.order }, replace.order)
   }
 
   @Test

@@ -31,6 +31,8 @@ fun ArOverlayPreviewOverlay(
     scaleFactor: Float,
     offsetYFactor: Float,
     opacity: Float,
+    offsetXFactor: Float = 0f,
+    rotationDeg: Float = 0f,
     positionMs: Long,
     videoAspect: Float,
     flipHorizontal: Boolean,
@@ -87,7 +89,9 @@ fun ArOverlayPreviewOverlay(
                     secondaryColor = secondary,
                     opacity = opacity,
                     scaleFactor = scaleFactor,
-                    offsetYFactor = offsetYFactor
+                    offsetYFactor = offsetYFactor,
+                    offsetXFactor = offsetXFactor,
+                    rotationDeg = rotationDeg
                 )
             } else {
                 ArFaceRenderer.draw(
@@ -101,7 +105,9 @@ fun ArOverlayPreviewOverlay(
                     secondaryColor = secondary,
                     opacity = opacity,
                     scaleFactor = scaleFactor,
-                    offsetYFactor = offsetYFactor
+                    offsetYFactor = offsetYFactor,
+                    offsetXFactor = offsetXFactor,
+                    rotationDeg = rotationDeg
                 )
             }
         }

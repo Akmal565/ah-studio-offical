@@ -6040,8 +6040,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   private val _arFilterScale = MutableStateFlow(1.0f)
   val arFilterScale: StateFlow<Float> = _arFilterScale.asStateFlow()
 
+  private val _arFilterOffsetX = MutableStateFlow(0.0f)
+  val arFilterOffsetX: StateFlow<Float> = _arFilterOffsetX.asStateFlow()
+
   private val _arFilterOffsetY = MutableStateFlow(0.0f)
   val arFilterOffsetY: StateFlow<Float> = _arFilterOffsetY.asStateFlow()
+
+  private val _arFilterRotation = MutableStateFlow(0.0f)
+  val arFilterRotation: StateFlow<Float> = _arFilterRotation.asStateFlow()
 
   private val _arFilterOpacity = MutableStateFlow(1.0f)
   val arFilterOpacity: StateFlow<Float> = _arFilterOpacity.asStateFlow()
@@ -6054,7 +6060,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     _arStatusMessage.value = null
     if (filter != null) {
       _arFilterScale.value = filter.defaultScale
+      _arFilterOffsetX.value = 0.0f
       _arFilterOffsetY.value = filter.defaultOffsetY
+      _arFilterRotation.value = 0.0f
       // FIX (AR reset audit B2): the opacity slider was the only one of the three that
       // was NEVER reset anywhere — `selectArFilter` reset Scale and OffsetY to the filter's
       // defaults, but Opacity stayed at whatever the previous filter left it. A user who
@@ -6083,9 +6091,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       // is not applied (early returns at L5874-5875), so adding it to the else branch is
       // safe for the "Reset button on a clip with no applied filter" edge case.
       removeArFilterFromClip()
-      // Reset all three slider StateFlows so the next filter selection starts clean.
+      // Reset all slider StateFlows so the next filter selection starts clean.
       _arFilterScale.value = 1.0f
+      _arFilterOffsetX.value = 0.0f
       _arFilterOffsetY.value = 0.0f
+      _arFilterRotation.value = 0.0f
       _arFilterOpacity.value = 1.0f
     }
   }
@@ -6099,13 +6109,38 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     syncAppliedArOverlay()
   }
 
+  fun setArFilterOffsetX(offsetX: Float) {
+    _arFilterOffsetX.value = offsetX
+    syncAppliedArOverlay()
+  }
+
   fun setArFilterOffsetY(offsetY: Float) {
     _arFilterOffsetY.value = offsetY
     syncAppliedArOverlay()
   }
 
+  fun setArFilterRotation(rotation: Float) {
+    _arFilterRotation.value = rotation
+    syncAppliedArOverlay()
+  }
+
   fun setArFilterOpacity(opacity: Float) {
     _arFilterOpacity.value = opacity
+    syncAppliedArOverlay()
+  }
+
+  /**
+   * Restores the selected filter's transform adjustments to its defaults in ONE timeline commit.
+   * Unlike the top "Reset" button (which clears the filter), this keeps the filter selected and
+   * attached while resetting Scale / Offset X / Offset Y / Rotation / Opacity.
+   */
+  fun resetArFilterAdjustments() {
+    val filter = _activeArFilter.value ?: return
+    _arFilterScale.value = filter.defaultScale
+    _arFilterOffsetX.value = 0.0f
+    _arFilterOffsetY.value = filter.defaultOffsetY
+    _arFilterRotation.value = 0.0f
+    _arFilterOpacity.value = 1.0f
     syncAppliedArOverlay()
   }
 
@@ -6144,11 +6179,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val clip = getSelectedVideoClip() ?: return
     val cur = _arApplied.value[clip.id] ?: return
     if (cur.filterId != filter.id) return
-    commitArOverlay(
-      clip.id,
-      com.ahstudio.face.overlay.ArOverlayParams(filter.id, _arFilterScale.value, _arFilterOffsetY.value, _arFilterOpacity.value)
-    )
+    commitArOverlay(clip.id, currentArOverlayParams(filter.id))
   }
+
+  private fun currentArOverlayParams(filterId: String) = com.ahstudio.face.overlay.ArOverlayParams(
+    filterId = filterId,
+    scale = _arFilterScale.value,
+    offsetY = _arFilterOffsetY.value,
+    opacity = _arFilterOpacity.value,
+    offsetX = _arFilterOffsetX.value,
+    rotationDeg = _arFilterRotation.value,
+  )
 
   fun removeArFilterFromClip() {
     val clip = getSelectedVideoClip() ?: return
@@ -6221,10 +6262,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       _arStatusMessage.value = "Mosaic applied to the tracked face."
       return
     }
-    commitArOverlay(
-      clip.id,
-      com.ahstudio.face.overlay.ArOverlayParams(filter.id, _arFilterScale.value, _arFilterOffsetY.value, _arFilterOpacity.value)
-    )
+    commitArOverlay(clip.id, currentArOverlayParams(filter.id))
     _arStatusMessage.value = "${filter.name} applied on the detected face / body."
   }
 

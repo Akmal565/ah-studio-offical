@@ -102,7 +102,16 @@ class ArOverlayStage {
       fbo.setup(width, height)
       val items = ArrayList<PxOverlayItem>(faces.size)
       for (face in faces) {
-        val g = arFaceGeometry(face, params.scale, params.offsetY, placement, uprightW, uprightH) ?: continue
+        val g = arFaceGeometry(
+          face = face,
+          scale = params.scale,
+          offsetY = params.offsetY,
+          placement = placement,
+          uprightW = uprightW,
+          uprightH = uprightH,
+          offsetX = params.offsetX,
+          rotationDeg = params.rotationDeg,
+        ) ?: continue
         val art = obtainArt(filter, face, clip.flipHorizontal, g, params.opacity, oneShotTextures) ?: continue
         items += PxOverlayItem(
           centerX = g.centerX, centerY = g.centerY,

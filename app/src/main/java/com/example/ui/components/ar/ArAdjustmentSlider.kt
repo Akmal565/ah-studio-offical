@@ -270,7 +270,9 @@ internal fun SlimArSlider(
       .pointerInput(Unit) {
         // One gesture owner so tap and drag cannot consume each other's downs. Vertical movement
         // past slop is left unconsumed so the sheet's verticalScroll can take the pointer.
-        var lastTapUptime = 0L
+        // Long.MIN_VALUE, not 0: uptimeMillis is milliseconds since boot and a fresh slider's
+        // first tap can land within doubleTapTimeout of 0, which would reset instead of seek.
+        var lastTapUptime = Long.MIN_VALUE
         val slop = viewConfiguration.touchSlop
         val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis
         awaitEachGesture {

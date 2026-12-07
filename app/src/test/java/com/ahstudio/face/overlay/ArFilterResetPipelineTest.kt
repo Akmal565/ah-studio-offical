@@ -173,4 +173,62 @@ class ArFilterResetPipelineTest {
     assertNull("paramsFor(null) must return null (defensive, never throws)", ArOverlayRegistry.paramsFor(null))
     assertNull("paramsFor(blank) must return null (defensive, never throws)", ArOverlayRegistry.paramsFor(""))
   }
+
+  @Test
+  fun legacyFourFieldStringsDecodeWithNeutralOffsetXAndRotation() {
+    val decoded = ArOverlayCodec.decode("ar_neon_crown|1.3|-0.18|0.85")
+    assertNotNull(decoded)
+    assertEquals("ar_neon_crown", decoded!!.filterId)
+    assertEquals(1.3f, decoded.scale, 0.001f)
+    assertEquals(-0.18f, decoded.offsetY, 0.001f)
+    assertEquals(0.85f, decoded.opacity, 0.001f)
+    assertEquals(0f, decoded.offsetX, 0f)
+    assertEquals(0f, decoded.rotationDeg, 0f)
+  }
+
+  @Test
+  fun neutralOffsetXAndRotationEncodeToExactLegacyString() {
+    val p = ArOverlayParams(filterId = "ar_neon_crown", scale = 1.3f, offsetY = -0.18f, opacity = 0.85f)
+    assertEquals("ar_neon_crown|1.3|-0.18|0.85", ArOverlayCodec.encode(p))
+  }
+
+  @Test
+  fun sixFieldRoundTripPreservesOffsetXAndRotationIndependently() {
+    val original = ArOverlayParams(
+      filterId = "ar_cyber_visor", scale = 1.42f, offsetY = -0.12f, opacity = 0.75f,
+      offsetX = 0.23f, rotationDeg = -35f,
+    )
+    val decoded = ArOverlayCodec.decode(ArOverlayCodec.encode(original))!!
+    assertEquals(original, decoded)
+
+    // Offset X alone without rotation also round-trips.
+    val xOnly = ArOverlayParams(filterId = "ar_cat_whiskers", offsetX = -0.3f)
+    assertEquals(xOnly, ArOverlayCodec.decode(ArOverlayCodec.encode(xOnly)))
+
+    // Rotation alone without offset X also round-trips.
+    val rotOnly = ArOverlayParams(filterId = "ar_angel_halo", rotationDeg = 90f)
+    assertEquals(rotOnly, ArOverlayCodec.decode(ArOverlayCodec.encode(rotOnly)))
+  }
+
+  @Test
+  fun decodeClampsOffsetXAndWrapsRotationIntoSignedHalfTurn() {
+    val decoded = ArOverlayCodec.decode("ar_tech_hud|1.0|0.0|1.0|-9.0|270.0")!!
+    assertEquals(-2f, decoded.offsetX, 0.001f)
+    assertEquals(-90f, decoded.rotationDeg, 0.001f)
+
+    val malformed = ArOverlayCodec.decode("ar_tech_hud|1.0|0.0|1.0|bad|worse")!!
+    assertEquals(0f, malformed.offsetX, 0f)
+    assertEquals(0f, malformed.rotationDeg, 0f)
+  }
+
+  @Test
+  fun rotationEndpointsRoundTripAndFullTurnsCollapseToZero() {
+    val minus = ArOverlayParams(filterId = "ar_angel_halo", rotationDeg = -180f)
+    assertEquals(-180f, ArOverlayCodec.decode(ArOverlayCodec.encode(minus))!!.rotationDeg, 0f)
+    val plus = ArOverlayParams(filterId = "ar_angel_halo", rotationDeg = 180f)
+    assertEquals(180f, ArOverlayCodec.decode(ArOverlayCodec.encode(plus))!!.rotationDeg, 0f)
+    assertEquals(0f, ArOverlayCodec.decode("ar_angel_halo|1|0|1|0|360")!!.rotationDeg, 0f)
+    assertEquals(0f, ArOverlayCodec.decode("ar_angel_halo|1|0|1|0|-360")!!.rotationDeg, 0f)
+    assertEquals(90f, ArOverlayCodec.wrapSignedDegrees(-270f), 0.001f)
+  }
 }

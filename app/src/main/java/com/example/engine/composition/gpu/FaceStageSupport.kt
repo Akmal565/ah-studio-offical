@@ -70,9 +70,11 @@ internal class FaceGeometry(
 )
 
 /**
- * Mirrors ArFaceRenderer.draw: the face box scaled by [scale], the pivot lowered by [offsetY] of
- * the frame height, rotated by the face's roll. Instead of assuming an upright, unflipped video,
- * the pivot and two face axes are pushed through the clip placement.
+ * Mirrors ArFaceRenderer.draw: the face box scaled by [scale], the pivot shifted by [offsetX] of
+ * the frame width and [offsetY] of the frame height, rotated by the face's roll plus the user's
+ * clockwise [rotationDeg]. Instead of assuming an upright, unflipped video, the pivot and two face
+ * axes are pushed through the clip placement. Neutral [offsetX] / [rotationDeg] (0f) reproduce the
+ * legacy scale + offsetY + face-roll transform exactly.
  */
 internal fun arFaceGeometry(
   face: TrackedFace,
@@ -81,14 +83,17 @@ internal fun arFaceGeometry(
   placement: FaceWarpMapper.Placement,
   uprightW: Float,
   uprightH: Float,
+  offsetX: Float = 0f,
+  rotationDeg: Float = 0f,
 ): FaceGeometry? {
   val b = face.bounds
   val hw = b.width * uprightW * scale / 2f
   val hh = b.height * uprightH * scale / 2f
   if (hw <= 0f || hh <= 0f) return null
-  val pivotX = b.centerX * uprightW
+  val pivotX = b.centerX * uprightW + offsetX * uprightW
   val pivotY = b.centerY * uprightH + offsetY * uprightH
-  val z = Math.toRadians(face.rotation.eulerZ.toDouble())
+  // ML Kit roll is CCW in the upright y-down frame; UI rotation is clockwise, so subtract it.
+  val z = Math.toRadians((face.rotation.eulerZ - rotationDeg).toDouble())
   val sinZ = sin(z).toFloat(); val cosZ = cos(z).toFloat()
 
   fun map(x: Float, y: Float) =

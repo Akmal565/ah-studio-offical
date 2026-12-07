@@ -673,11 +673,14 @@ fun EditorScreen(
       // the extra headroom while the preview stays the dominant area.
       val isRetouchToolActive = activeTab == EditorToolbarTab.RETOUCH
       val isAudioEffectsToolActive = activeTab == EditorToolbarTab.AUDIO_EFFECTS
+      // AR Face Filters pairs a 3-column filter gallery with 5 transform sliders (+ optional mesh
+      // reshape rows), the same anatomy as Filters / Motion Tracking; 37% clipped the sliders.
+      val isArToolActive = activeTab == EditorToolbarTab.AR_EFFECTS
       val maxToolPanelHeight = when {
         // Audio Effects panel occupies ~45% of the editor height, per the tool's spec.
         isAudioEffectsToolActive -> maxHeight * 0.45f
         isTextToolActive || isFilterToolActive || isTransitionToolActive -> maxHeight * 0.45f
-        isTrackingToolActive -> maxHeight * 0.45f
+        isTrackingToolActive || isArToolActive -> maxHeight * 0.45f
         isRetouchToolActive -> maxHeight * 0.46f
         isEffectsToolActive -> maxHeight * 0.40f
         else -> maxHeight * 0.37f
@@ -831,7 +834,9 @@ fun EditorScreen(
         val activeArFilter by viewModel.activeArFilter.collectAsState()
         val showTrackingGrid by viewModel.showFaceMeshGrid.collectAsState()
         val arScale by viewModel.arFilterScale.collectAsState()
+        val arOffsetX by viewModel.arFilterOffsetX.collectAsState()
         val arOffsetY by viewModel.arFilterOffsetY.collectAsState()
+        val arRotation by viewModel.arFilterRotation.collectAsState()
         val arOpacity by viewModel.arFilterOpacity.collectAsState()
 
         val arApplied by viewModel.arApplied.collectAsState()
@@ -853,6 +858,8 @@ fun EditorScreen(
             scaleFactor = arScale,
             offsetYFactor = arOffsetY,
             opacity = arOpacity,
+            offsetXFactor = arOffsetX,
+            rotationDeg = arRotation,
             positionMs = currentPosMs,
             videoAspect = arAspect,
             flipHorizontal = arClip?.flipHorizontal == true,

@@ -352,6 +352,16 @@ class CustomVideoEngineController(
     Log.i(TAG, "Playback session reset; player recreated")
   }
 
+  /**
+   * Drops cached proxy frames for [clipId] so the next render cannot reuse a stale picture.
+   * Does not seek or restart playback. Callers that need a paused preview to update also call
+   * [com.example.engine.playback.VideoPlaybackEngine.repaintPausedPreview].
+   */
+  fun invalidateClip(clipId: String) {
+    if (clipId.isBlank()) return
+    proxyMediaEngine.invalidateClip(clipId)
+  }
+
   fun release() {
     timelineSyncManager.release()
     surfaceManager.release()

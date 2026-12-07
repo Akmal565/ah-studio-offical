@@ -47,27 +47,31 @@ object ArFaceRenderer {
         secondaryColor: Color,
         opacity: Float,
         scaleFactor: Float,
-        offsetYFactor: Float
+        offsetYFactor: Float,
+        offsetXFactor: Float = 0f,
+        rotationDeg: Float = 0f
     ) {
         fun px(v: Vec2): Offset {
             val nx = if (flipHorizontal) 1f - v.x else v.x
             return Offset(rect.left + nx * rect.width, rect.top + v.y * rect.height)
         }
 
+        val sx = if (flipHorizontal) -1f else 1f
         for (face in faces) {
             val b = face.bounds
             val center = px(Vec2(b.centerX, b.centerY))
             val fw = b.width * rect.width * scaleFactor
             val fh = b.height * rect.height * scaleFactor
+            val cx = center.x + sx * offsetXFactor * rect.width
             val cy = center.y + offsetYFactor * rect.height
             // ML Kit roll is counter-clockwise positive; Compose rotates clockwise. A mirrored
-            // video flips the direction again.
-            val roll = if (flipHorizontal) face.rotation.eulerZ else -face.rotation.eulerZ
+            // video flips both roll and the user's clockwise rotation direction (same as arFaceGeometry).
+            val roll = (if (flipHorizontal) face.rotation.eulerZ else -face.rotation.eulerZ) + sx * rotationDeg
 
-            scope.rotate(roll, pivot = Offset(center.x, cy)) {
+            scope.rotate(roll, pivot = Offset(cx, cy)) {
                 drawFaceArt(
                     this, face, flipHorizontal, activeFilter, showTrackingGrid,
-                    center.x, cy, fw, fh, primaryColor, secondaryColor, opacity
+                    cx, cy, fw, fh, primaryColor, secondaryColor, opacity
                 )
             }
         }
@@ -91,10 +95,15 @@ object ArFaceRenderer {
         secondaryColor: Color,
         opacity: Float,
         scaleFactor: Float,
-        offsetYFactor: Float
+        offsetYFactor: Float,
+        offsetXFactor: Float = 0f,
+        rotationDeg: Float = 0f
     ) {
         for (face in faces) {
-            val g = arFaceGeometry(face, scaleFactor, offsetYFactor, placement, uprightW, uprightH) ?: continue
+            val g = arFaceGeometry(
+                face, scaleFactor, offsetYFactor, placement, uprightW, uprightH,
+                offsetX = offsetXFactor, rotationDeg = rotationDeg
+            ) ?: continue
             // GL quad rotation is counter-clockwise; Compose rotates clockwise.
             scope.rotate(-g.rotationDegCcw, pivot = Offset(g.centerX, g.centerY)) {
                 drawFaceArt(

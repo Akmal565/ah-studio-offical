@@ -409,7 +409,7 @@ data class VideoClip(
   val faceReshape: String? = null,
   /** Body reshape sliders as "reshape,waist,legs,shoulders,proportions" (0..1 each); null = none. */
   val bodyReshape: String? = null,
-  /** AR face filter baked into export as "filterId|scale|offsetY|opacity" (see ArOverlayCodec); null = none. Saves/undoes with the timeline. */
+  /** AR face filter baked into export as "filterId|scale|offsetY|opacity[|offsetX|rotationDeg]" (see ArOverlayCodec); null = none. Saves/undoes with the timeline. */
   val arOverlay: String? = null,
   /** Background-removal look as "strength,softness,mode,bgColor" (see BgRemoveCodec); null = defaults. Only used while [isBackgroundRemoved]. */
   val bgRemove: String? = null,

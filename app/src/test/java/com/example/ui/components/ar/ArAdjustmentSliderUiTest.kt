@@ -18,8 +18,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
@@ -138,6 +136,11 @@ class ArAdjustmentSliderUiTest {
 
   private fun bounds(tag: String): DpRect = rule.onNodeWithTag(tag).getBoundsInRoot()
 
+  /** This Compose version's [DpRect] has no width/height properties, and `width()` is the layout modifier. */
+  private fun spanWidth(rect: DpRect): Float = (rect.right - rect.left).value
+
+  private fun spanHeight(rect: DpRect): Float = (rect.bottom - rect.top).value
+
   private fun setProgress(tag: String, value: Float) {
     rule.onNodeWithTag(tag).performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
     rule.waitForIdle()
@@ -153,7 +156,7 @@ class ArAdjustmentSliderUiTest {
       val value = bounds("ar_value_$id")
 
       // 1. Comfortable 40dp touch band + strict non-overlap with 4dp row spacing.
-      assertEquals("$id touch height", ArSliderMetrics.TOUCH_ROW_HEIGHT_DP, row.height.value, 0.5f)
+      assertEquals("$id touch height", ArSliderMetrics.TOUCH_ROW_HEIGHT_DP, spanHeight(row), 0.5f)
       previousBottom?.let { prev ->
         assertTrue("$id overlaps previous row", row.top.value >= prev + ArSliderMetrics.ROW_SPACING_DP - 0.5f)
       }
@@ -171,10 +174,12 @@ class ArAdjustmentSliderUiTest {
         assertEquals("$id slider left drifted", expectedSliderLeft!!, slider.left.value, 0.5f)
         assertEquals("$id slider right drifted", expectedSliderRight!!, slider.right.value, 0.5f)
       }
-      assertTrue("$id slider too narrow: ${slider.width}", slider.width.value >= 120f)
+      assertTrue("$id slider too narrow: ${spanWidth(slider)}", spanWidth(slider) >= 120f)
 
-      // 4. Value sits beside the label, to the left of the slider, on the same vertical band.
-      assertTrue("$id value overlaps slider", value.right.value <= slider.left.value + 0.5f)
+      // 4. Value sits beside the label and never overlaps the track (left of it in LTR, right in RTL).
+      val valueBesideTrack =
+        value.right.value <= slider.left.value + 0.5f || slider.right.value <= value.left.value + 0.5f
+      assertTrue("$id value overlaps slider", valueBesideTrack)
       assertTrue("$id value not beside label vertically", value.top.value < row.bottom.value && value.bottom.value > row.top.value)
     }
   }
@@ -215,7 +220,7 @@ class ArAdjustmentSliderUiTest {
     rule.onNodeWithTag("ar_value_rotation").assertTextEquals("0°")
     rule.onNodeWithTag("ar_value_opacity").assertTextEquals("100%")
 
-    val trackBefore = bounds("ar_slider_offset_x").width
+    val trackBefore = spanWidth(bounds("ar_slider_offset_x"))
 
     // Accessibility / programmatic progress on Offset X: 0% -> -50% (3 extra chars).
     setProgress("ar_slider_offset_x", -0.5f)
@@ -225,7 +230,7 @@ class ArAdjustmentSliderUiTest {
     assertEquals(null, h.changes["scale"])
     assertEquals(null, h.changes["rotation"])
     // Track width must NOT change when the readout grows from "0%" to "-50%".
-    assertEquals(trackBefore, bounds("ar_slider_offset_x").width)
+    assertEquals(trackBefore, spanWidth(bounds("ar_slider_offset_x")), 0.5f)
 
     // Real touch drag on Rotation thumb: grab near centre and drag right.
     val rotSlider = bounds("ar_slider_rotation")
@@ -243,7 +248,7 @@ class ArAdjustmentSliderUiTest {
     rule.onNodeWithTag("ar_value_rotation").assert(hasText("°", substring = true))
     // Offset X untouched by Rotation drag; slider width unchanged (rotation moved away from centre).
     assertEquals(-0.5f, h.offsetX, 1e-4f)
-    assertEquals(rotSlider.width, bounds("ar_slider_rotation").width)
+    assertEquals(spanWidth(rotSlider), spanWidth(bounds("ar_slider_rotation")), 0.5f)
     // Avoid unused warning on startX documentation value; centre grab is verified by h.rotation > 0.
     assertTrue(startX > rotSlider.left)
   }

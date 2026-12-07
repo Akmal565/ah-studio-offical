@@ -22,9 +22,6 @@ env:
   # 28.2.13676358 is the default NDK of Android Gradle plugin 9.1.
   CMAKE_VERSION: '3.22.1'
   NDK_VERSION: '28.2.13676358'
-  # Missing Robolectric jars must fail the test JVM, not stall a Maven download until the job
-  # timeout cancels the run. The prefetch step is what populates ~/.m2.
-  ROBOLECTRIC_OFFLINE: 'true'
 
 # One build per ref: a new push to a PR cancels the previous (still running) build.
 concurrency:

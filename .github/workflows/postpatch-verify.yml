@@ -35,8 +35,6 @@ env:
   CMAKE_VERSION: '3.22.1'
   NDK_VERSION: '28.2.13676358'
   APP_ID: 'com.aistudio.videostudio.hkmqzp'
-  # See main.yml. Stops a missing android-all jar from stalling unit tests until the job is cancelled.
-  ROBOLECTRIC_OFFLINE: 'true'
 
 jobs:
   build-and-unit-tests:

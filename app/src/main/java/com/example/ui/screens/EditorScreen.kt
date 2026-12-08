@@ -2586,10 +2586,11 @@ fun VideoPreviewSurface(
         // preview renders the FULL source (CropEditSession) and this overlay draws the frame and
         // owns the drag / edge / pinch gestures, publishing preview-only crop drafts. It sits above
         // the compositor surface so the frame is visible in both render paths.
+        // The null checks sit directly on editorViewModel / activeClip so both smart-cast inside
+        // the block (a check on a derived val would not carry the cast to the original).
         val cropViewModel = editorViewModel
-        val cropOverlayClip = if (cropViewModel != null && activeClip != null && activeClip.id == cropSessionId) activeClip else null
-        if (cropOverlayClip != null) {
-          val cropClip = cropOverlayClip
+        if (cropViewModel != null && activeClip != null && activeClip.id == cropSessionId) {
+          val cropClip = activeClip
           val cropTextureRotation = if (cropClip.isVideo) {
             if (cropClip.naturalRotation != 0) cropClip.naturalRotation else cropClip.rotationDegrees
           } else 0

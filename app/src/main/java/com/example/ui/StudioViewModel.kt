@@ -63,6 +63,7 @@ import com.example.engine.effects.media3.LivePreviewLook
 import com.example.engine.effects.media3.PreviewLookPolicy
 import com.example.engine.effects.master.scaledBy
 import com.example.engine.ai.cutout.ClipCutoutStore
+import com.example.engine.crop.CropDraftRegistry
 import com.example.ui.components.captions.AutoCaptionsIndicatorPhase
 import com.example.ui.components.captions.AutoCaptionsIndicatorState
 
@@ -94,6 +95,7 @@ enum class EditorToolbarTab {
   MEDIA,
   OVERLAY,
   EDIT,
+  CROP,
   TRIM,
   AUDIO,
   VOLUME,
@@ -275,6 +277,46 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     return clips.find { it.id == selectedId }
       ?: clips.find { pos >= it.timelineStartMs && pos < it.timelineStartMs + it.durationMs }
       ?: clips.firstOrNull()
+  }
+
+  /** The Crop panel's target: an explicit main/overlay selection, else the visible clip at the playhead. */
+  fun getSelectedCropClip(): VideoClip? {
+    val tl = timelineEngine.timeline.value
+    val all = tl.videoClips + tl.overlayClips
+    val selectedId = timelineEngine.selectedClipIds.value.firstOrNull()
+      ?: when (val selected = timelineEngine.selectedElement.value) {
+        is SelectedTrackElement.Video -> selected.clipId
+        is SelectedTrackElement.Overlay -> selected.clipId
+        else -> null
+      }
+    all.firstOrNull { it.id == selectedId }?.let { return it }
+    val pos = timelineEngine.currentPositionMs.value
+    val active = all.filter { !it.isHidden && pos >= it.timelineStartMs && pos < it.timelineStartMs + it.durationMs }
+    return active.firstOrNull { it in tl.videoClips } ?: active.firstOrNull()
+      ?: tl.videoClips.firstOrNull { !it.isHidden }
+      ?: tl.overlayClips.firstOrNull { !it.isHidden }
+  }
+
+  /** Publishes a preview-only crop draft and refreshes the paused preview immediately. */
+  fun updateCropDraft(clipId: String, crop: CropSettings) {
+    CropDraftRegistry.publish(clipId, crop.normalized())
+    playbackEngine.notifyDraftEffectChanged()
+  }
+
+  /** Commits a single clip's crop as one undo step; clip timing and audio remain untouched. */
+  fun applyCropDraft(clipId: String, crop: CropSettings): Boolean {
+    val applied = timelineEngine.setClipCrop(clipId, crop)
+    if (applied) {
+      CropDraftRegistry.clear(clipId)
+      playbackEngine.notifyDraftEffectChanged()
+    }
+    return applied
+  }
+
+  /** Cancels an uncommitted crop without changing the saved timeline. */
+  fun cancelCropDraft(clipId: String? = null) {
+    if (clipId == null) CropDraftRegistry.clearAll() else CropDraftRegistry.clear(clipId)
+    playbackEngine.notifyDraftEffectChanged()
   }
 
   // Global Undo / Redo Memento State
@@ -605,6 +647,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
    * effect graph cannot paint every later session black.
    */
   private fun resetPlaybackForNewProject() {
+    CropDraftRegistry.clearAll()
     if (!playbackEngineDelegate.isInitialized()) return
     try {
       playbackEngine.resetPlaybackSession()
@@ -6296,6 +6339,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   override fun onCleared() {
     super.onCleared()
+    CropDraftRegistry.clearAll()
     // The export must not outlive its ViewModel: viewModelScope dies here, so a still-running
     // export would burn GPU/codec resources on a dead coroutine and then DELETE the finished file
     // via the engine's cancellation handler. Cancel the job and the engine first, then release.

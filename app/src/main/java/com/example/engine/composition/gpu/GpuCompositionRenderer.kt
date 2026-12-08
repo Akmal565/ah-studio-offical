@@ -18,6 +18,8 @@ import com.example.engine.ai.cutout.BgRemoveResolver
 import com.example.engine.ai.cutout.SubjectCutoutRegistry
 import com.example.engine.ai.cutout.SubjectMaskWorker
 import com.example.engine.ai.cutout.CutoutStatus
+import com.example.engine.crop.CropRenderTransformResolver
+import com.example.engine.crop.resolvedCropOf
 import com.example.engine.composition.ChromaKeyResolver
 import com.example.engine.composition.CompositionLookResolver
 import com.example.engine.composition.ComposedFrame
@@ -435,6 +437,8 @@ class GpuCompositionRenderer(private val context: Context) {
   // Reusable Matrix buffers
   private val mvpMatrix = FloatArray(16)
   private val texMatrix = FloatArray(16)
+  private val cropMatrix = FloatArray(16)
+  private val cropMatrixScratch = FloatArray(16)
 
   private var isInitialized = false
   private var currentViewportWidth = 0
@@ -665,6 +669,8 @@ class GpuCompositionRenderer(private val context: Context) {
     transitionAfter: TransitionSourceTexture? = null,
     /** Export: background-removal masks are computed synchronously per frame so output is deterministic. */
     deterministicMasks: Boolean = false,
+    /** Preview-only crop drafts are excluded from export even when the editor still has one open. */
+    includeCropDrafts: Boolean = false,
     /**
      * Mask-identity key override for every subject-mask consumer (background removal + body mask
      * FX). Null keys masks by the frame's timeline position (preview/export: the picture changes
@@ -730,7 +736,8 @@ class GpuCompositionRenderer(private val context: Context) {
       adjustments = timelineAdjustments,
       filter = timelineFilter,
       chromaKey = chromaKey,
-      effectColorMatrix = fxColorMatrix
+      effectColorMatrix = fxColorMatrix,
+      includeCropDrafts = includeCropDrafts
     )
 
     if (mainTextureId > 0 || shaderTransitionTexId > 0) {
@@ -744,7 +751,8 @@ class GpuCompositionRenderer(private val context: Context) {
         adjustments = timelineAdjustments,
         filter = timelineFilter,
         chromaKey = mainChromaKey,
-        effectColorMatrix = fxColorMatrix
+        effectColorMatrix = fxColorMatrix,
+        includeCropDrafts = includeCropDrafts
       )
 
       // Colour engine grade (no-op for clips without a grade)
@@ -1008,7 +1016,9 @@ class GpuCompositionRenderer(private val context: Context) {
         // The overlay's draw matrix, evaluated ONCE per frame: the layer is drawn with it and the
         // clip-level matte is resampled through it, so the silhouette can never disagree with the
         // pixels it cuts.
-        val ovDraw = overlayDrawMatrix(overlay, isOvOes, viewportWidth, viewportHeight)
+        val ovDraw = overlayDrawMatrix(
+          overlay, isOvOes, viewportWidth, viewportHeight, includeCropDrafts
+        )
         val ovMatrix = ovDraw?.first
         val ovPlacement = ovDraw?.second
 
@@ -1820,6 +1830,49 @@ class GpuCompositionRenderer(private val context: Context) {
     return draws
   }
 
+  /** Pre-multiplies the clip-local crop affine in physical-pixel coordinates, converted to NDC. */
+  private fun appendCropMatrix(
+    matrix: FloatArray,
+    crop: CropSettings,
+    viewportWidth: Int,
+    viewportHeight: Int,
+    baseHalfWidthPx: Float,
+    baseHalfHeightPx: Float,
+    currentHalfWidthPx: Float,
+    currentHalfHeightPx: Float,
+    targetHalfWidthPx: Float,
+    targetHalfHeightPx: Float
+  ) {
+    val transform = CropRenderTransformResolver.resolve(
+      crop = crop,
+      baseHalfWidthPx = baseHalfWidthPx,
+      baseHalfHeightPx = baseHalfHeightPx,
+      currentHalfWidthPx = currentHalfWidthPx,
+      currentHalfHeightPx = currentHalfHeightPx,
+      targetHalfWidthPx = targetHalfWidthPx,
+      targetHalfHeightPx = targetHalfHeightPx
+    ) ?: return
+    val radians = Math.toRadians(transform.rotationDegrees.toDouble())
+    val c = kotlin.math.cos(radians).toFloat()
+    val s = kotlin.math.sin(radians).toFloat()
+    val flipX = if (transform.flipHorizontal) -1f else 1f
+    val flipY = if (transform.flipVertical) -1f else 1f
+    val aspectX = viewportWidth.toFloat() / viewportHeight.coerceAtLeast(1)
+    val aspectY = viewportHeight.toFloat() / viewportWidth.coerceAtLeast(1)
+
+    Matrix.setIdentityM(cropMatrix, 0)
+    // Pixel-space clockwise rotation mapped into the non-square NDC viewport. OpenGL's y axis is
+    // up, while CropSettings uses screen-space clockwise-positive degrees.
+    cropMatrix[0] = transform.zoom * c * flipX
+    cropMatrix[1] = -transform.zoom * s * aspectX * flipX
+    cropMatrix[4] = transform.zoom * s * aspectY * flipY
+    cropMatrix[5] = transform.zoom * c * flipY
+    cropMatrix[12] = transform.translationX * 2f / viewportWidth.coerceAtLeast(1)
+    cropMatrix[13] = -transform.translationY * 2f / viewportHeight.coerceAtLeast(1)
+    Matrix.multiplyMM(cropMatrixScratch, 0, matrix, 0, cropMatrix, 0)
+    System.arraycopy(cropMatrixScratch, 0, matrix, 0, 16)
+  }
+
   private fun processMainVideoTo2D(
     frame: ComposedFrame,
     textureId: Int,
@@ -1831,7 +1884,8 @@ class GpuCompositionRenderer(private val context: Context) {
     filter: FilterSettings,
     chromaKey: ChromaKeySettings,
     effectColorMatrix: android.graphics.ColorMatrix? = null,
-    targetFbo: GlFramebuffer = fboMain2D
+    targetFbo: GlFramebuffer = fboMain2D,
+    includeCropDrafts: Boolean = false
   ): Int {
     targetFbo.setup(viewportWidth, viewportHeight)
     targetFbo.bind()
@@ -1936,6 +1990,29 @@ class GpuCompositionRenderer(private val context: Context) {
       val localScaleY = (if (isTransposed) screenFitX else screenFitY) * userScaleY
 
       Matrix.translateM(mvpMatrix, 0, clip.cropOffsetX + kf.posX, -(clip.cropOffsetY + kf.posY), 0f)
+      val cropSettings = resolvedCropOf(clip, includeDrafts = includeCropDrafts)
+      if (cropSettings != null) {
+        val baseLocalX = if (isTransposed) screenFitY else screenFitX
+        val baseLocalY = if (isTransposed) screenFitX else screenFitY
+        val baseHalf = CropRenderTransformResolver.rotatedNdcHalfExtentsInPixels(
+          baseLocalX, baseLocalY, totalRot, viewportWidth, viewportHeight
+        )
+        val currentHalf = CropRenderTransformResolver.rotatedNdcHalfExtentsInPixels(
+          localScaleX, localScaleY, totalRot, viewportWidth, viewportHeight
+        )
+        appendCropMatrix(
+          matrix = mvpMatrix,
+          crop = cropSettings,
+          viewportWidth = viewportWidth,
+          viewportHeight = viewportHeight,
+          baseHalfWidthPx = baseHalf.first,
+          baseHalfHeightPx = baseHalf.second,
+          currentHalfWidthPx = currentHalf.first,
+          currentHalfHeightPx = currentHalf.second,
+          targetHalfWidthPx = viewportWidth * 0.5f,
+          targetHalfHeightPx = viewportHeight * 0.5f
+        )
+      }
       Matrix.rotateM(mvpMatrix, 0, com.example.engine.export.ExportOrientationPolicy.glRotationDegrees(totalRot), 0f, 0f, 1f)
       Matrix.scaleM(mvpMatrix, 0, localScaleX, localScaleY, 1f)
       // Real 3D animation (Advanced Animation panel): perspective rotate/depth via the w-divide.
@@ -2288,6 +2365,7 @@ class GpuCompositionRenderer(private val context: Context) {
     isOes: Boolean,
     viewportWidth: Int,
     viewportHeight: Int,
+    includeCropDrafts: Boolean
   ): Pair<FloatArray, FloatArray?>? {
     val clip = overlay.clip
     val naturalRot = if (isOes) clip.naturalRotation else 0
@@ -2335,6 +2413,30 @@ class GpuCompositionRenderer(private val context: Context) {
       overlay.posY
     )
     Matrix.translateM(matrix, 0, tx, ty, 0f)
+    resolvedCropOf(clip, includeDrafts = includeCropDrafts)?.let { crop ->
+      val baseLocalX = (if (isTransposed) screenFitY else screenFitX) * overlay.scaleX * 0.5f
+      val baseLocalY = (if (isTransposed) screenFitX else screenFitY) * overlay.scaleY * 0.5f
+      val currentLocalX = if (isTransposed) baseScaleY else baseScaleX
+      val currentLocalY = if (isTransposed) baseScaleX else baseScaleY
+      val baseHalf = CropRenderTransformResolver.rotatedNdcHalfExtentsInPixels(
+        baseLocalX, baseLocalY, totalRot, viewportWidth, viewportHeight
+      )
+      val currentHalf = CropRenderTransformResolver.rotatedNdcHalfExtentsInPixels(
+        currentLocalX, currentLocalY, totalRot, viewportWidth, viewportHeight
+      )
+      appendCropMatrix(
+        matrix = matrix,
+        crop = crop,
+        viewportWidth = viewportWidth,
+        viewportHeight = viewportHeight,
+        baseHalfWidthPx = baseHalf.first,
+        baseHalfHeightPx = baseHalf.second,
+        currentHalfWidthPx = currentHalf.first,
+        currentHalfHeightPx = currentHalf.second,
+        targetHalfWidthPx = baseHalf.first,
+        targetHalfHeightPx = baseHalf.second
+      )
+    }
     Matrix.rotateM(
       matrix, 0,
       com.example.engine.export.ExportOrientationPolicy.glRotationDegrees(totalRot),
@@ -2379,7 +2481,8 @@ class GpuCompositionRenderer(private val context: Context) {
     adjustments: VideoAdjustments,
     filter: FilterSettings,
     chromaKey: ChromaKeySettings,
-    effectColorMatrix: android.graphics.ColorMatrix?
+    effectColorMatrix: android.graphics.ColorMatrix?,
+    includeCropDrafts: Boolean
   ): Int {
     val tr = frame.activeTransition ?: return 0
     if (tr.type == TransitionType.NONE || before == null || after == null) return 0
@@ -2403,13 +2506,15 @@ class GpuCompositionRenderer(private val context: Context) {
       frameA, before.textureId, before.isOes, before.texMatrix,
       viewportWidth, viewportHeight, adjustments, filter,
       ChromaKeyResolver.settingsFor(tr.clipBefore, chromaKey), effectColorMatrix,
-      targetFbo = fboTransitionA
+      targetFbo = fboTransitionA,
+      includeCropDrafts = includeCropDrafts
     )
     val texB = processMainVideoTo2D(
       frameB, after.textureId, after.isOes, after.texMatrix,
       viewportWidth, viewportHeight, adjustments, filter,
       ChromaKeyResolver.settingsFor(tr.clipAfter, chromaKey), effectColorMatrix,
-      targetFbo = fboTransitionB
+      targetFbo = fboTransitionB,
+      includeCropDrafts = includeCropDrafts
     )
     if (texA <= 0 || texB <= 0) return 0
 

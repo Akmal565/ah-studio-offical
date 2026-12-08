@@ -42,6 +42,17 @@ class EditorToolsReachabilityTest {
   }
 
   @Test
+  fun cropToolRoutesToItsOwnPanelWithoutReplacingTrim() {
+    val tools = repo.getDefaultEditorTools()
+    val crop = tools.first { it.actionKey == "TOOL_CROP" }
+    assertEquals(EditorToolbarTab.CROP, crop.mappedTab)
+    assertEquals(com.example.domain.model.EditorToolRoute.Panel(EditorToolbarTab.CROP), crop.resolveRoute())
+    assertTrue("Crop and Trim are separate toolbar routes", crop.mappedTab != EditorToolbarTab.TRIM)
+    assertEquals(EditorToolbarTab.TRIM, tool("TOOL_TRIM").mappedTab)
+    assertEquals(com.example.domain.model.EditorToolRoute.Panel(EditorToolbarTab.TRIM), tool("TOOL_TRIM").resolveRoute())
+  }
+
+  @Test
   fun requiredToolsIncludeFlipForLegacyRemoteLists() {
     val remote = listOf(EditorToolItem("tool_text", "Text", "TOOL_TEXT", "text", 1, true))
     val merged = repo.withRequiredTools(remote)
@@ -57,6 +68,7 @@ class EditorToolsReachabilityTest {
     assertTrue(EditorToolbarTab.AR_EFFECTS in tabs)
     assertTrue(EditorToolbarTab.ADVANCED_ANIMATION in tabs)
     assertTrue(EditorToolbarTab.AI_MATTING in tabs)
+    assertTrue(EditorToolbarTab.CROP in tabs)
     assertEquals(remote.first(), merged.first())
   }
 
@@ -105,7 +117,7 @@ class EditorToolsReachabilityTest {
       // Audio Effects tool: its own tab + its own panel.
       "TOOL_AUDIO_EFFECTS",
       // Flip Tools: its own tab + its own panel.
-      "TOOL_FLIP"
+      "TOOL_FLIP", "TOOL_CROP"
     )
     val reached = keys.mapNotNull { tool(it).mappedTab }.toSet()
     assertEquals(EditorToolbarTab.values().toSet(), reached)
@@ -126,7 +138,7 @@ class EditorToolsReachabilityTest {
   @Test
   fun everyPanelToolHasADedicatedIcon() {
     val fallback = tool("TOOL_UNKNOWN_KEY", category = "nothing").icon
-    listOf("TOOL_BACKGROUND", "TOOL_VIDEO_QUALITY", "TOOL_SMART", "TOOL_RETOUCH", "TOOL_ADVANCED_ANIMATIONS")
+    listOf("TOOL_BACKGROUND", "TOOL_VIDEO_QUALITY", "TOOL_SMART", "TOOL_RETOUCH", "TOOL_ADVANCED_ANIMATIONS", "TOOL_CROP")
       .forEach { assertTrue(it, tool(it, category = "nothing").icon != fallback) }
   }
 

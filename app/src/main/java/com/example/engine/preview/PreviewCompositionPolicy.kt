@@ -22,8 +22,9 @@ object PreviewCompositionPolicy {
    * Such a project must not silently fall back to the player path: an effect could be missing from
    * the preview while it is present in the export.
    */
-  fun requiresCompositor(timeline: Timeline): Boolean =
-    timeline.visualLayerOrder.isNotEmpty() || timeline.shapeClips.isNotEmpty() ||
+  fun requiresCompositor(timeline: Timeline, cropDraftActive: Boolean = false): Boolean =
+    timeline.visualLayerOrder.isNotEmpty() || timeline.shapeClips.isNotEmpty() || cropDraftActive ||
+      timeline.visibleMediaClips().any { clip -> clip.crop?.normalized()?.isFullFrame == false } ||
       ChromaKeyResolver.requiresComposition(timeline) || PreviewCoveragePolicy.requiresComposition(timeline)
 
   /**
@@ -49,7 +50,8 @@ object PreviewCompositionPolicy {
     alwaysOn: Boolean,
     compositorFailed: Boolean,
     trimPreviewActive: Boolean,
-    sourcesPlayable: Boolean
+    sourcesPlayable: Boolean,
+    cropDraftActive: Boolean = false
   ): String {
     // Name the actual gate: chroma key / background removal, the look gate (filter / colour
     // adjustments), or the wider coverage rule (reshape, AR, non-LUT grades, tracked clips).
@@ -61,8 +63,12 @@ object PreviewCompositionPolicy {
     // not tell whether retouch was silently bypassed.
     val retouched = PreviewCoveragePolicy.retouchActiveIn(timeline)
     val arranged = timeline.visualLayerOrder.isNotEmpty() || timeline.shapeClips.isNotEmpty()
-    val required = arranged || chromaKeyed || covered
+    val cropRequired = cropDraftActive || timeline.visibleMediaClips().any { clip ->
+      clip.crop?.normalized()?.isFullFrame == false
+    }
+    val required = arranged || chromaKeyed || covered || cropRequired
     val effectGate = if (arranged) "visual layer arrangement"
+    else if (cropRequired) "per-clip crop"
     else if (timeline.videoClips.any { !it.stabilize.isNullOrBlank() }) "video stabilization"
     else if (retouched && !chromaKeyed && !lookGated)
       "Master Retouch (skin / sculpt / eyes-lips / makeup / hair / lighting)"

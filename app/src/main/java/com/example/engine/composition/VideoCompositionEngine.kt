@@ -7,6 +7,8 @@ import com.example.engine.KeyframeInterpolator
 import com.example.engine.composition.gpu.GpuCompositionRenderer
 import com.example.engine.effects.ml.AdvancedBitmapDeformer
 import com.example.engine.effects.ml.AdvancedHumanAnalysis
+import com.example.engine.crop.CropRenderTransformResolver
+import com.example.engine.crop.resolvedCropOf
 import com.example.engine.text.TextLayerRenderer
 import kotlin.math.abs
 import kotlin.math.max
@@ -92,20 +94,21 @@ class VideoCompositionEngine(private val context: Context) {
     overlayBitmaps: Map<String, Bitmap>,
     canvasWidth: Int,
     canvasHeight: Int,
-    chromaKey: ChromaKeySettings = ChromaKeySettings()
+    chromaKey: ChromaKeySettings = ChromaKeySettings(),
+    includeCropDrafts: Boolean = false
   ) {
     val bodyEffects = frame.activeEffects
       .map { it.clip }
       .filter { VfxCatalogRenderer.requiresMlDeformation(it.effectType) }
 
     if (mainBitmap == null || bodyEffects.isEmpty()) {
-      renderFrame(canvas, frame, mainBitmap, overlayBitmaps, canvasWidth, canvasHeight, chromaKey)
+      renderFrame(canvas, frame, mainBitmap, overlayBitmaps, canvasWidth, canvasHeight, chromaKey, includeCropDrafts)
       return
     }
 
     val analysis = humanAnalysis.analyzeSuspending(mainBitmap, frame.timelinePosMs)
     if (analysis == null || analysis.analysisConfidence < 0.05f) {
-      renderFrame(canvas, frame, mainBitmap, overlayBitmaps, canvasWidth, canvasHeight, chromaKey)
+      renderFrame(canvas, frame, mainBitmap, overlayBitmaps, canvasWidth, canvasHeight, chromaKey, includeCropDrafts)
       return
     }
 
@@ -116,7 +119,7 @@ class VideoCompositionEngine(private val context: Context) {
       quality = com.example.engine.effects.ml.HumanDeformationQuality.MEDIUM
     )
     try {
-      renderFrame(canvas, frame, deformed, overlayBitmaps, canvasWidth, canvasHeight, chromaKey)
+      renderFrame(canvas, frame, deformed, overlayBitmaps, canvasWidth, canvasHeight, chromaKey, includeCropDrafts)
     } finally {
       if (deformed !== mainBitmap && !deformed.isRecycled) deformed.recycle()
     }
@@ -146,7 +149,8 @@ class VideoCompositionEngine(private val context: Context) {
     overlayBitmaps: Map<String, Bitmap>,
     canvasWidth: Int,
     canvasHeight: Int,
-    chromaKey: ChromaKeySettings = ChromaKeySettings()
+    chromaKey: ChromaKeySettings = ChromaKeySettings(),
+    includeCropDrafts: Boolean = false
   ) {
     // 1. Draw canvas background
     canvas.drawColor(Color.BLACK)
@@ -181,8 +185,37 @@ class VideoCompositionEngine(private val context: Context) {
             if (clip.flipHorizontal) -1f else 1f,
             if (clip.flipVertical) -1f else 1f
           )
-          matrix.postRotate((clip.rotationDegrees + kf.rotation) % 360)
+          val clipRotation = clip.rotationDegrees + kf.rotation
+          matrix.postRotate(clipRotation % 360)
           matrix.postScale(baseScale * clip.cropScale * kf.scaleX, baseScale * clip.cropScale * kf.scaleY)
+          resolvedCropOf(clip, includeDrafts = includeCropDrafts)?.let { crop ->
+            val baseHalf = CropRenderTransformResolver.rotatedPhysicalHalfExtents(
+              mainBitmap.width * baseScale * 0.5f,
+              mainBitmap.height * baseScale * 0.5f,
+              clipRotation
+            )
+            val currentHalf = CropRenderTransformResolver.rotatedPhysicalHalfExtents(
+              mainBitmap.width * baseScale * kotlin.math.abs(clip.cropScale * kf.scaleX) * 0.5f,
+              mainBitmap.height * baseScale * kotlin.math.abs(clip.cropScale * kf.scaleY) * 0.5f,
+              clipRotation
+            )
+            val cropTransform = CropRenderTransformResolver.resolve(
+              crop = crop,
+              baseHalfWidthPx = baseHalf.first,
+              baseHalfHeightPx = baseHalf.second,
+              currentHalfWidthPx = currentHalf.first,
+              currentHalfHeightPx = currentHalf.second,
+              targetHalfWidthPx = canvasWidth * 0.5f,
+              targetHalfHeightPx = canvasHeight * 0.5f
+            )
+            if (cropTransform != null) {
+              val flipX = if (cropTransform.flipHorizontal) -1f else 1f
+              val flipY = if (cropTransform.flipVertical) -1f else 1f
+              matrix.postScale(cropTransform.zoom * flipX, cropTransform.zoom * flipY)
+              matrix.postRotate(cropTransform.rotationDegrees)
+              matrix.postTranslate(cropTransform.translationX, cropTransform.translationY)
+            }
+          }
           matrix.postTranslate(
             (canvasWidth / 2f) + (clip.cropOffsetX + kf.posX) * (canvasWidth / 2f),
             (canvasHeight / 2f) + (clip.cropOffsetY + kf.posY) * (canvasHeight / 2f)
@@ -266,10 +299,34 @@ class VideoCompositionEngine(private val context: Context) {
         val overlayClip = composedOverlay.clip
         val overlayFlipX = if (overlayClip.flipHorizontal) -1f else 1f
         val overlayFlipY = if (overlayClip.flipVertical) -1f else 1f
-        overlayMatrix.postRotate((composedOverlay.rotation + overlayClip.rotationDegrees) % 360f)
-        val overlayScaleX = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleX * 0.5f * overlayFlipX
-        val overlayScaleY = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleY * 0.5f * overlayFlipY
+        val overlayRotation = composedOverlay.rotation + overlayClip.rotationDegrees
+        overlayMatrix.postRotate(overlayRotation % 360f)
+        val overlayScaleX = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleX * overlayClip.cropScale * 0.5f * overlayFlipX
+        val overlayScaleY = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleY * overlayClip.cropScale * 0.5f * overlayFlipY
         overlayMatrix.postScale(overlayScaleX, overlayScaleY)
+        resolvedCropOf(overlayClip, includeDrafts = includeCropDrafts)?.let { crop ->
+          val baseHalf = CropRenderTransformResolver.rotatedPhysicalHalfExtents(
+            overlayBitmap.width * kotlin.math.abs(overlayScaleX) * 0.5f,
+            overlayBitmap.height * kotlin.math.abs(overlayScaleY) * 0.5f,
+            overlayRotation
+          )
+          val cropTransform = CropRenderTransformResolver.resolve(
+            crop = crop,
+            baseHalfWidthPx = baseHalf.first,
+            baseHalfHeightPx = baseHalf.second,
+            currentHalfWidthPx = baseHalf.first,
+            currentHalfHeightPx = baseHalf.second,
+            targetHalfWidthPx = baseHalf.first,
+            targetHalfHeightPx = baseHalf.second
+          )
+          if (cropTransform != null) {
+            val cropFlipX = if (cropTransform.flipHorizontal) -1f else 1f
+            val cropFlipY = if (cropTransform.flipVertical) -1f else 1f
+            overlayMatrix.postScale(cropTransform.zoom * cropFlipX, cropTransform.zoom * cropFlipY)
+            overlayMatrix.postRotate(cropTransform.rotationDegrees)
+            overlayMatrix.postTranslate(cropTransform.translationX, cropTransform.translationY)
+          }
+        }
 
         val targetX = (canvasWidth / 2f) + (composedOverlay.posX * canvasWidth / 2f)
         val targetY = (canvasHeight / 2f) + (composedOverlay.posY * canvasHeight / 2f)

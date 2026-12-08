@@ -673,6 +673,7 @@ fun EditorScreen(
       // the extra headroom while the preview stays the dominant area.
       val isRetouchToolActive = activeTab == EditorToolbarTab.RETOUCH
       val isAudioEffectsToolActive = activeTab == EditorToolbarTab.AUDIO_EFFECTS
+      val isCropToolActive = activeTab == EditorToolbarTab.CROP
       // AR Face Filters pairs a 3-column filter gallery with 5 transform sliders (+ optional mesh
       // reshape rows), the same anatomy as Filters / Motion Tracking; 37% clipped the sliders.
       val isArToolActive = activeTab == EditorToolbarTab.AR_EFFECTS
@@ -682,7 +683,7 @@ fun EditorScreen(
         isTextToolActive || isFilterToolActive || isTransitionToolActive -> maxHeight * 0.45f
         isTrackingToolActive || isArToolActive -> maxHeight * 0.45f
         isRetouchToolActive -> maxHeight * 0.46f
-        isEffectsToolActive -> maxHeight * 0.40f
+        isEffectsToolActive || isCropToolActive -> maxHeight * 0.40f
         else -> maxHeight * 0.37f
       }
       val isTransitionsOpen = activeTab == EditorToolbarTab.TRANSITIONS
@@ -1336,6 +1337,11 @@ fun EditorScreen(
               )
               activeTab == EditorToolbarTab.EDIT -> EditToolPanel(viewModel)
               activeTab == EditorToolbarTab.FLIP -> com.example.ui.components.flip.FlipToolPanel(
+                viewModel = viewModel,
+                modifier = Modifier.fillMaxWidth().height(maxToolPanelHeight),
+                onClose = { viewModel.setActiveToolbarTab(null) }
+              )
+              activeTab == EditorToolbarTab.CROP -> com.example.ui.components.crop.CropToolPanel(
                 viewModel = viewModel,
                 modifier = Modifier.fillMaxWidth().height(maxToolPanelHeight),
                 onClose = { viewModel.setActiveToolbarTab(null) }
@@ -2124,6 +2130,10 @@ fun VideoPreviewSurface(
   val frame = remember(timeline, currentPosMs) { evaluator.evaluate(timeline, currentPosMs).toComposedFrame() }
   val compositorActive by playbackEngine.compositorActive.collectAsState()
   val activeClip = frame.activeClip
+  val cropDraftVersion by com.example.engine.crop.CropDraftRegistry.version.collectAsState()
+  val activeCrop = remember(activeClip?.id, activeClip?.crop, cropDraftVersion) {
+    com.example.engine.crop.resolvedCropOf(activeClip)
+  }
   val activeEffects = frame.activeEffects.map { it.clip.copy(intensity = it.intensity) }
 
   // Calculate accumulated motion transform from active effects (shake, zoom, skater zoom, vertigo dolly, spin, pan, mirror)
@@ -2352,12 +2362,48 @@ fun VideoPreviewSurface(
                   val flipScaleX = if (activeClip?.flipHorizontal == true) -1f else 1f
                   val flipScaleY = if (activeClip?.flipVertical == true) -1f else 1f
                   val clipRotationDegrees = activeClip?.rotationDegrees?.toFloat() ?: 0f
+                  val baseRotation = baseRot + effectMotion.rotation + (pose?.rotationDeg ?: 0f) + clipRotationDegrees
+                  val transformScaleX = baseScaleX * depthScale * effectMotion.scaleX * (pose?.scale ?: 1f)
+                  val transformScaleY = baseScaleY * depthScale * effectMotion.scaleY * (pose?.scale ?: 1f)
+                  val crop = activeCrop
+                  val cropTransform = if (crop != null && activeClip != null && size.width > 0f && size.height > 0f) {
+                    val clip = activeClip
+                    val textureRotation = if (clip.isVideo) {
+                      if (clip.naturalRotation != 0) clip.naturalRotation else clip.rotationDegrees
+                    } else 0
+                    val (sourceW, sourceH) = AspectRatio.resolveEffectiveDimensions(
+                      clip.width, clip.height, textureRotation
+                    )
+                    val sourceAspect = sourceW.toFloat() / sourceH.coerceAtLeast(1)
+                    val fittedW = minOf(size.width, size.height * sourceAspect)
+                    val fittedH = minOf(size.height, size.width / sourceAspect.coerceAtLeast(1e-3f))
+                    val baseHalf = com.example.engine.crop.CropRenderTransformResolver.rotatedPhysicalHalfExtents(
+                      fittedW * 0.5f, fittedH * 0.5f, baseRotation
+                    )
+                    val currentHalf = com.example.engine.crop.CropRenderTransformResolver.rotatedPhysicalHalfExtents(
+                      fittedW * kotlin.math.abs(transformScaleX) * 0.5f,
+                      fittedH * kotlin.math.abs(transformScaleY) * 0.5f,
+                      baseRotation
+                    )
+                    com.example.engine.crop.CropRenderTransformResolver.resolve(
+                      crop = crop,
+                      baseHalfWidthPx = baseHalf.first,
+                      baseHalfHeightPx = baseHalf.second,
+                      currentHalfWidthPx = currentHalf.first,
+                      currentHalfHeightPx = currentHalf.second,
+                      targetHalfWidthPx = size.width * 0.5f,
+                      targetHalfHeightPx = size.height * 0.5f
+                    )
+                  } else null
+                  val cropZoom = cropTransform?.zoom ?: 1f
+                  val cropFlipX = if (cropTransform?.flipHorizontal == true) -1f else 1f
+                  val cropFlipY = if (cropTransform?.flipVertical == true) -1f else 1f
 
-                  scaleX = baseScaleX * depthScale * effectMotion.scaleX * (pose?.scale ?: 1f) * flipScaleX
-                  scaleY = baseScaleY * depthScale * effectMotion.scaleY * (pose?.scale ?: 1f) * flipScaleY
-                  rotationZ = baseRot + effectMotion.rotation + (pose?.rotationDeg ?: 0f) + clipRotationDegrees
-                  translationX = baseTransX + effectMotion.translationX * size.width + (pose?.translateX ?: 0f) * size.width
-                  translationY = baseTransY + effectMotion.translationY * size.height + (pose?.translateY ?: 0f) * size.height
+                  scaleX = transformScaleX * flipScaleX * cropZoom * cropFlipX
+                  scaleY = transformScaleY * flipScaleY * cropZoom * cropFlipY
+                  rotationZ = baseRotation + (cropTransform?.rotationDegrees ?: 0f)
+                  translationX = baseTransX + effectMotion.translationX * size.width + (pose?.translateX ?: 0f) * size.width + (cropTransform?.translationX ?: 0f)
+                  translationY = baseTransY + effectMotion.translationY * size.height + (pose?.translateY ?: 0f) * size.height + (cropTransform?.translationY ?: 0f)
                   alpha = (baseAlpha * effectMotion.alpha * (pose?.opacity ?: 1f)).coerceIn(0f, 1f)
                 }
                 .drawWithContent {
@@ -3340,9 +3386,9 @@ private fun EditorBottomToolbar(
           label = "Crop",
           icon = Icons.Default.Crop,
           theme = NavItemThemes.Edit,
-          isSelected = activeTab == EditorToolbarTab.TRIM,
+          isSelected = activeTab == EditorToolbarTab.CROP,
           testTag = "tool_crop_btn",
-          onClick = { viewModel.setActiveToolbarTab(EditorToolbarTab.TRIM) }
+          onClick = { viewModel.setActiveToolbarTab(EditorToolbarTab.CROP) }
         ),
         FuturisticNavItemData(
           id = "duplicate",

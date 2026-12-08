@@ -11,10 +11,9 @@ import java.util.concurrent.ConcurrentHashMap
  * while a gesture is in flight, and the GPU compositor reads per frame.
  *
  * Mirrors the established draft-registry pattern (BodyEffectsDraftRegistry / retouch drafts):
- * drafts are PREVIEW-ONLY state keyed by clip id. They never touch the timeline, so undo/redo
- * history stays at one entry per committed gesture (the panel/overlay commit through
- * `TimelineEngine.applyCropToTargetClip` on every gesture end), and a project save can never
- * capture a half-finished drag.
+ * drafts are PREVIEW-ONLY state keyed by clip id. They never touch the timeline; the Crop panel's
+ * explicit Apply action commits the final state through `TimelineEngine.setClipCrop` as one undo
+ * step. A project save can therefore never capture a half-finished drag.
  *
  * [version] is a monotonic counter Compose observes (collectAsState) so stateless readers —
  * the plain preview layer in EditorScreen, the overlay — recompose the moment any draft moves.
@@ -51,6 +50,15 @@ object CropDraftRegistry {
 
   /** The live draft for [clipId], or null when no gesture is in flight. */
   fun draftFor(clipId: String): CropSettings? = drafts[clipId]
+
+  /** True when at least one crop edit is currently preview-only and has not been committed. */
+  fun hasDrafts(): Boolean = drafts.isNotEmpty()
+
+  /** True when a visible clip has a live crop draft. */
+  fun hasDraftFor(clipIds: Collection<String>): Boolean = clipIds.any(drafts::containsKey)
+
+  /** Snapshot of active draft ids; intended for lifecycle cleanup and diagnostics, not rendering. */
+  fun draftClipIds(): Set<String> = drafts.keys.toSet()
 }
 
 /**
@@ -64,9 +72,9 @@ object CropDraftRegistry {
  * Reading this single function is what makes the editor preview and the exported file show the
  * exact same window for the exact same clip state.
  */
-fun resolvedCropOf(clip: VideoClip?): CropSettings? {
+fun resolvedCropOf(clip: VideoClip?, includeDrafts: Boolean = true): CropSettings? {
   if (clip == null) return null
-  CropDraftRegistry.draftFor(clip.id)?.let { return it.normalized() }
+  if (includeDrafts) CropDraftRegistry.draftFor(clip.id)?.let { return it.normalized() }
   val committed = clip.crop ?: return null
   return committed.normalized().takeIf { !it.isFullFrame }
 }

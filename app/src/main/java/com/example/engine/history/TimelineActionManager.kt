@@ -49,6 +49,8 @@ enum class TimelineActionType(val displayName: String) {
   REVERSE_VIDEO("Reverse Video"),
   /** Background removal switched on/off, or the persistent matte result of a still image changed. */
   BG_REMOVAL("Background Removal"),
+  /** Crop settings applied to one media clip; never changes source/timeline in/out points. */
+  CROP_EDIT("Crop"),
   /** One whole drag / pinch / rotate gesture on a preview element = exactly one undo step. */
   TRANSFORM_ELEMENT("Transform")
 }

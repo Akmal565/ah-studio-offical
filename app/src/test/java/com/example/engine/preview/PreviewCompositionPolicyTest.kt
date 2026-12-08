@@ -1,6 +1,7 @@
 package com.example.engine.preview
 
 import com.example.domain.model.ChromaKeySettings
+import com.example.domain.model.CropSettings
 import com.example.domain.model.FilterSettings
 import com.example.domain.model.FilterType
 import com.example.domain.model.Timeline
@@ -24,6 +25,34 @@ class PreviewCompositionPolicyTest {
 
   private fun clip(id: String, chroma: ChromaKeySettings? = null, bgRemoved: Boolean = false) =
     VideoClip(id = id, uri = "file:///$id.mp4", name = id, chromaKey = chroma, isBackgroundRemoved = bgRemoved)
+
+  @Test
+  fun committedAndDraftCropsActivateThePreviewCompositor() {
+    val uncropped = clip("a")
+    assertFalse(PreviewCompositionPolicy.requiresCompositor(Timeline(videoClips = listOf(uncropped))))
+
+    val cropped = uncropped.copy(crop = CropSettings(left = 0.12f))
+    val croppedTimeline = Timeline(videoClips = listOf(cropped))
+    assertTrue(PreviewCompositionPolicy.requiresCompositor(croppedTimeline))
+    assertTrue(PreviewCompositionPolicy.explain(croppedTimeline, false, false, false, true).contains("per-clip crop"))
+    assertFalse(
+      PreviewCompositionPolicy.requiresCompositor(
+        Timeline(videoClips = listOf(uncropped.copy(crop = CropSettings())))
+      )
+    )
+    assertTrue(
+      "A crop on any visible overlay also requires the compositor",
+      PreviewCompositionPolicy.requiresCompositor(
+        Timeline(overlayClips = listOf(clip("overlay").copy(crop = CropSettings(top = 0.1f))))
+      )
+    )
+
+    assertTrue(
+      PreviewCompositionPolicy.requiresCompositor(
+        Timeline(videoClips = listOf(uncropped)), cropDraftActive = true
+      )
+    )
+  }
 
   @Test
   fun stabilizationAloneUsesTheExportRendererUntilRemoved() {

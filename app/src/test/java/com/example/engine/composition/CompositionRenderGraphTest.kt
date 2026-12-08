@@ -2,6 +2,7 @@ package com.example.engine.composition
 
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
+import com.example.domain.model.CropSettings
 import com.example.domain.model.TextClip
 import com.example.domain.model.TransitionType
 import com.example.domain.model.VideoClip
@@ -48,12 +49,14 @@ class CompositionRenderGraphTest {
 
   @Test
   fun layersAreSampledAtTheSameSourceTimesThePreviewDecodes() {
-    val main = clip("main", 0, 10_000)
-    val pip = clip("pip", 1000, 5000)
+    val main = clip("main", 0, 10_000).copy(crop = CropSettings(left = 0.1f))
+    val pip = clip("pip", 1000, 5000).copy(crop = CropSettings(top = 0.12f))
     val evaluated = frame(2000, main, mainSourceMs = 2000, overlays = listOf(overlay(pip, 1000)))
     val layers = CompositionRenderGraph.layersOf(evaluated)
     assertEquals(listOf(CompositionRenderGraph.LayerRole.MAIN, CompositionRenderGraph.LayerRole.OVERLAY), layers.map { it.role })
     assertEquals(listOf(2_000_000L, 1_000_000L), layers.map { it.sourceUs })
+    assertEquals(main.crop, layers[0].clip.crop)
+    assertEquals(pip.crop, layers[1].clip.crop)
 
     val plan = PreviewFramePlan.of(evaluated)
     assertEquals(layers.map { it.sourceUs }, plan.decodes.map { it.sourceUs })
@@ -62,13 +65,15 @@ class CompositionRenderGraphTest {
 
   @Test
   fun transitionSamplesTheIncomingClipFromItsOwnSource() {
-    val before = clip("a", 0, 2000)
-    val after = clip("b", 2000, 2000, sourceStart = 5000)
+    val before = clip("a", 0, 2000).copy(crop = CropSettings(left = 0.08f))
+    val after = clip("b", 2000, 2000, sourceStart = 5000).copy(crop = CropSettings(right = 0.14f))
     val tr = ComposedTransition(TransitionType.values().first { it != TransitionType.NONE }, 0.5f, before, after)
     val layers = CompositionRenderGraph.layersOf(frame(1800, before, mainSourceMs = 1800, transition = tr))
     assertEquals(listOf("a", "a", "b"), layers.map { it.clip.id })
     assertEquals(5_000_000L, layers.last().sourceUs)
     assertEquals(CompositionRenderGraph.LayerRole.TRANSITION_AFTER, layers.last().role)
+    assertEquals(before.crop, layers[1].clip.crop)
+    assertEquals(after.crop, layers[2].clip.crop)
   }
 
   @Test
@@ -129,7 +134,7 @@ class CompositionRenderGraphTest {
   }
 
   @Test
-  fun presentationIsTheOnlyPreviewExportDifferenceInTheBlit() {
+  fun previewIncludesCropDraftsButExportUsesOnlyCommittedCropState() {
     val preview = CompositionRenderGraph.FramePresentation.PREVIEW
     // The export passes the policy's encoder flip. It must be the preview's: both destinations are
     // GLES-fed BufferQueues with the same orientation, so a differing Y flip rotates the export.
@@ -138,9 +143,11 @@ class CompositionRenderGraphTest {
     )
     assertFalse(preview.flipY)
     assertFalse(preview.deterministicMasks)
+    assertTrue(preview.includeCropDrafts)
     assertFalse("the export blit must not flip Y", export.flipY)
     assertFalse(export.flipX)
     assertTrue(export.deterministicMasks)
-    assertEquals("only the mask determinism may differ", preview.flipY, export.flipY)
+    assertFalse(export.includeCropDrafts)
+    assertEquals("preview and export orientation must match", preview.flipY, export.flipY)
   }
 }

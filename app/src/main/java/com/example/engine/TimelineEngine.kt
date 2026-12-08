@@ -3028,6 +3028,37 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     return true
   }
 
+  /**
+   * Commits one crop edit for a main-track or overlay video/image clip. The crop is an independent
+   * spatial field: source audio, duration, timeline position and source In/Out points are copied
+   * unchanged. Each Apply creates one explicit undo step.
+   */
+  fun setClipCrop(clipId: String, crop: CropSettings?): Boolean = withStateLock {
+    val tl = _timeline.value
+    val inVideo = tl.videoClips.firstOrNull { it.id == clipId }
+    val inOverlay = tl.overlayClips.firstOrNull { it.id == clipId }
+    val current = inVideo ?: inOverlay ?: return@withStateLock false
+    val trackType = if (inVideo != null) TrackType.MAIN_VIDEO else TrackType.OVERLAY
+    if (current.isLocked || com.example.engine.timeline.TimelineTrackLocks.isLocked(tl, trackType, current.trackIndex)) {
+      return@withStateLock false
+    }
+    val normalized = crop?.normalized()?.let { settings ->
+      // An untouched Free/Original crop has no serialized payload. Preserve a selected ratio
+      // preset even when its window happens to equal the full frame, so the panel can restore it.
+      settings.takeUnless {
+        it.isFullFrame && it.presetId == com.example.domain.model.CropPreset.CUSTOM.id
+      }
+    }
+    if (current.crop?.normalized() == normalized) return@withStateLock true
+    recordHistory(TimelineActionType.CROP_EDIT, "Crop ${current.name}", setOf(clipId))
+    val apply: (VideoClip) -> VideoClip = { clip -> if (clip.id == clipId) clip.copy(crop = normalized) else clip }
+    _timeline.value = tl.copy(
+      videoClips = tl.videoClips.map(apply),
+      overlayClips = tl.overlayClips.map(apply)
+    )
+    true
+  }
+
   /** Stores a clip's Stabilization data (see [VideoClip.stabilize] / StabilizeCodec); null removes it. One undo step per change. */
   fun setClipStabilization(clipId: String, encoded: String?): Boolean {
     val clip = _timeline.value.videoClips.find { it.id == clipId } ?: return false

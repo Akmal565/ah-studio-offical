@@ -5,6 +5,14 @@ import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.sin
 
+/** How a cropped window is presented inside its target frame without changing pixel proportions. */
+enum class CropCanvasMode {
+  /** Keep the entire crop window visible; unused space shows the project canvas/underlying layer. */
+  FIT,
+  /** Cover the target frame; the excess of the crop window is clipped at its edges. */
+  FILL
+}
+
 /**
  * Crop System 2.0 — the complete per-clip crop state: an aspect-ratio window plus the
  * rotation-ruler rotation. This replaces the old stub (a mislabeled "Crop" button that opened the
@@ -42,7 +50,12 @@ data class CropSettings(
   val right: Float = 0f,
   val bottom: Float = 0f,
   val rotationDegrees: Float = 0f,
-  val presetId: String = CropPreset.CUSTOM.id
+  val presetId: String = CropPreset.CUSTOM.id,
+  /** Crop-only mirrors, independent of the clip's existing Flip tool state. */
+  val flipHorizontal: Boolean = false,
+  val flipVertical: Boolean = false,
+  /** Whether the selected crop window is contained in, or covers, its output canvas. */
+  val canvasMode: CropCanvasMode = CropCanvasMode.FIT
 ) {
 
   /** Window width as a fraction of the frame width. */
@@ -54,7 +67,7 @@ data class CropSettings(
   /** True when this state crops nothing at all (full window, upright ruler). */
   val isFullFrame: Boolean
     get() = left <= FULL_EPS && top <= FULL_EPS && right <= FULL_EPS && bottom <= FULL_EPS &&
-      abs(rotationDegrees) < 0.01f
+      abs(rotationDegrees) < 0.01f && !flipHorizontal && !flipVertical && canvasMode == CropCanvasMode.FIT
 
   /**
    * Sanitizes into the valid domain without ever throwing on persisted / garbage input:
@@ -93,8 +106,8 @@ data class CropSettings(
 }
 
 /**
- * The nine crop presets of the Crop panel, in exact display order:
- * `Custom | 9:16 | 16:9 | 1:1 | 4:3 | 2:1 | 5.8" | 2.35:1 | 3:4`.
+ * The eight constrained crop presets of the Crop panel, in display order. The separate `Original`
+ * action restores the full source frame; [CUSTOM] is the unconstrained `Free` mode.
  *
  * ## The 5.8" preset is a SCREEN SIZE, not a mathematical ratio
  *
@@ -114,7 +127,7 @@ enum class CropPreset(
   /** True for the screen-size preset whose ratio resolves from the device at runtime. */
   val usesDeviceScreen: Boolean = false
 ) {
-  CUSTOM("custom", "Custom", null),
+  CUSTOM("custom", "Free", null),
   RATIO_9_16("9_16", "9:16", 9f / 16f),
   RATIO_16_9("16_9", "16:9", 16f / 9f),
   RATIO_1_1("1_1", "1:1", 1f),
@@ -343,7 +356,10 @@ object CropGeometry {
         right = (1f - cx - halfW).coerceIn(0f, 1f),
         bottom = (1f - cy - halfH).coerceIn(0f, 1f),
         rotationDegrees = rotated.rotationDegrees,
-        presetId = presetId
+        presetId = presetId,
+        flipHorizontal = rotated.flipHorizontal,
+        flipVertical = rotated.flipVertical,
+        canvasMode = rotated.canvasMode
       ),
       frameWidth,
       frameHeight
@@ -364,7 +380,13 @@ object CropGeometry {
   ): CropSettings {
     val aspect = preset.resolvedAspect(deviceScreenAspect) ?: return crop.copy(presetId = preset.id)
     val next = maxWindowForAspect(frameWidth, frameHeight, crop.rotationDegrees, aspect)
-    return next.copy(rotationDegrees = crop.rotationDegrees, presetId = preset.id)
+    return next.copy(
+      rotationDegrees = crop.rotationDegrees,
+      presetId = preset.id,
+      flipHorizontal = crop.flipHorizontal,
+      flipVertical = crop.flipVertical,
+      canvasMode = crop.canvasMode
+    )
   }
 
   /**

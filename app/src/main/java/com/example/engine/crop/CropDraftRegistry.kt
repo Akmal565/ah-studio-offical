@@ -78,3 +78,42 @@ fun resolvedCropOf(clip: VideoClip?, includeDrafts: Boolean = true): CropSetting
   val committed = clip.crop ?: return null
   return committed.normalized().takeIf { !it.isFullFrame }
 }
+
+/**
+ * The clip the Crop tool is actively framing on the video preview.
+ *
+ * While set, every PREVIEW renderer (the plain Compose layer, the GPU compositor and the canvas
+ * fallback) ignores that clip's crop - committed AND draft - so the preview shows the FULL source
+ * frame with the crop window drawn on top of it. That is what makes the frame the user drags on the
+ * video screen ([com.example.ui.components.crop.CropPreviewFrameOverlay]) the real crop window
+ * instead of a second, already-zoomed preview of it.
+ *
+ * Export is never affected: it presents with `includeCropDrafts = false`, and
+ * [resolvedCropForPresentation] only suppresses a crop when drafts are included (the preview
+ * presentation). Set/cleared by the Crop panel's lifecycle, never by a render thread.
+ */
+object CropEditSession {
+  private val _suppressedClipId = MutableStateFlow<String?>(null)
+
+  /** The clip whose crop is being framed on the preview, or null when the Crop tool is closed. */
+  val suppressedClipId: StateFlow<String?> = _suppressedClipId.asStateFlow()
+
+  fun begin(clipId: String) {
+    _suppressedClipId.value = clipId
+  }
+
+  fun end() {
+    _suppressedClipId.value = null
+  }
+}
+
+/**
+ * [resolvedCropOf] with the preview-only Crop-edit suppression applied. Callers that render the
+ * editor preview must use this; export/capture callers keep [resolvedCropOf] (or pass
+ * `includeDrafts = false`), so a crop being framed on the preview can never leak into a file.
+ */
+fun resolvedCropForPresentation(clip: VideoClip?, includeDrafts: Boolean): CropSettings? {
+  if (clip == null) return null
+  if (includeDrafts && CropEditSession.suppressedClipId.value == clip.id) return null
+  return resolvedCropOf(clip, includeDrafts)
+}

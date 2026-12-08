@@ -64,6 +64,7 @@ import com.example.engine.effects.media3.PreviewLookPolicy
 import com.example.engine.effects.master.scaledBy
 import com.example.engine.ai.cutout.ClipCutoutStore
 import com.example.engine.crop.CropDraftRegistry
+import com.example.engine.crop.CropEditSession
 import com.example.ui.components.captions.AutoCaptionsIndicatorPhase
 import com.example.ui.components.captions.AutoCaptionsIndicatorState
 
@@ -295,6 +296,22 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     return active.firstOrNull { it in tl.videoClips } ?: active.firstOrNull()
       ?: tl.videoClips.firstOrNull { !it.isHidden }
       ?: tl.overlayClips.firstOrNull { !it.isHidden }
+  }
+
+  /**
+   * Opens the Crop tool's preview session on [clipId]: the preview (and the GPU compositor, when
+   * it is the active renderer) shows the FULL source frame with the crop window drawn on it.
+   * Bumps the paused preview so a compositor-backed preview repaints with the suppression applied.
+   */
+  fun beginCropEditSession(clipId: String) {
+    CropEditSession.begin(clipId)
+    playbackEngine.notifyDraftEffectChanged()
+  }
+
+  /** Closes the Crop preview session and repaints the previously suppressed full frame/crop. */
+  fun endCropEditSession() {
+    CropEditSession.end()
+    playbackEngine.notifyDraftEffectChanged()
   }
 
   /** Publishes a preview-only crop draft and refreshes the paused preview immediately. */
@@ -663,6 +680,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
    */
   private fun resetPlaybackForNewProject() {
     CropDraftRegistry.clearAll()
+    com.example.engine.crop.CropEditSession.end()
     if (!playbackEngineDelegate.isInitialized()) return
     try {
       playbackEngine.resetPlaybackSession()
@@ -6379,6 +6397,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   override fun onCleared() {
     super.onCleared()
     CropDraftRegistry.clearAll()
+    com.example.engine.crop.CropEditSession.end()
     com.example.engine.effects.master.BodyEffectsDraftRegistry.clear()
     // The export must not outlive its ViewModel: viewModelScope dies here, so a still-running
     // export would burn GPU/codec resources on a dead coroutine and then DELETE the finished file

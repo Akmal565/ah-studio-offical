@@ -351,6 +351,11 @@ class VideoPlaybackEngine(
    * call to actually trigger a re-render; if it silently no-ops, the user's preset tap
    * produces no visible change.
    */
+  private fun needsEffectCompositor(): Boolean = CompositorActivationPolicy.needsEffectRenderer(
+    PreviewCompositionPolicy.requiresCompositor(currentTimeline, cropDraftActive = hasVisibleCropDraft()),
+    draftBodyPreviewActive, draftVideoEffectActive, lookFallbackActive
+  )
+
   fun repaintPausedPreview() {
     if (_compositorActive.value) {
       compositor?.requestRender()
@@ -361,7 +366,7 @@ class VideoPlaybackEngine(
     // have changed since the last refresh (surface just attached, compositorFailed
     // cooldown elapsed, a new effect was applied). Activating here lets the requestRender
     // below actually render the retouched frame on the next vsync.
-    if (PreviewCompositionPolicy.requiresCompositor(currentTimeline, cropDraftActive = hasVisibleCropDraft())) {
+    if (needsEffectCompositor()) {
       refreshCompositorMode()
       if (_compositorActive.value) compositor?.requestRender()
     }
@@ -839,7 +844,7 @@ class VideoPlaybackEngine(
       delay(COMPOSITOR_RETRY_MS)
       compositorSelfRetryJob = null
       if (_compositorActive.value || previewSuspendedForExport) return@launch
-      if (!PreviewCompositionPolicy.requiresCompositor(currentTimeline, cropDraftActive = hasVisibleCropDraft())) return@launch
+      if (!needsEffectCompositor()) return@launch
       compositorSelfRetries++
       Log.i(TAG, "GPU preview self-retry $compositorSelfRetries/${CompositorActivationPolicy.MAX_SELF_RETRIES} ($reason)")
       compositorFailed = false

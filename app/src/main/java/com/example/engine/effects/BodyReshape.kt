@@ -135,12 +135,12 @@ object BodyWarpRegistry {
    * to detect a draft FLAG that outlived its draft - a stale flag used to force the compositor on
    * forever after the draft was removed from outside the Effects panel.
    */
-  val hasActiveDraft: Boolean get() = draft?.second?.isActive() == true
+  val hasActiveDraft: Boolean get() = draft != null
 
-  fun paramsFor(clipId: String?): BodyReshapeParams? {
+  fun paramsFor(clipId: String?, includeDraft: Boolean = true): BodyReshapeParams? {
     if (clipId == null) return null
     val d = draft
-    if (d != null && d.first == clipId && d.second.isActive()) return d.second
+    if (includeDraft && d != null && d.first == clipId) return d.second
     return params[clipId]
   }
 

@@ -52,7 +52,10 @@ class BodyWarpStage {
   ): Int {
     if (clip == null || srcTex <= 0 || width <= 0 || height <= 0) return srcTex
     if (!blocking && System.currentTimeMillis() < cooldownUntilElapsedMs) return srcTex
-    val params = paramsOverride ?: BodyWarpRegistry.paramsFor(clip.id) ?: return srcTex
+    if (paramsOverride == null &&
+      com.example.engine.effects.master.BodyEffectsDraftRegistry.replacesFor(clip.id, blocking)) return srcTex
+    val params = paramsOverride ?: BodyWarpRegistry.paramsFor(clip.id, includeDraft = !blocking) ?: return srcTex
+    if (!params.isActive()) return srcTex
     // Evict stale smoothing entries: the map previously grew per clipId for the whole session
     // (a deleted or re-added clip kept its old torso radius; long sessions leaked entries).
     // When the budget is exceeded, keep only the current clip's entry — it re-smooths in a

@@ -15,6 +15,9 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import com.example.domain.model.CropSettings
 import com.example.engine.crop.CropEditGeometry
 import com.example.engine.crop.CropHandle
@@ -80,10 +83,10 @@ fun CropPreviewFrameOverlay(
   startInsideFrame: Boolean = false,
   modifier: Modifier = Modifier
 ) {
-  val latestCrop by androidx.compose.runtime.rememberUpdatedState(crop)
-  val latestAspect by androidx.compose.runtime.rememberUpdatedState(lockedAspect)
-  val latestCallback by androidx.compose.runtime.rememberUpdatedState(onCropChanged)
-  val latestTransform by androidx.compose.runtime.rememberUpdatedState(transform)
+  val latestCrop by rememberUpdatedState(crop)
+  val latestAspect by rememberUpdatedState(lockedAspect)
+  val latestCallback by rememberUpdatedState(onCropChanged)
+  val latestTransform by rememberUpdatedState(transform)
 
   Canvas(
     modifier = modifier

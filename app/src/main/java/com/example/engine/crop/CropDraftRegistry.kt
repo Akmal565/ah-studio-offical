@@ -4,6 +4,7 @@ import com.example.domain.model.CropSettings
 import com.example.domain.model.VideoClip
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
 
 /**

@@ -37,20 +37,25 @@ object CompositionRenderGraph {
   /**
    * Where the frame is going. The encoder input Surface and the preview Surface are both GLES
    * BufferQueues with the same coordinate convention, so the two destinations draw the same picture
-   * with the same blit ([PREVIEW] and `export()` differ only by `deterministicMasks`, needed so every
-   * exported frame is reproducible). [flipY] stays a parameter only because the export presentation
+   * with the same blit ([PREVIEW] and `export()` differ by encoder orientation, deterministic mask
+   * generation, and whether uncommitted crop drafts are included; only preview includes drafts.
+   * [flipY] stays a parameter only because the export presentation
    * takes it from [com.example.engine.export.ExportOrientationPolicy.FLIP_Y_FOR_ENCODER] and the
    * constant must remain comparable against this struct in tests.
    */
   data class FramePresentation(
     val flipY: Boolean,
     val flipX: Boolean,
-    val deterministicMasks: Boolean
+    val deterministicMasks: Boolean,
+    val includeCropDrafts: Boolean = false
   ) {
     companion object {
-      val PREVIEW = FramePresentation(flipY = false, flipX = false, deterministicMasks = false)
+      val PREVIEW = FramePresentation(
+        flipY = false, flipX = false, deterministicMasks = false, includeCropDrafts = true
+      )
 
-      fun export(flipY: Boolean) = FramePresentation(flipY = flipY, flipX = false, deterministicMasks = true)
+      fun export(flipY: Boolean) =
+        FramePresentation(flipY = flipY, flipX = false, deterministicMasks = true, includeCropDrafts = false)
     }
   }
 
@@ -204,6 +209,9 @@ object CompositionRenderGraph {
     flipXForEncoder = presentation.flipX,
     transitionBefore = assembled.transitionBefore,
     transitionAfter = assembled.transitionAfter,
-    deterministicMasks = presentation.deterministicMasks
+    deterministicMasks = presentation.deterministicMasks,
+    // The Crop panel's uncommitted draft is live only in the editor. Export always resolves the
+    // immutable timeline snapshot and therefore never bakes an unapplied/cancelled gesture.
+    includeCropDrafts = presentation.includeCropDrafts
   )
 }

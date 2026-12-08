@@ -66,6 +66,9 @@ import com.example.engine.composition.ShapeLayerRenderer
 import com.example.engine.composition.VideoEffectRenderer
 import com.example.engine.composition.StickerLayerRenderer
 import com.example.engine.composition.StickerUserTransform
+import com.example.engine.crop.CropDraftRegistry
+import com.example.engine.crop.CropRenderTransformResolver
+import com.example.engine.crop.resolvedCropOf
 import com.example.engine.text.TextLayerRenderer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import com.example.ui.theme.AmberAccent
@@ -378,6 +381,9 @@ fun InteractiveTransformOverlay(
 ) {
   val context = LocalContext.current
   val currentPosMs = frame.timelinePosMs
+  // A crop draft may be the only state changing during a paused preview; observe its generation so
+  // the non-compositor fallback pixels and edit bounds follow the same live window.
+  val cropDraftVersion by CropDraftRegistry.version.collectAsState()
 
   val currentOnSelectElement by rememberUpdatedState(onSelectElement)
   val currentOnUpdateText by rememberUpdatedState(onUpdateText)
@@ -458,14 +464,6 @@ fun InteractiveTransformOverlay(
       val centerXDp = with(density) { centerXPx.toDp() }
       val centerYDp = with(density) { centerYPx.toDp() }
 
-      // Live geometry for the gesture detector's local <-> parent mapping. Refreshed on every
-      // recomposition (i.e. on every transform write), read per pointer event: the object moves
-      // WHILE the gesture runs, so a per-gesture snapshot would drift out from under the finger.
-      val overlayGeometry = remember(overlay.id) { FloatArray(TransformGestureMath.GEO_SIZE) }
-      overlayGeometry[TransformGestureMath.GEO_CENTER_X] = centerXPx
-      overlayGeometry[TransformGestureMath.GEO_CENTER_Y] = centerYPx
-      overlayGeometry[TransformGestureMath.GEO_HALF_WIDTH] = baseWidthPx / 2f
-      overlayGeometry[TransformGestureMath.GEO_HALF_HEIGHT] = baseHeightPx / 2f
       // EXACTLY the layer scale the preview graphicsLayer applies (uniform kf.scale, the same
       // 3D depth factor, the flip riding on the sign) — the drag delta mapping must cancel the
       // very transform the pointer coordinates were measured through.
@@ -474,11 +472,48 @@ fun InteractiveTransformOverlay(
       val overlayDepthScale = if (kf.depthZ != 0f) {
         kf.perspective / (kf.perspective - kf.depthZ).coerceAtLeast(0.1f)
       } else 1f
+      val overlayCropTransform = remember(
+        overlay.id, overlay.crop, cropDraftVersion, baseWidthPx, baseHeightPx,
+        kf.scaleX, kf.scaleY, kf.rotation, overlay.rotationDegrees, overlayDepthScale
+      ) {
+        val crop = resolvedCropOf(overlay)
+        if (crop == null) null else {
+          val totalRotation = kf.rotation + overlay.rotationDegrees
+          val baseHalf = CropRenderTransformResolver.rotatedPhysicalHalfExtents(
+            baseWidthPx * 0.5f, baseHeightPx * 0.5f, totalRotation
+          )
+          val currentHalf = CropRenderTransformResolver.rotatedPhysicalHalfExtents(
+            baseWidthPx * 0.5f * abs(kf.scaleX * overlayDepthScale),
+            baseHeightPx * 0.5f * abs(kf.scaleY * overlayDepthScale),
+            totalRotation
+          )
+          CropRenderTransformResolver.resolve(
+            crop = crop,
+            baseHalfWidthPx = baseHalf.first,
+            baseHalfHeightPx = baseHalf.second,
+            currentHalfWidthPx = currentHalf.first,
+            currentHalfHeightPx = currentHalf.second,
+            targetHalfWidthPx = baseHalf.first,
+            targetHalfHeightPx = baseHalf.second
+          )
+        }
+      }
+      // Live geometry for the gesture detector's local <-> parent mapping. Refreshed on every
+      // recomposition (i.e. on every transform write), read per pointer event: the object moves
+      // WHILE the gesture runs, so a per-gesture snapshot would drift out from under the finger.
+      val overlayGeometry = remember(overlay.id) { FloatArray(TransformGestureMath.GEO_SIZE) }
+      overlayGeometry[TransformGestureMath.GEO_CENTER_X] = centerXPx + (overlayCropTransform?.translationX ?: 0f)
+      overlayGeometry[TransformGestureMath.GEO_CENTER_Y] = centerYPx + (overlayCropTransform?.translationY ?: 0f)
+      overlayGeometry[TransformGestureMath.GEO_HALF_WIDTH] = baseWidthPx / 2f
+      overlayGeometry[TransformGestureMath.GEO_HALF_HEIGHT] = baseHeightPx / 2f
+      val currentOverlayCropTransform by rememberUpdatedState(overlayCropTransform)
       // Per-axis, matching the graphicsLayer EXACTLY (it uses kf.scaleX/scaleY, not the average).
       overlayGeometry[TransformGestureMath.GEO_SCALE_X] = kf.scaleX * overlayDepthScale *
-        (if (overlay.flipHorizontal) -1f else 1f)
+        (if (overlay.flipHorizontal) -1f else 1f) * (overlayCropTransform?.zoom ?: 1f) *
+        (if (overlayCropTransform?.flipHorizontal == true) -1f else 1f)
       overlayGeometry[TransformGestureMath.GEO_SCALE_Y] = kf.scaleY * overlayDepthScale *
-        (if (overlay.flipVertical) -1f else 1f)
+        (if (overlay.flipVertical) -1f else 1f) * (overlayCropTransform?.zoom ?: 1f) *
+        (if (overlayCropTransform?.flipVertical == true) -1f else 1f)
 
       Box(
         modifier = Modifier
@@ -512,9 +547,15 @@ fun InteractiveTransformOverlay(
                 depthScale = kf.perspective / (kf.perspective - kf.depthZ).coerceAtLeast(0.1f)
               }
             }
-            scaleX = kf.scaleX * depthScale * flipScaleX
-            scaleY = kf.scaleY * depthScale * flipScaleY
-            rotationZ = kf.rotation + clipRotationDegrees
+            val cropTransform = currentOverlayCropTransform
+            val cropZoom = cropTransform?.zoom ?: 1f
+            val cropFlipX = if (cropTransform?.flipHorizontal == true) -1f else 1f
+            val cropFlipY = if (cropTransform?.flipVertical == true) -1f else 1f
+            scaleX = kf.scaleX * depthScale * flipScaleX * cropZoom * cropFlipX
+            scaleY = kf.scaleY * depthScale * flipScaleY * cropZoom * cropFlipY
+            rotationZ = kf.rotation + clipRotationDegrees + (cropTransform?.rotationDegrees ?: 0f)
+            translationX = cropTransform?.translationX ?: 0f
+            translationY = cropTransform?.translationY ?: 0f
           }
           .border(
             width = if (isSelected) 2.dp else 1.dp,
@@ -532,7 +573,10 @@ fun InteractiveTransformOverlay(
               // Visual rotation of the layer = keyframe rotation + the Flip-tool committed
               // rotation. The old provider missed clip.rotationDegrees, so the drag delta was
               // un-rotated by the wrong angle whenever the Rotate ops were used.
-              rotationDegreesProvider = { currentKf.rotation + currentOverlay.rotationDegrees },
+              rotationDegreesProvider = {
+                currentKf.rotation + currentOverlay.rotationDegrees +
+                  (currentOverlayCropTransform?.rotationDegrees ?: 0f)
+              },
               parentWidthPx = parentWidthPx,
               parentHeightPx = parentHeightPx,
               elementGeometryProvider = { out -> System.arraycopy(overlayGeometry, 0, out, 0, TransformGestureMath.GEO_SIZE) },

@@ -51,6 +51,7 @@ data class EditorToolItem(
       "TOOL_VIDEO_QUALITY" -> EditorToolbarTab.VIDEO_QUALITY
       "TOOL_KEYFRAME_PRESETS", "TOOL_KEYFRAME" -> EditorToolbarTab.KEYFRAME
       "TOOL_SPEED" -> EditorToolbarTab.SPEED
+      "TOOL_CROP" -> EditorToolbarTab.CROP
       "TOOL_TRIM" -> EditorToolbarTab.TRIM
       "TOOL_EDIT" -> EditorToolbarTab.EDIT
       "TOOL_VOLUME" -> EditorToolbarTab.VOLUME
@@ -120,6 +121,7 @@ data class EditorToolItem(
       "TOOL_TRENDING_PACKS" -> Icons.Default.LocalFireDepartment
       "TOOL_ASSET_PACKS" -> Icons.Default.Download
       "TOOL_EDIT" -> Icons.Default.Edit
+      "TOOL_CROP" -> Icons.Default.Crop
       "TOOL_TRIM" -> Icons.Default.ContentCut
       "TOOL_SPEED" -> Icons.Default.Speed
       "TOOL_VOLUME" -> Icons.Default.VolumeUp

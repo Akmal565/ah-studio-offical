@@ -47,6 +47,7 @@ import com.example.engine.effects.media3.PreviewLookPolicy
 import com.example.engine.media.MediaPlayableUri
 import com.example.engine.media.MediaRelinkManager
 import com.example.engine.preview.PreviewCompositionPolicy
+import com.example.engine.crop.CropDraftRegistry
 import com.example.engine.preview.PreviewCompositor
 import com.example.engine.preview.PreviewCompositorPolicy
 import com.example.engine.preview.PreviewCompositorSettings
@@ -327,6 +328,10 @@ class VideoPlaybackEngine(
     repaintPausedPreview()
   }
 
+  private fun hasVisibleCropDraft(): Boolean = currentTimeline.visibleMediaClips().any { clip ->
+    CropDraftRegistry.draftFor(clip.id)?.normalized()?.isFullFrame == false
+  }
+
   /**
    * Repaints the PAUSED GPU preview when state the compositor reads asynchronously has changed:
    * a body draft switched, a person mask landed (SubjectCutoutRegistry.onMaskReady), a pose
@@ -356,7 +361,7 @@ class VideoPlaybackEngine(
     // have changed since the last refresh (surface just attached, compositorFailed
     // cooldown elapsed, a new effect was applied). Activating here lets the requestRender
     // below actually render the retouched frame on the next vsync.
-    if (com.example.engine.preview.PreviewCompositionPolicy.requiresCompositor(currentTimeline)) {
+    if (PreviewCompositionPolicy.requiresCompositor(currentTimeline, cropDraftActive = hasVisibleCropDraft())) {
       refreshCompositorMode()
       if (_compositorActive.value) compositor?.requestRender()
     }
@@ -502,8 +507,10 @@ class VideoPlaybackEngine(
     // only in the draft registries the GPU compositor reads - the timeline is untouched, so the
     // policy alone cannot see it. draftVideoEffectActive is the FIFTH, same contract for the
     // Video/Photo GPU effect tap-preview.
-    val requiresComposition = PreviewCompositionPolicy.requiresCompositor(currentTimeline) ||
-      lookFallbackActive || draftBodyPreviewActive || draftVideoEffectActive
+    val requiresComposition = PreviewCompositionPolicy.requiresCompositor(
+      currentTimeline,
+      cropDraftActive = hasVisibleCropDraft()
+    ) || lookFallbackActive || draftBodyPreviewActive || draftVideoEffectActive
     val alwaysOn = PreviewCompositorSettings.enabled.value
     val active = _compositorActive.value
     // One transient failure (a decoder slot still held by an overlay player, a slow first decode)
@@ -568,7 +575,10 @@ class VideoPlaybackEngine(
     Log.i(
       TAG,
       "Preview render mode -> ${if (wanted) "GPU compositor" else "player path"}: " +
-        PreviewCompositionPolicy.explain(currentTimeline, alwaysOn, compositorFailed, isTrimPreviewMode, sourcesPlayable)
+        PreviewCompositionPolicy.explain(
+          currentTimeline, alwaysOn, compositorFailed, isTrimPreviewMode, sourcesPlayable,
+          cropDraftActive = hasVisibleCropDraft()
+        )
     )
     if (wanted) enterCompositorMode() else exitCompositorMode()
   }
@@ -829,7 +839,7 @@ class VideoPlaybackEngine(
       delay(COMPOSITOR_RETRY_MS)
       compositorSelfRetryJob = null
       if (_compositorActive.value || previewSuspendedForExport) return@launch
-      if (!PreviewCompositionPolicy.requiresCompositor(currentTimeline)) return@launch
+      if (!PreviewCompositionPolicy.requiresCompositor(currentTimeline, cropDraftActive = hasVisibleCropDraft())) return@launch
       compositorSelfRetries++
       Log.i(TAG, "GPU preview self-retry $compositorSelfRetries/${CompositorActivationPolicy.MAX_SELF_RETRIES} ($reason)")
       compositorFailed = false
@@ -915,7 +925,8 @@ class VideoPlaybackEngine(
     PreviewCompositorSettings.enabled.value,
     compositorFailed,
     isTrimPreviewMode,
-    lastPlayableProbeResult
+    lastPlayableProbeResult,
+    cropDraftActive = hasVisibleCropDraft()
   )
 
   /** Must run before the TextureView releases [texture]; re-binds the previous view if one is left. */

@@ -251,6 +251,16 @@ class BodyEffectsPipelineInstrumentedTest {
       val maskTex = maskStage.latestMaskTexture("person")
       assertTrue("mask texture missing after ensureMask", maskTex > 0)
 
+      // Zero strength must be an exact identity for every mode, including glass and burn.
+      for (mode in BodyMaskMode.values()) {
+        val zero = stage.apply(
+          clipId = "person", params = BodyMaskFxStage.Params(mode, 0xFFE0F2FEL, 0f),
+          srcTex = realTex, width = w, height = h, maskStage = maskStage,
+          frameKeyUs = frameKeyUs, blocking = true,
+        )
+        assertTrue("$mode at zero strength must return the unprocessed texture", zero == realTex)
+      }
+
       // Baseline = the same frame drawn WITHOUT the effect (true pass-through), so the diff
       // measures the effect itself and not an uninitialized framebuffer.
       drawTextureToFbo(harness, realTex, w, h)

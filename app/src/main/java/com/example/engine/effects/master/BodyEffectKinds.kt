@@ -82,30 +82,48 @@ data class BodyEffectsDraft(
  * (the live preview), so an export always renders committed effects.
  */
 object BodyEffectsDraftRegistry {
-  @Volatile private var draft: BodyEffectsDraft? = null
+  // One atomic state avoids observing a draft and a None selection simultaneously.
+  private data class State(val clipId: String, val draft: BodyEffectsDraft?)
+  @Volatile private var state: State? = null
 
   @Volatile var onDraftChanged: (() -> Unit)? = null
 
   fun set(d: BodyEffectsDraft) {
-    draft = d
+    state = State(d.clipId, d)
     onDraftChanged?.invoke()
   }
+
+  /** Preview the original on this clip; committed state is unchanged until confirmation. */
+  fun suppress(clipId: String) {
+    state = State(clipId, null)
+    onDraftChanged?.invoke()
+  }
+
+  fun suppressesFor(clipId: String?, blocking: Boolean): Boolean {
+    val current = state ?: return false
+    return !blocking && clipId != null && current.clipId == clipId && current.draft == null
+  }
+
+  /** Clip-based drafts replace the previous body preset, including an older reshape. */
+  fun replacesFor(clipId: String?, blocking: Boolean): Boolean =
+    !blocking && clipId != null && state?.clipId == clipId
 
   /** The draft for [clipId], or null. [blocking] = true (export) never sees a draft. */
   fun draftFor(clipId: String?, blocking: Boolean): BodyEffectsDraft? {
     if (blocking || clipId == null) return null
-    val d = draft ?: return null
-    return d.takeIf { it.clipId == clipId && !it.definition.isRouteOnly }
+    val current = state ?: return null
+    return current.draft?.takeIf { current.clipId == clipId && !it.definition.isRouteOnly }
   }
 
   fun clear() {
-    if (draft == null) return
-    draft = null
+    if (state == null) return
+    state = null
     onDraftChanged?.invoke()
   }
 
-  /** True while any draft exists (drives the compositor-activation gate in the playback engine). */
-  val isActive: Boolean get() = draft != null
+  /** Includes a None preview, which also requires the compositor. */
+  val isActive: Boolean get() = state != null
+
 }
 
 /** Shared tuning for the pose-canvas overlays (also consumed by the deterministic-math tests). */
@@ -115,6 +133,13 @@ object BodyPoseOverlaySpec {
 
   /** Particle lifetime in microseconds (deterministic function of history + current time). */
   const val PARTICLE_LIFETIME_US = 900_000L
+
+  /** Eyes have their own ML likelihood gate; core-joint coverage is unrelated to a close-up. */
+  fun confidenceGate(kind: BodyPoseOverlayKind, pose: BodyPose): Float? = when (kind) {
+    BodyPoseOverlayKind.FLAME_EYES, BodyPoseOverlayKind.LIGHTNING_EYES ->
+      if (pose.leftEye != null || pose.rightEye != null) 0f else null
+    else -> if (pose.confidence >= 0.35f) 0.35f else null
+  }
 
   /**
    * The landmark whose motion drives trails/particles: tracked hands when detected, else the

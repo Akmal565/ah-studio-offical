@@ -104,6 +104,15 @@ class PreviewDecodeRetryPolicyTest {
   }
 
   @Test
+  fun draftOnlyEffectsStillRequireCompositorRecovery() {
+    assertFalse(CompositorActivationPolicy.needsEffectRenderer(false, false, false, false))
+    assertTrue(CompositorActivationPolicy.needsEffectRenderer(false, true, false, false))
+    assertTrue(CompositorActivationPolicy.needsEffectRenderer(false, false, true, false))
+    assertTrue(CompositorActivationPolicy.needsEffectRenderer(false, false, false, true))
+    assertTrue(CompositorActivationPolicy.needsEffectRenderer(true, false, false, false))
+  }
+
+  @Test
   fun selfRetryBudgetIsBounded() {
     assertTrue(CompositorActivationPolicy.canSelfRetry(0))
     assertTrue(CompositorActivationPolicy.canSelfRetry(1))

@@ -265,12 +265,16 @@ class ClipBodyTracker(
         }
         val w = bmp.width.coerceAtLeast(1).toFloat()
         val h = bmp.height.coerceAtLeast(1).toFloat()
-        val pose = Tasks.await(
-          MlKitDetectorPool.poseDetector().process(InputImage.fromBitmap(bmp, 0)),
-          8,
-          TimeUnit.SECONDS
-        )
-        bmp.recycle()
+        // A timed-out Tasks.await does not cancel ML Kit inference. Recycle only when
+        // the task actually completes, not while the detector may still read the bitmap.
+        val task = try {
+          MlKitDetectorPool.poseDetector().process(InputImage.fromBitmap(bmp, 0))
+        } catch (t: Throwable) {
+          bmp.recycle()
+          throw t
+        }
+        task.addOnCompleteListener { bmp.recycle() }
+        val pose = Tasks.await(task, 8, TimeUnit.SECONDS)
         val joints = arrayOfNulls<Vec2>(15)
         fun joint(slot: Int, type: Int) {
           val lm = pose.getPoseLandmark(type) ?: return

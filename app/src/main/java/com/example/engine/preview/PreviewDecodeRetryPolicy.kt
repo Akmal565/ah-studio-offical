@@ -88,6 +88,11 @@ object CompositorActivationPolicy {
 
   fun canSelfRetry(retries: Int): Boolean = retries < MAX_SELF_RETRIES
 
+  /** A draft has no timeline clip yet, but still requires the compositor to recover. */
+  fun needsEffectRenderer(timelineRequiresComposition: Boolean, bodyDraft: Boolean,
+                          videoDraft: Boolean, lookFallback: Boolean): Boolean =
+    timelineRequiresComposition || bodyDraft || videoDraft || lookFallback
+
   /** Real presentation evidence: at least one frame beyond [baseline] was rendered. */
   fun presentedSince(baseline: Long, renderedFrames: Long): Boolean = renderedFrames > baseline
 

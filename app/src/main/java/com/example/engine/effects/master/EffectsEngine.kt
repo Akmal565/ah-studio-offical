@@ -234,8 +234,8 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
       .filter { it.targetClipId == clipId && (it.effectType in categoryEffectTypes(category) || it.effectType in MasterEffectRegistry.legacyBodyEffectTypes) }
     val sameType = existing.firstOrNull { it.effectType == type }
     if (sameType != null) {
-      if (sameType.intensity != intensity) {
-        timelineEngine.updateEffectClip(sameType.copy(intensity = intensity))
+      if (sameType.intensity != intensity || sameType.colorArgb != colorArgb) {
+        timelineEngine.updateEffectClip(sameType.copy(intensity = intensity, colorArgb = colorArgb))
       }
       existing.filter { it.id != sameType.id }.forEach { stale ->
         timelineEngine.deleteEffectClip(stale.id)

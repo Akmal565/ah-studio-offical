@@ -780,7 +780,7 @@ class GpuCompositionRenderer(private val context: Context) {
       )
 
       val bodyClipId = frame.activeClip?.id
-      if (bodyClipId != null && BodyWarpRegistry.paramsFor(bodyClipId)?.isActive() == true) {
+      if (bodyClipId != null && BodyWarpRegistry.paramsFor(bodyClipId, includeDraft = !trackedBlocking)?.isActive() == true) {
         subjectCutoutStage.ensureMask(
           clipId = bodyClipId,
           srcTex = faceTexId,
@@ -998,6 +998,7 @@ class GpuCompositionRenderer(private val context: Context) {
 
         val ovFxTex = applyTrackedEffects(
           clip = overlay.clip,
+          frame = frame,
           srcTex = ovRawTexId,
           width = viewportWidth,
           height = viewportHeight,
@@ -1758,7 +1759,7 @@ class GpuCompositionRenderer(private val context: Context) {
    * EffectClip targeting the active clip supplies mode / colour / keyframed intensity.
    */
   private fun bodyMaskParamsFor(clipId: String?, frame: ComposedFrame, blocking: Boolean): BodyMaskFxStage.Params? {
-    if (clipId == null) return null
+    if (clipId == null || BodyEffectsDraftRegistry.suppressesFor(clipId, blocking)) return null
     BodyEffectsDraftRegistry.draftFor(clipId, blocking)?.let { draft ->
       val mode = draft.definition.maskMode ?: return null
       return BodyMaskFxStage.Params(mode, draft.colorArgb ?: draft.definition.defaultColorArgb, draft.intensity)
@@ -1770,14 +1771,6 @@ class GpuCompositionRenderer(private val context: Context) {
     val mode = MasterEffectRegistry.maskModeForType(composed.effectType) ?: return null
     val def = MasterEffectRegistry.bodyEffects.firstOrNull { it.effectType == composed.effectType } ?: return null
     return BodyMaskFxStage.Params(mode, composed.clip.colorArgb ?: def.defaultColorArgb, composed.intensity)
-  }
-
-  /** Draft-only variant for clips that have no composed frame of their own (overlay pass). */
-  private fun draftBodyMaskParams(clipId: String?, blocking: Boolean): BodyMaskFxStage.Params? {
-    if (clipId == null) return null
-    val draft = BodyEffectsDraftRegistry.draftFor(clipId, blocking) ?: return null
-    val mode = draft.definition.maskMode ?: return null
-    return BodyMaskFxStage.Params(mode, draft.colorArgb ?: draft.definition.defaultColorArgb, draft.intensity)
   }
 
   /**
@@ -1799,7 +1792,7 @@ class GpuCompositionRenderer(private val context: Context) {
     fun addDraw(clipId: String, kind: com.example.engine.effects.master.BodyPoseOverlayKind, colorArgb: Long, intensity: Float, placement: FaceWarpMapper.Placement, clip: VideoClip) {
       val srcTimeUs = faceSourceTimeUs(clip, frame.timelinePosMs)
       val pose = source.poseAt(clipId, srcTimeUs, blocking) ?: return
-      if (pose.confidence < 0.35f) return
+      val confidenceGate = spec.confidenceGate(kind, pose) ?: return
       draws += BodyPoseCanvasStage.Draw(
         kind = kind,
         colorArgb = colorArgb,
@@ -1808,7 +1801,7 @@ class GpuCompositionRenderer(private val context: Context) {
         history = source.poseHistory(clipId, spec.TRAIL_WINDOW_US * 2),
         nowUs = srcTimeUs,
         placement = placement,
-        confidenceGate = 0.35f,
+        confidenceGate = confidenceGate,
       )
     }
 
@@ -1816,9 +1809,11 @@ class GpuCompositionRenderer(private val context: Context) {
       val placement = mainGeometry?.placement
         ?: faceClipPlacement(clip, frame.timelinePosMs, viewportWidth, viewportHeight, frame.activeClipTransform)
       val draft = BodyEffectsDraftRegistry.draftFor(clip.id, blocking)
-      if (draft?.definition?.poseOverlay != null) {
+      if (BodyEffectsDraftRegistry.suppressesFor(clip.id, blocking)) {
+        // None previews the committed effect removed without changing export state.
+      } else if (draft?.definition?.poseOverlay != null) {
         addDraw(clip.id, draft.definition.poseOverlay!!, draft.colorArgb ?: draft.definition.defaultColorArgb, draft.intensity, placement, clip)
-      } else {
+      } else if (draft == null) {
         for (ce in frame.activeEffects) {
           if (ce.clip.targetClipId != null && ce.clip.targetClipId != clip.id) continue
           val kind = MasterEffectRegistry.poseOverlayForType(ce.effectType) ?: continue
@@ -2842,7 +2837,10 @@ class GpuCompositionRenderer(private val context: Context) {
 
     val key = cacheKey
     val cached = proceduralEffectCache[key]
-    if (cached != null && cached.hash == hash && cached.width == viewportWidth && cached.height == viewportHeight) {
+    // Pose drawings depend on eye landmarks, intensity, colour, placement and history as
+    // well as the clock. Redraw them rather than reuse an incomplete signature at a paused
+    // playhead (texture storage is still reused below).
+    if (bodyPoseDraws.isEmpty() && cached != null && cached.hash == hash && cached.width == viewportWidth && cached.height == viewportHeight) {
       cached.lastFrameUsed = currentFrameCounter
       return cached
     }
@@ -3414,6 +3412,7 @@ class GpuCompositionRenderer(private val context: Context) {
    */
   private fun applyTrackedEffects(
     clip: VideoClip,
+    frame: ComposedFrame,
     srcTex: Int,
     width: Int,
     height: Int,
@@ -3436,7 +3435,7 @@ class GpuCompositionRenderer(private val context: Context) {
       blocking = blocking,
       placementOverride = placement
     )
-    if (BodyWarpRegistry.paramsFor(clip.id)?.let { p ->
+    if (BodyWarpRegistry.paramsFor(clip.id, includeDraft = !blocking)?.let { p ->
         p.reshape > 0.001f || p.waist > 0.001f || p.legs > 0.001f || p.shoulders > 0.001f || p.proportions > 0.001f
       } == true || RetouchEngineHost.stateOf(clip.id)?.faces?.values?.any { f ->
         f.body.values.any { it > 0.001f }
@@ -3459,12 +3458,11 @@ class GpuCompositionRenderer(private val context: Context) {
       blocking = blocking,
       placementOverride = placement
     )
-    // Draft body mask FX on overlay clips (preview only; committed overlay-targeted effect
-    // clips are outside the active-effects snapshot today — the same rule video effects follow).
+    // Use the same draft/committed resolver as the main clip, including export.
     val maskTex = if (bodyMask != null && maskStage != null) {
       bodyMask.apply(
         clipId = clip.id,
-        params = draftBodyMaskParams(clip.id, blocking),
+        params = bodyMaskParamsFor(clip.id, frame, blocking),
         srcTex = bodyTex,
         width = width,
         height = height,

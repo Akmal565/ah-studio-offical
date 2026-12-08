@@ -414,6 +414,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // 1. Initialize with a clean, blank timeline
     timelineEngine.loadTimeline(Timeline())
 
+    // A first paused mask request can occur before the model probe finishes and returns no
+    // mask. Probe completion is not a mask completion, so it needs its own repaint signal.
+    viewModelScope.launch {
+      com.example.engine.ai.cutout.SubjectMaskWorker.availability.collect { state ->
+        if (state is com.example.engine.ai.cutout.SegmentationAvailability.Available &&
+          !timelineEngine.isPlaying.value &&
+          (com.example.engine.effects.master.BodyEffectsDraftRegistry.isActive ||
+            timelineEngine.timeline.value.effectClips.any {
+              com.example.engine.effects.master.MasterEffectRegistry.maskModeForType(it.effectType) != null
+            })) {
+          playbackEngine.repaintPausedPreview()
+        }
+      }
+    }
+
     // Sync Timeline changes with Playback Engine, mark unsaved, and persist recovery snapshot
     viewModelScope.launch {
       var previousTimeline: Timeline? = null
@@ -3470,7 +3485,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   private var clipBodyTracker: com.example.engine.effects.ClipBodyTracker? = null
   private var bodyHydrated: Map<String, com.example.engine.effects.BodyReshapeParams> = emptyMap()
-  private var lastBodyPoseKickMs = 0L
 
   /** Selected main video, selected overlay, or the main clip under the playhead. */
   fun targetClipForEffects(): VideoClip? {
@@ -3502,9 +3516,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // cutout's onMaskReady hook below.
     tracker.onPoseDetected = { id ->
       viewModelScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-        val now = android.os.SystemClock.uptimeMillis()
-        if (!timelineEngine.isPlaying.value && now - lastBodyPoseKickMs > 100) {
-          lastBodyPoseKickMs = now
+        if (!timelineEngine.isPlaying.value) {
           runCatching { engineController.invalidateClip(id) }
           // The pose landed AFTER the paused frame was drawn; invalidateClip only evicts
           // caches, so the compositor must be asked to redraw or the warp/overlay stays
@@ -3548,8 +3560,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       // tells them to scrub for a person, and re-tapping the preset re-probes) — not the clip's
       // first frame, which the user was never looking at.
       val playheadMs = timelineEngine.currentPositionMs.value
-      val anchorSourceMs = clip.sourceStartMs +
-        (playheadMs - clip.timelineStartMs).coerceIn(0L, clip.durationMs)
+      val anchorSourceMs = clip.timelineToSourceMs(playheadMs)
       val presence = com.example.engine.effects.master.BodyPersonPresenceProbe.probe(
         getApplication(), clip, anchorSourceMs
       )
@@ -3574,8 +3585,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     definition: com.example.engine.effects.master.MasterEffectDefinition,
     intensity: Float,
     colorArgb: Long? = null,
+    clipId: String? = null,
   ) {
-    val clip = targetClipForEffects()?.takeIf { it.isVideo } ?: return
+    // Use the same explicit target the panel will commit to; its fallback can differ
+    // from the current timeline selection (especially when an overlay is selected).
+    val clip = (if (clipId != null) mediaClip(clipId) else targetClipForEffects())
+      ?.takeIf { it.isVideo } ?: return
     val strength = intensity.coerceIn(0f, 1f)
     when (definition.processor) {
       com.example.engine.effects.master.EffectProcessorKind.POSE_MESH_WARP -> {
@@ -3589,7 +3604,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         // Honest no-person detection: a mask/pose effect draws nothing without a detectable
         // person, so probe the anchor frame now and let the panel say so instead of leaving
         // the user with a silently unchanged preview.
-        launchBodyPresenceProbe(clip)
+        val previousDraft = com.example.engine.effects.master.BodyEffectsDraftRegistry.draftFor(clip.id, false)
+        if (previousDraft?.definition?.id != definition.id) launchBodyPresenceProbe(clip)
         com.example.engine.effects.BodyWarpRegistry.clearDraft()
         com.example.engine.effects.master.BodyEffectsDraftRegistry.set(
           com.example.engine.effects.master.BodyEffectsDraft(clip.id, definition, strength, colorArgb)
@@ -3619,11 +3635,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     runCatching { engineController.invalidateClip(clip.id) }
   }
 
+  /** Preview None without mutating the timeline; discard restores the committed effect. */
+  fun previewBodyNone(clipId: String?) {
+    val clip = clipId?.let { mediaClip(it) }?.takeIf { it.isVideo } ?: return
+    stopEffectAutoPreview()
+    resetBodyPresenceProbe()
+    com.example.engine.effects.BodyWarpRegistry.clearDraft()
+    com.example.engine.effects.master.BodyEffectsDraftRegistry.suppress(clip.id)
+    bodyDraftClipId = clip.id
+    playbackEngine.draftBodyPreviewActive = true
+    playbackEngine.notifyDraftEffectChanged()
+    runCatching { engineController.invalidateClip(clip.id) }
+  }
+
   /**
    * Ends the draft preview: X (discard) and the checkmark (commit hydrates the committed state)
    * both land here. The committed look is restored and the compositor re-evaluates its mode.
    */
   fun cancelBodyDraft() {
+    stopEffectAutoPreview()
     val clipId = bodyDraftClipId
     com.example.engine.effects.BodyWarpRegistry.clearDraft()
     com.example.engine.effects.master.BodyEffectsDraftRegistry.clear()
@@ -3711,7 +3741,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   ) {
     when (definition.category) {
       com.example.engine.effects.master.MasterEffectCategory.BODY ->
-        previewBodyDraft(definition, intensity, colorArgb)
+        previewBodyDraft(definition, intensity, colorArgb, clipId)
       com.example.engine.effects.master.MasterEffectCategory.VIDEO,
       com.example.engine.effects.master.MasterEffectCategory.PHOTO ->
         previewVideoEffectDraft(definition, intensity, colorArgb, clipId)
@@ -3739,10 +3769,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
    * playhead, the master clock and the compositor stay in their normal synchronized relationship.
    */
   private fun startEffectAutoPreview(windowStartMs: Long, windowMs: Long) {
+    // A preset change while already playing must not abandon a panel-owned playback job:
+    // keep its existing stop timer and do not seek/restart the transport.
+    if (timelineEngine.isPlaying.value || timelineEngine.isScrubbing.value) return
     effectAutoPreviewJob?.cancel()
     autoPreviewOwnsPlayback = false
     if (windowMs <= 0L) return
-    if (timelineEngine.isPlaying.value || timelineEngine.isScrubbing.value) return
     val engine = playbackEngine
     effectAutoPreviewJob = viewModelScope.launch {
       try {
@@ -3789,6 +3821,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       }
       _effectPreviewLoading.value = false
     }
+  }
+
+  /** Stop only transport playback started by this panel, never playback started by the user. */
+  private fun stopEffectAutoPreview() {
+    val pauseOwnedPlayback = autoPreviewOwnsPlayback && timelineEngine.isPlaying.value
+    cancelEffectPreviewRideAlong()
+    if (pauseOwnedPlayback) timelineEngine.pause()
   }
 
   /** Ends any tap-preview state (auto playback + loading) without touching the drafts themselves. */
@@ -6340,6 +6379,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   override fun onCleared() {
     super.onCleared()
     CropDraftRegistry.clearAll()
+    com.example.engine.effects.master.BodyEffectsDraftRegistry.clear()
     // The export must not outlive its ViewModel: viewModelScope dies here, so a still-running
     // export would burn GPU/codec resources on a dead coroutine and then DELETE the finished file
     // via the engine's cancellation handler. Cancel the job and the engine first, then release.

@@ -466,10 +466,18 @@ jobs:
           # kill) leaves nothing in the main log buffer and nothing in the result XML but "Test
           # instrumentation process crashed". The crash buffer, the tombstone list and the dropbox
           # crash entries are where the cause actually is.
-          adb logcat -b crash -d -v threadtime > device-diag/crash-buffer.txt 2>&1 || true
-          adb shell ls -l /data/tombstones > device-diag/tombstones.txt 2>&1 || true
-          adb shell dumpsys dropbox --print data_app_crash > device-diag/dropbox-crash.txt 2>&1 || true
-          adb shell dumpsys dropbox --print SYSTEM_TOMBSTONE >> device-diag/dropbox-crash.txt 2>&1 || true
+          # Every adb call below is bounded. The emulator-runner action owns the AVD and tears it
+          # down when its own step ends, so by the time this step runs the device is gone (or
+          # wedged mid-shutdown). Unbounded, one of these calls blocked for the rest of the job
+          # and the run was killed by the job's own `timeout-minutes: 90` - AFTER the
+          # instrumented tests had already passed - which is exactly how every recent branch
+          # (main included) ended up "cancelled" with "_no device report_". The diagnostics are
+          # best-effort: the real verdicts are the result XMLs copied below, which do not need
+          # a device.
+          timeout 120 adb logcat -b crash -d -v threadtime > device-diag/crash-buffer.txt 2>&1 || true
+          timeout 120 adb shell ls -l /data/tombstones > device-diag/tombstones.txt 2>&1 || true
+          timeout 120 adb shell dumpsys dropbox --print data_app_crash > device-diag/dropbox-crash.txt 2>&1 || true
+          timeout 120 adb shell dumpsys dropbox --print SYSTEM_TOMBSTONE >> device-diag/dropbox-crash.txt 2>&1 || true
           cp -f look-verification.txt look-internal.txt look-pull-status.txt device-diag/ 2>/dev/null || true
           cp -f gradle-exit.txt device-diag/ 2>/dev/null || true
           # The instrumented result XMLs are the only per-test verdicts; keep them even when the

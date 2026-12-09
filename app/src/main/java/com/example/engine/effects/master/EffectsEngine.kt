@@ -231,10 +231,39 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
     // single in-place intensity write. The sweep also clears the REMOVED legacy Body presets'
     // stale segments so deleted presets can never resurface on the timeline.
     val existing = timelineEngine.timeline.value.effectClips
-      .filter { it.targetClipId == clipId && (it.effectType in categoryEffectTypes(category) || it.effectType in MasterEffectRegistry.legacyBodyEffectTypes) }
+      .filter { it.targetClipId == clipId && (it.effectType in categoryEffectTypes(category) || MasterEffectRegistry.isRemovedBodyType(it.effectType)) }
     val sameType = existing.firstOrNull { it.effectType == type }
     if (sameType != null) {
-      if (sameType.intensity != intensity || sameType.colorArgb != colorArgb) {
+      // Window REPAIR on re-commit: effects are independently movable timeline segments, so
+      // after the host clip was moved/trimmed/split the stored window can sit entirely OUTSIDE
+      // the clip's current bounds. The effect then evaluates nowhere (TimelineEvaluator needs
+      // the position inside BOTH the window and the visible target), while committedDefinition
+      // still reports the preset as committed — the exact "preset selected, toast shown,
+      // nothing renders" state, unrepairable because the panel disables the commit button when
+      // intensity/colour are unchanged. A re-commit that finds a fully-desynced window snaps it
+      // back to the clip's current bounds (the same 3-second rule as a fresh commit). A window
+      // that still OVERLAPS the clip is left alone: that is a deliberate user placement.
+      val bounds = clipBounds(clipId)
+      val desyncedWindow = if (bounds != null) {
+        val (clipStartMs, clipDurationMs) = bounds
+        val clipEndMs = clipStartMs + clipDurationMs
+        val windowEndMs = sameType.timelineStartMs + sameType.durationMs
+        sameType.timelineStartMs >= clipEndMs || windowEndMs <= clipStartMs
+      } else false
+      if (desyncedWindow && bounds != null) {
+        val (startMs, clipDurationMs) = bounds
+        val durationMs = if (category == MasterEffectCategory.BODY) {
+          minOf(BODY_EFFECT_MAX_DURATION_MS, clipDurationMs).coerceAtLeast(0L)
+        } else {
+          clipDurationMs
+        }
+        Log.i(TAG, "EffectClip window repaired on re-commit: clip=${clipId.take(8)} " +
+          "old=${sameType.timelineStartMs}..${sameType.timelineStartMs + sameType.durationMs}ms " +
+          "new=$startMs..${startMs + durationMs}ms")
+        timelineEngine.updateEffectClip(
+          sameType.copy(timelineStartMs = startMs, durationMs = durationMs, intensity = intensity, colorArgb = colorArgb)
+        )
+      } else if (sameType.intensity != intensity || sameType.colorArgb != colorArgb) {
         timelineEngine.updateEffectClip(sameType.copy(intensity = intensity, colorArgb = colorArgb))
       }
       existing.filter { it.id != sameType.id }.forEach { stale ->
@@ -280,7 +309,7 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
   private fun removeAllCategoryEffectClips(clipId: String, category: MasterEffectCategory) {
     val known = categoryEffectTypes(category)
     timelineEngine.timeline.value.effectClips
-      .filter { it.targetClipId == clipId && (it.effectType in known || it.effectType in MasterEffectRegistry.legacyBodyEffectTypes) }
+      .filter { it.targetClipId == clipId && (it.effectType in known || MasterEffectRegistry.isRemovedBodyType(it.effectType)) }
       .forEach { timelineEngine.deleteEffectClip(it.id) }
   }
 

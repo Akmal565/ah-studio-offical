@@ -86,9 +86,20 @@ object BodyEffectsDraftRegistry {
   private data class State(val clipId: String, val draft: BodyEffectsDraft?)
   @Volatile private var state: State? = null
 
+  /** Remote lineage's draft-change hook: invoked on every set/suppress/clear. */
   @Volatile var onDraftChanged: (() -> Unit)? = null
 
+  /**
+   * Monotonic counter of user selections. Bumped on every [set]; read by the render params so
+   * the GPU stages can distinguish "the user tapped a preset again" (re-arm failure latches,
+   * fresh retry) from "the same selection keeps rendering". Volatile: written from the UI
+   * thread, read from the GL thread.
+   */
+  @Volatile var selectionEpoch: Long = 0
+    private set
+
   fun set(d: BodyEffectsDraft) {
+    selectionEpoch += 1
     state = State(d.clipId, d)
     onDraftChanged?.invoke()
   }
@@ -138,7 +149,23 @@ object BodyPoseOverlaySpec {
   fun confidenceGate(kind: BodyPoseOverlayKind, pose: BodyPose): Float? = when (kind) {
     BodyPoseOverlayKind.FLAME_EYES, BodyPoseOverlayKind.LIGHTNING_EYES ->
       if (pose.leftEye != null || pose.rightEye != null) 0f else null
-    else -> if (pose.confidence >= 0.35f) 0.35f else null
+    else -> when {
+      // The torso anchor set is the ENTRY condition: without both shoulders there is no
+      // credible frame of reference for any torso-drawn overlay, regardless of how high
+      // BlazePose scores the frame — a legs-only close-up (no shoulders, confidence 0.5)
+      // used to slip through the plain confidence branch and draw from knee/ankle guesses.
+      pose.leftShoulder != null && pose.rightShoulder != null -> when {
+        pose.confidence >= 0.35f -> 0.35f
+        // CROPPED-FRAMING fallback: BlazePose reports knees/ankles with a conservative
+        // inFrameLikelihood, so a torso/two-shoulder close-up (a very common talking-head or
+        // half-body shot) scored 2/8 = 0.25 and EVERY torso-drawn overlay silently rendered
+        // nothing while the panel showed the preset as selected. Accept the pose with a
+        // lowered gate (0.25 = the confidence a shoulders-only pose carries): the canvas
+        // draws only the joints that are actually present.
+        else -> 0.25f
+      }
+      else -> null
+    }
   }
 
   /**

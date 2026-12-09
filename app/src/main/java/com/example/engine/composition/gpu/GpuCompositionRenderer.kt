@@ -20,6 +20,7 @@ import com.example.engine.ai.cutout.SubjectMaskWorker
 import com.example.engine.ai.cutout.CutoutStatus
 import com.example.engine.crop.CropRenderTransformResolver
 import com.example.engine.crop.resolvedCropForPresentation
+import com.example.engine.crop.resolvedCropOf
 import com.example.engine.composition.ChromaKeyResolver
 import com.example.engine.composition.CompositionLookResolver
 import com.example.engine.composition.ComposedFrame
@@ -1804,7 +1805,12 @@ class GpuCompositionRenderer(private val context: Context) {
     if (clipId == null || BodyEffectsDraftRegistry.suppressesFor(clipId, blocking)) return null
     BodyEffectsDraftRegistry.draftFor(clipId, blocking)?.let { draft ->
       val mode = draft.definition.maskMode ?: return null
-      return BodyMaskFxStage.Params(mode, draft.colorArgb ?: draft.definition.defaultColorArgb, draft.intensity)
+      // The draft's selection epoch flows into the stage so a RE-TAP of the same preset
+      // re-arms its 3-strike GL latch (the epoch advances on every user selection).
+      return BodyMaskFxStage.Params(
+        mode, draft.colorArgb ?: draft.definition.defaultColorArgb, draft.intensity,
+        selectionEpoch = BodyEffectsDraftRegistry.selectionEpoch,
+      )
     }
     val composed = frame.activeEffects.firstOrNull {
       (it.clip.targetClipId == null || it.clip.targetClipId == clipId) &&

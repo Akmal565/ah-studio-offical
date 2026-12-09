@@ -16,3 +16,6 @@ __pycache__/
 
 # Android native build intermediates (CMake/NDK)
 .cxx/
+
+# Local secrets — never commit
+.env

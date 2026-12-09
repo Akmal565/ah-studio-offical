@@ -9,6 +9,7 @@ import com.example.engine.effects.ml.AdvancedBitmapDeformer
 import com.example.engine.effects.ml.AdvancedHumanAnalysis
 import com.example.engine.crop.CropRenderTransformResolver
 import com.example.engine.crop.resolvedCropForPresentation
+import com.example.engine.crop.resolvedCropOf
 import com.example.engine.text.TextLayerRenderer
 import kotlin.math.abs
 import kotlin.math.max

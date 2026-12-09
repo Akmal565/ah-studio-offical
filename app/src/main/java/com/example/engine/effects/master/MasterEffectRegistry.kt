@@ -203,6 +203,18 @@ object MasterEffectRegistry {
     EffectType.BODY_PARTICLE_TRAIL,
   )
 
+  /**
+   * True for every REMOVED body effect type: the enumerated legacy list above PLUS the ancient
+   * `VFX_BODY_*` catalog codes. The VFX_BODY_* family (fixed screen-centre ovals/lines drawn by
+   * VfxCatalogRenderer.renderBody — decorative fake-coordinate shapes with no person tracking)
+   * has no UI path that can create it anymore, but old projects may still carry its segments;
+   * without the sweep those segments evaluated through the procedural-overlay route and drew
+   * exactly the "fake body effect" class this feature was cleaned of. The stale-segment sweep
+   * (commit + project-load hydration) must use THIS predicate, not the bare list.
+   */
+  fun isRemovedBodyType(type: EffectType): Boolean =
+    type in legacyBodyEffectTypes || type.name.startsWith("VFX_BODY_")
+
   // ---------------------------------------------------------------------------------------------
   // AI EFFECTS — only genuinely available, verified implementations. The on-device subject
   // matting runs with no backend configured; anything cloud-based is NOT registered and the

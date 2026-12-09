@@ -198,11 +198,6 @@ object EffectThumbnailPipeline {
     }
   }
 
-  /** Removes every cached thumbnail of [presetId] (only that preset re-renders next time). */
-  fun invalidatePreset(context: Context, presetId: String) {
-    Store.invalidate(context.applicationContext, presetId)
-  }
-
   /** Test seam: the production cache-load path, including the blank-entry self-heal guard. */
   internal fun loadCachedForTest(context: Context, key: String): RenderedThumb? =
     Store.load(context.applicationContext, key)
@@ -868,16 +863,6 @@ object EffectThumbnailPipeline {
       } catch (t: Throwable) {
         Log.w(TAG, "Thumbnail encode failed: ${t.message}")
         null
-      }
-    }
-
-    fun invalidate(context: Context, presetId: String) {
-      val root = root(context)
-      root.listFiles()?.forEach { entry ->
-        val meta = File(entry, "meta.txt")
-        if (meta.exists() && meta.readText().lineFirst("preset") == presetId) {
-          entry.deleteRecursively()
-        }
       }
     }
 

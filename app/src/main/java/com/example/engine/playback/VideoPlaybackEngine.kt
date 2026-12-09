@@ -123,6 +123,15 @@ class VideoPlaybackEngine(
     private const val PLAYABLE_PROBE_THROTTLE_MS = 1_200L
 
     /**
+     * Minimum gap between two TRACKING-DATA force-recovery attempts (see
+     * [onFreshTrackingDataForPreview]). Fresh masks/poses land at the segmentation cadence
+     * (100-500ms); without a floor, a permanently broken compositor would re-attempt activation
+     * at that cadence and ping-pong the preview between the player and compositor paths. 2s is
+     * slower than the transient cooldown and keeps the ping-pong bounded and readable.
+     */
+    private const val TRACKING_RECOVERY_MIN_INTERVAL_MS = 2_000L
+
+    /**
      * Player-path presentation recovery after a compositor exit (deleted effect, look removal):
      * [PLAYER_PRESENTATION_RECOVERY_ATTEMPTS] passes every [PLAYER_PRESENTATION_RECOVERY_DELAY_MS],
      * each pass re-binding the surface when needed and forcing one paused-frame present. The
@@ -208,6 +217,8 @@ class VideoPlaybackEngine(
   private var compositorWatchBaseline = 0L
   private var compositorSelfRetryJob: Job? = null
   private var compositorSelfRetries = 0
+  /** Floor clock of the tracking-data force recovery (see [onFreshTrackingDataForPreview]). */
+  private var lastForcedTrackingRecoveryAtMs = 0L
   /** Steady-state playback watchdog: fires the player fallback when a PLAYING compositor stops presenting. */
   private var compositorPlaybackStallJob: Job? = null
   @Volatile private var lastCompositorStallBaseline = 0L
@@ -324,8 +335,50 @@ class VideoPlaybackEngine(
    * render generation and a paused preview would keep showing the previous draft forever.
    */
   fun notifyDraftEffectChanged() {
+    // A fresh user action deserves a fresh recovery budget and a fresh decode attempt.
+    // compositorSelfRetries is per-FAILURE-STREAK, but the streak had no notion of "the user
+    // tried something new": a budget exhausted by earlier failures (a cold-start decode miss,
+    // a contended codec slot) stayed exhausted for the rest of the session, so later preset
+    // taps could never re-arm the bounded self-retry. The tap IS the retry signal.
+    compositorSelfRetries = 0
+    // A clip blacklisted during an earlier cold-start failure must be re-probed NOW: the
+    // media stack is warm by the time the user picks a preset, and the passive 10s expiry
+    // otherwise keeps every tap on the plain-player path (no GPU effect can draw there).
+    compositor?.reprobeUndecodable()
     refreshCompositorMode()
     repaintPausedPreview()
+  }
+
+  /**
+   * One bounded, evidence-driven compositor recovery when FRESH tracking data (a person mask
+   * or a pose detection) lands while the compositor is inactive. The mask/pose repaint hooks
+   * (installBodyMaskReadyHook / ClipBodyTracker.onPoseDetected) used to loop into a no-op when
+   * the activation retry budget was exhausted: the fresh data sat unused while the panel kept
+   * showing the preset as selected. Bounded by [TRACKING_RECOVERY_MIN_INTERVAL_MS] and by
+   * requiring an actual reason to compose (a live draft or a project that needs the compositor)
+   * — never a refresh loop.
+   */
+  fun onFreshTrackingDataForPreview() {
+    if (_compositorActive.value) return
+    val requiresComposition = PreviewCompositionPolicy.requiresCompositor(
+      currentTimeline,
+      cropDraftActive = hasVisibleCropDraft()
+    ) || draftBodyPreviewActive || draftVideoEffectActive || lookFallbackActive
+    if (!requiresComposition) return
+    val now = SystemClock.elapsedRealtime()
+    if (now - lastForcedTrackingRecoveryAtMs < TRACKING_RECOVERY_MIN_INTERVAL_MS) return
+    lastForcedTrackingRecoveryAtMs = now
+    Log.i(TAG, "Fresh tracking data landed while the compositor is inactive - forcing one recovery attempt")
+    com.example.diagnostics.CrashReport.breadcrumb("preview: tracking data -> forced compositor recovery")
+    // Only a TRANSIENT failure is worth clearing on fresh evidence; a REAL failure (playback
+    // stall) keeps its 5s cooldown so a device that cannot composite under load is not hammered.
+    if (compositorFailed && compositorFailedTransient) {
+      compositorFailed = false
+      compositorFailedTransient = false
+    }
+    if (!CompositorActivationPolicy.canSelfRetry(compositorSelfRetries)) compositorSelfRetries = 0
+    refreshCompositorMode()
+    if (!_compositorActive.value) repaintPausedPreview()
   }
 
   private fun hasVisibleCropDraft(): Boolean = currentTimeline.visibleMediaClips().any { clip ->

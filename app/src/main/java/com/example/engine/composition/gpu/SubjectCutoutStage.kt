@@ -753,6 +753,14 @@ class SubjectCutoutStage {
           // in the previous frame's mask would lag the subject by a frame for no flicker benefit.
           uploadMask(slot, pixels, bucket, blocking = true, keyUs = frameKeyUs)
           publishWork(clipId, slot)
+        } else if (bytes == null) {
+          // A GL readback error is NOT a model failure — without the distinction the latch
+          // reported reason=null and the panel showed an unexplained red chip.
+          SubjectMaskWorker.reportExternalFailure("Person-mask readback failed (GL error); retrying.")
+          Log.w(TAG, "Blocking mask readback failed for clip=$clipId (GL error)")
+          noteFailure()
+        } else if (SubjectMaskWorker.lastFailureWasEmptyFrame) {
+          consecutiveFailures.set(0)
         } else {
           noteFailure()
         }
@@ -1001,7 +1009,18 @@ class SubjectCutoutStage {
     epoch: Int,
     frameKeyUs: Long
   ) {
-    val bytes = readBack(slot, srcTex, aspect) ?: return
+    val bytes = readBack(slot, srcTex, aspect)
+    if (bytes == null) {
+      // Silent-drop repair: the readback used to return with no log, no failure record and no
+      // inFlight flag — during PLAYBACK the next frame retried naturally, but a PAUSED preview
+      // had nothing left to trigger a retry, so the fresh mask never landed and the mask-based
+      // effect stayed invisible with zero explanation. Count the strike with a real reason so
+      // the latch (and its honest chip) can fire instead.
+      Log.w(TAG, "Async mask readback failed for clip=$clipId (GL error)")
+      SubjectMaskWorker.reportExternalFailure("Person-mask readback failed (GL error); retrying.")
+      noteFailure()
+      return
+    }
     val (aw, ah) = analysisSize(aspect)
     slot.inFlight.set(true)
     slot.lastRequestNs = System.nanoTime()
@@ -1034,6 +1053,19 @@ class SubjectCutoutStage {
           consecutiveFailures.set(0)
           slot.pending.set(SubjectMaskResult(pixels, bucket, epoch, motionUvPerUs, frameKeyUs))
           SubjectCutoutRegistry.onMaskReady?.invoke(clipId)
+          // A success proves the model WORKS: demote a stale UNAVAILABLE latch (a 3-strike from
+          // an earlier transient storm) so the panels' red chip matches reality. Without this
+          // the chip stayed red forever after one bad stretch — requestAsync refuses to publish
+          // WORKING while UNAVAILABLE is latched, and only a clip-key-set change or the manual
+          // Retry cleared it, even though masks had been rendering the whole time.
+          if (SubjectCutoutRegistry.status.value == CutoutStatus.UNAVAILABLE && SubjectMaskWorker.isAvailable) {
+            SubjectCutoutRegistry.setStatus(CutoutStatus.IDLE)
+          }
+        } else if (SubjectMaskWorker.lastFailureWasEmptyFrame) {
+          // "No person on this frame" is a CORRECT model verdict, not a failure: it must not
+          // accumulate toward the 3-strike UNAVAILABLE latch (the person can walk back into
+          // frame), and the UI reports the condition through the person-presence channel.
+          consecutiveFailures.set(0)
         } else {
           noteFailure()
         }
@@ -1061,6 +1093,10 @@ class SubjectCutoutStage {
   }
 
   private fun noteFailure() {
+    // While the startup probe is still Checking, analyse() returns null with "still
+    // initializing" — three preview frames (~100ms apart) used to latch UNAVAILABLE before
+    // the model had its first real chance. That state is not a failure: skip the strike.
+    if (SubjectMaskWorker.isProbeChecking) return
     if (consecutiveFailures.incrementAndGet() >= MAX_FAILURES) {
       // Report the real reason (model missing, timeout, decode failure) so the panel can tell the user
       // what to do instead of only greying the switch out.

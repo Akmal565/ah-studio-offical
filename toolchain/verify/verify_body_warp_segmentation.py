@@ -31,7 +31,7 @@ check("slot.maskKeyUs" in cutout and "SubjectMaskFrameCache.put(" in cutout,
       "the cutout stage shares the real mask timestamp and pixels")
 check("subjectCutoutStage.ensureMask(" in renderer,
       "the main body-warp path requests segmentation even when background removal is off")
-check("MASK_REUSE_TOLERANCE_US = 50_000L" in body,
+check("MASK_REUSE_TOLERANCE_US = 400_000L" in body,
       "mask reuse is bounded so stale/seeked mattes disable body deformation")
 check("closestMaskIsReusedOnlyWithinTheRequestedTimeWindow" in cache_test and
       "masksNeverCrossClipBoundariesAndExactLookupHasNoTolerance" in cache_test,

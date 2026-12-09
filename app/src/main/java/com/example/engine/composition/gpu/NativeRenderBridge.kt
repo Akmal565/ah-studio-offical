@@ -18,7 +18,17 @@ data class NativeLayer(
   val isExternal: Boolean = false,
   /** Preserve the processed RGBA texture's alpha (mask, letterbox, opacity or cutout) in the
    * Kotlin compositor. Native FS2D already does; only raw video input needs alpha normalization. */
-  val preserveAlpha: Boolean = false
+  val preserveAlpha: Boolean = false,
+  /**
+   * Inverse 3x3 plane homography (nine column-major floats) of a cropped overlay's original
+   * output-frame quad. The Kotlin compositor uses it to prevent the transformed image spilling
+   * beyond the PIP bounds;
+   * [cropSourceInsets] separately masks source pixels outside the selected crop window. Cropped
+   * layers bypass native composition until it supports both per-layer contracts.
+   */
+  val cropClipFrameInverseMatrix: FloatArray? = null,
+  /** Source-window mask in normalized top-down insets: left, top, right, bottom. Kotlin-only. */
+  val cropSourceInsets: FloatArray? = null
 )
 
 object NativeRenderBridge {

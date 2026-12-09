@@ -239,6 +239,37 @@ class VideoCompositionEngine(private val context: Context) {
         // so a faded clip does not jump back to full strength during the transition.
         // The shader path blends both clips; this matches that motion for the bitmap in hand.
         val baseAlpha = paint.alpha
+        fun drawMainBitmapWithCrop() {
+          val sourceCrop = resolvedCropOf(clip, includeDrafts = includeCropDrafts)
+            ?.takeIf { !it.isFullFrame }
+          if (sourceCrop == null) {
+            canvas.drawBitmap(mainBitmap, matrix, paint)
+            return
+          }
+          val crop = sourceCrop.normalized()
+          val cropCorners = floatArrayOf(
+            mainBitmap.width * crop.left,
+            mainBitmap.height * crop.top,
+            mainBitmap.width * (1f - crop.right),
+            mainBitmap.height * crop.top,
+            mainBitmap.width * (1f - crop.right),
+            mainBitmap.height * (1f - crop.bottom),
+            mainBitmap.width * crop.left,
+            mainBitmap.height * (1f - crop.bottom)
+          )
+          matrix.mapPoints(cropCorners)
+          val cropPath = Path().apply {
+            moveTo(cropCorners[0], cropCorners[1])
+            lineTo(cropCorners[2], cropCorners[3])
+            lineTo(cropCorners[4], cropCorners[5])
+            lineTo(cropCorners[6], cropCorners[7])
+            close()
+          }
+          canvas.save()
+          canvas.clipPath(cropPath)
+          canvas.drawBitmap(mainBitmap, matrix, paint)
+          canvas.restore()
+        }
         if (frame.activeTransition != null) {
           val tr = frame.activeTransition
           val incoming = clip?.id == tr.clipAfter.id
@@ -259,10 +290,10 @@ class VideoCompositionEngine(private val context: Context) {
               pose.clipEnd * canvasWidth,
               canvasHeight.toFloat()
             )
-            canvas.drawBitmap(mainBitmap, matrix, paint)
+            drawMainBitmapWithCrop()
             canvas.restore()
           } else {
-            canvas.drawBitmap(mainBitmap, matrix, paint)
+            drawMainBitmapWithCrop()
           }
           if (pose.flash > 0.01f) {
             val flashPaint = Paint().apply {
@@ -272,7 +303,7 @@ class VideoCompositionEngine(private val context: Context) {
             canvas.drawRect(0f, 0f, canvasWidth.toFloat(), canvasHeight.toFloat(), flashPaint)
           }
         } else {
-          canvas.drawBitmap(mainBitmap, matrix, paint)
+          drawMainBitmapWithCrop()
         }
       }
     }
@@ -304,14 +335,20 @@ class VideoCompositionEngine(private val context: Context) {
         val overlayScaleX = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleX * overlayClip.cropScale * 0.5f * overlayFlipX
         val overlayScaleY = (canvasWidth.toFloat() / overlayBitmap.width) * composedOverlay.scaleY * overlayClip.cropScale * 0.5f * overlayFlipY
         overlayMatrix.postScale(overlayScaleX, overlayScaleY)
-        resolvedCropOf(overlayClip, includeDrafts = includeCropDrafts)?.let { crop ->
+        // This is the fixed crop-output frame. The crop transform can enlarge and translate the
+        // source picture, so clipping to this original target quad is what hides pixels outside
+        // the selected crop instead of letting the expanded image leak beyond the overlay.
+        val baseOverlayMatrix = Matrix(overlayMatrix)
+        val crop = resolvedCropOf(overlayClip, includeDrafts = includeCropDrafts)
+          ?.takeIf { !it.isFullFrame }
+        crop?.let { settings ->
           val baseHalf = CropRenderTransformResolver.rotatedPhysicalHalfExtents(
             overlayBitmap.width * kotlin.math.abs(overlayScaleX) * 0.5f,
             overlayBitmap.height * kotlin.math.abs(overlayScaleY) * 0.5f,
             overlayRotation
           )
           val cropTransform = CropRenderTransformResolver.resolve(
-            crop = crop,
+            crop = settings,
             baseHalfWidthPx = baseHalf.first,
             baseHalfHeightPx = baseHalf.second,
             currentHalfWidthPx = baseHalf.first,
@@ -331,6 +368,7 @@ class VideoCompositionEngine(private val context: Context) {
         val targetX = (canvasWidth / 2f) + (composedOverlay.posX * canvasWidth / 2f)
         val targetY = (canvasHeight / 2f) + (composedOverlay.posY * canvasHeight / 2f)
         overlayMatrix.postTranslate(targetX, targetY)
+        baseOverlayMatrix.postTranslate(targetX, targetY)
 
         val overlayPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
         overlayPaint.alpha = (composedOverlay.opacity * 255).toInt().coerceIn(0, 255)
@@ -344,7 +382,51 @@ class VideoCompositionEngine(private val context: Context) {
           else -> overlayPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_OVER)
         }
 
-        canvas.drawBitmap(overlayBitmap, overlayMatrix, overlayPaint)
+        if (crop != null) {
+          val frameCorners = floatArrayOf(
+            0f, 0f,
+            overlayBitmap.width.toFloat(), 0f,
+            overlayBitmap.width.toFloat(), overlayBitmap.height.toFloat(),
+            0f, overlayBitmap.height.toFloat()
+          )
+          baseOverlayMatrix.mapPoints(frameCorners)
+          val framePath = Path().apply {
+            moveTo(frameCorners[0], frameCorners[1])
+            lineTo(frameCorners[2], frameCorners[3])
+            lineTo(frameCorners[4], frameCorners[5])
+            lineTo(frameCorners[6], frameCorners[7])
+            close()
+          }
+          // The transformed bitmap still contains unselected pixels. Clip to the selected source
+          // rectangle as well as the crop-free target frame; FIT intentionally leaves any unused
+          // part of the target transparent so the project canvas or lower layer shows through.
+          val normalizedCrop = crop.normalized()
+          val cropCorners = floatArrayOf(
+            overlayBitmap.width * normalizedCrop.left,
+            overlayBitmap.height * normalizedCrop.top,
+            overlayBitmap.width * (1f - normalizedCrop.right),
+            overlayBitmap.height * normalizedCrop.top,
+            overlayBitmap.width * (1f - normalizedCrop.right),
+            overlayBitmap.height * (1f - normalizedCrop.bottom),
+            overlayBitmap.width * normalizedCrop.left,
+            overlayBitmap.height * (1f - normalizedCrop.bottom)
+          )
+          overlayMatrix.mapPoints(cropCorners)
+          val cropPath = Path().apply {
+            moveTo(cropCorners[0], cropCorners[1])
+            lineTo(cropCorners[2], cropCorners[3])
+            lineTo(cropCorners[4], cropCorners[5])
+            lineTo(cropCorners[6], cropCorners[7])
+            close()
+          }
+          canvas.save()
+          canvas.clipPath(framePath)
+          canvas.clipPath(cropPath)
+          canvas.drawBitmap(overlayBitmap, overlayMatrix, overlayPaint)
+          canvas.restore()
+        } else {
+          canvas.drawBitmap(overlayBitmap, overlayMatrix, overlayPaint)
+        }
       }
     }
 

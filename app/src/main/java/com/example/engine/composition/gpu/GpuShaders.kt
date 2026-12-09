@@ -16,10 +16,13 @@ object GpuShaders {
     attribute vec4 aPosition;
     attribute vec4 aTextureCoord;
     varying vec2 vTextureCoord;
+    varying vec2 vLayerPosition;
     
     void main() {
       gl_Position = uMVPMatrix * aPosition;
       vTextureCoord = (uTexMatrix * aTextureCoord).xy;
+      // Crop in the source quad's own coordinates, independent of texture orientation/matrices.
+      vLayerPosition = aPosition.xy;
     }
   """
 
@@ -38,6 +41,7 @@ object GpuShaders {
     attribute vec4 aPosition;
     attribute vec4 aTextureCoord;
     varying vec2 vTextureCoord;
+    varying vec2 vLayerPosition;
 
     void main() {
       vec4 p = uMVPMatrix * aPosition;
@@ -47,6 +51,7 @@ object GpuShaders {
       warped.xy += uRowQuad * ys * ys * p.w;
       gl_Position = uOuterMatrix * warped;
       vTextureCoord = (uTexMatrix * aTextureCoord).xy;
+      vLayerPosition = aPosition.xy;
     }
   """
 
@@ -61,7 +66,18 @@ object GpuShaders {
     return """
       $extensionHeader
       varying vec2 vTextureCoord;
+      varying vec2 vLayerPosition;
       uniform $samplerType uTexture;
+      // Source-window crop mask. Insets use top-down normalized source coordinates and are tested
+      // against the layer quad (not texture UVs, which may be vertically transformed).
+      uniform float uCropWindowEnabled;
+      uniform vec4 uCropWindowInsets; // left, top, right, bottom
+      // Optional overlay crop-frame clip. The image may be translated/zoomed so the selected
+      // source window fills its target, but pixels beyond the original target frame must remain
+      // transparent instead of leaking outside the PIP bounds.
+      uniform float uCropClipEnabled;
+      uniform mat3 uCropFrameInverseMatrix;
+      uniform vec2 uCropClipViewport;
       
       // Opacity
       uniform float uOpacity;
@@ -443,7 +459,30 @@ object GpuShaders {
           color.rgb *= uOpacity;
         }
         color.a *= uOpacity;
-        
+
+        // Remove source pixels outside the selected crop rectangle before they can appear in the
+        // output. This is distinct from the overlay-frame clip below: in FIT mode the selected
+        // source window is smaller than its output frame, so the unused area must reveal the canvas,
+        // not pixels from the unselected side of the original image.
+        if (uCropWindowEnabled > 0.5) {
+          vec2 sourceUv = vec2(vLayerPosition.x * 0.5 + 0.5, 0.5 - vLayerPosition.y * 0.5);
+          if (sourceUv.x < uCropWindowInsets.x || sourceUv.x > 1.0 - uCropWindowInsets.z ||
+              sourceUv.y < uCropWindowInsets.y || sourceUv.y > 1.0 - uCropWindowInsets.w) discard;
+        }
+
+        // Cropping changes the source layer's transform, but a PIP's output frame remains fixed.
+        // Map the current screen fragment back through the crop-free frame transform and discard
+        // any texels outside that original quad. The inverse is a 2D plane homography, so this also
+        // handles the perspective divide used by Perspective3D.apply3D without relying on depth.
+        if (uCropClipEnabled > 0.5) {
+          vec2 screen = (gl_FragCoord.xy / max(uCropClipViewport, vec2(1.0))) * 2.0 - 1.0;
+          vec3 frameLocal = uCropFrameInverseMatrix * vec3(screen, 1.0);
+          if (abs(frameLocal.z) < 0.000001) discard;
+          vec2 framePoint = frameLocal.xy / frameLocal.z;
+          if (framePoint.x < -1.0001 || framePoint.x > 1.0001 ||
+              framePoint.y < -1.0001 || framePoint.y > 1.0001) discard;
+        }
+
         gl_FragColor = color;
       }
     """

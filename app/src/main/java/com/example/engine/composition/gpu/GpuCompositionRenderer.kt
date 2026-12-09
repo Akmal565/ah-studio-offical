@@ -423,6 +423,14 @@ class GpuCompositionRenderer(private val context: Context) {
   private class MainGeometry(val placement: FaceWarpMapper.Placement, val opacity: Float)
   private var mainGeometry: MainGeometry? = null
 
+  /** Overlay placement and the two crop bounds: selected source window + crop-free target frame. */
+  private data class OverlayDrawTransform(
+    val matrix: FloatArray,
+    val placement: FloatArray?,
+    val cropClipFrameInverseMatrix: FloatArray?,
+    val cropSourceInsets: FloatArray?
+  )
+
   /**
    * Where the MAIN picture sits in the frame's UV space (`u0, v0, u1, v1`), recorded by the last
    * [processMainVideoTo2D] draw.
@@ -1019,8 +1027,8 @@ class GpuCompositionRenderer(private val context: Context) {
         val ovDraw = overlayDrawMatrix(
           overlay, isOvOes, viewportWidth, viewportHeight, includeCropDrafts
         )
-        val ovMatrix = ovDraw?.first
-        val ovPlacement = ovDraw?.second
+        val ovMatrix = ovDraw.matrix
+        val ovPlacement = ovDraw.placement
 
         // Background removal for PIP / overlay clips. The overlay texture is the clip's raw frame
         // (rotation is applied later by the layer matrix), so analyse it with its raw aspect and
@@ -1074,7 +1082,9 @@ class GpuCompositionRenderer(private val context: Context) {
             blendMode = mapBlendMode(overlay.blendMode),
             useCustomMatrix = true,
             transformMatrix = ovMatrix,
-            preserveAlpha = true // Processed RGBA: retain PNG, key and matte transparency.
+            preserveAlpha = true, // Processed RGBA: retain PNG, key and matte transparency.
+            cropClipFrameInverseMatrix = ovDraw.cropClipFrameInverseMatrix,
+            cropSourceInsets = ovDraw.cropSourceInsets
           )
           nativeLayers.add(overlayLayer)
         }
@@ -1257,6 +1267,11 @@ class GpuCompositionRenderer(private val context: Context) {
     // or a transparent chroma key. Otherwise it starts opaque black, which is the safe fallback for
     // an MP4 encode if the canvas layer could not be built.
     val canvasIsTransparent = canvasBackgroundColor == null || ProjectBackground.isTransparent(canvasBackgroundColor)
+    // Native FS2D does not yet expose either crop-window or crop-frame clip uniforms. Keep cropped
+    // overlays on the Kotlin path so the selected source and fixed PIP bounds agree in preview/export.
+    val hasCroppedOverlay = nativeLayers.any {
+      it.cropClipFrameInverseMatrix != null || it.cropSourceInsets != null
+    }
     fun composeOnce(): Pair<Int, String?> {
       fboA.setup(viewportWidth, viewportHeight)
       fboA.bind()
@@ -1274,7 +1289,7 @@ class GpuCompositionRenderer(private val context: Context) {
 
       // The native compositor only draws into its own offscreen target between begin/end; without
       // beginOffscreen it paints framebuffer 0 and endOffscreen() returns an empty texture (black output).
-      if (nativeHandle != 0L && nativeCompositorEnabled) {
+      if (nativeHandle != 0L && nativeCompositorEnabled && !hasCroppedOverlay) {
         nativeAttempted = true
         if (NativeRenderBridge.beginOffscreen(nativeHandle)) {
           NativeRenderBridge.renderFrame(nativeHandle, nativeLayers)
@@ -1648,6 +1663,11 @@ class GpuCompositionRenderer(private val context: Context) {
     val uChromaEnabledHandle = uniforms.location("uChromaEnabled")
     val uBlurHandle = uniforms.location("uBlur")
     val uEffectParamHandle = uniforms.location("uEffectParam")
+    val uCropClipEnabledHandle = uniforms.location("uCropClipEnabled")
+    val uCropFrameInverseHandle = uniforms.location("uCropFrameInverseMatrix")
+    val uCropClipViewportHandle = uniforms.location("uCropClipViewport")
+    val uCropWindowEnabledHandle = uniforms.location("uCropWindowEnabled")
+    val uCropWindowInsetsHandle = uniforms.location("uCropWindowInsets")
 
     if (uBrightnessHandle >= 0) GLES20.glUniform1f(uBrightnessHandle, 0f)
     if (uContrastHandle >= 0) GLES20.glUniform1f(uContrastHandle, 1f)
@@ -1679,6 +1699,11 @@ class GpuCompositionRenderer(private val context: Context) {
     // Fix #1 (REMOVE_BG_OVERLAY_AUDIT_2026-11-18.md, defect P1): per-layer flag that lets an
     // overlay cutout's matte alpha through the program2D "video frames arrive with A=0" override.
     val uPreserveAlphaHandle = uniforms.location("uPreserveAlpha")
+    if (uCropClipViewportHandle >= 0) {
+      GLES20.glUniform2f(uCropClipViewportHandle, viewportWidth.toFloat(), viewportHeight.toFloat())
+    }
+    if (uCropClipEnabledHandle >= 0) GLES20.glUniform1f(uCropClipEnabledHandle, 0f)
+    if (uCropWindowEnabledHandle >= 0) GLES20.glUniform1f(uCropWindowEnabledHandle, 0f)
 
     for (layer in sortedLayers) {
       // Always blend. Disabling blend on the first video layer wrote its RGB even when the
@@ -1708,6 +1733,21 @@ class GpuCompositionRenderer(private val context: Context) {
       // default (0) keeps the historical "video frames arrive with A=0" override intact.
       if (uPreserveAlphaHandle >= 0) {
         GLES20.glUniform1f(uPreserveAlphaHandle, if (layer.preserveAlpha) 1f else 0f)
+      }
+      val cropClipInverse = layer.cropClipFrameInverseMatrix
+        ?.takeIf { it.size >= 9 }
+      if (cropClipInverse != null && uCropClipEnabledHandle >= 0 && uCropFrameInverseHandle >= 0) {
+        GLES20.glUniformMatrix3fv(uCropFrameInverseHandle, 1, false, cropClipInverse, 0)
+        GLES20.glUniform1f(uCropClipEnabledHandle, 1f)
+      } else if (uCropClipEnabledHandle >= 0) {
+        GLES20.glUniform1f(uCropClipEnabledHandle, 0f)
+      }
+      val cropInsets = layer.cropSourceInsets?.takeIf { it.size >= 4 }
+      if (cropInsets != null && uCropWindowEnabledHandle >= 0 && uCropWindowInsetsHandle >= 0) {
+        GLES20.glUniform4fv(uCropWindowInsetsHandle, 1, cropInsets, 0)
+        GLES20.glUniform1f(uCropWindowEnabledHandle, 1f)
+      } else if (uCropWindowEnabledHandle >= 0) {
+        GLES20.glUniform1f(uCropWindowEnabledHandle, 0f)
       }
 
       val mMatrix = FloatArray(16)
@@ -1739,6 +1779,8 @@ class GpuCompositionRenderer(private val context: Context) {
       checkDrawErrors("kotlinCompositorLayer", program2D, GLES20.GL_TEXTURE_2D, layer.textureId)
     }
 
+    if (uCropClipEnabledHandle >= 0) GLES20.glUniform1f(uCropClipEnabledHandle, 0f)
+    if (uCropWindowEnabledHandle >= 0) GLES20.glUniform1f(uCropWindowEnabledHandle, 0f)
     GLES20.glDisable(GLES20.GL_BLEND)
     return sortedLayers.isNotEmpty()
   }
@@ -1945,6 +1987,7 @@ class GpuCompositionRenderer(private val context: Context) {
     // On-screen half-extent of the picture (negative = mirrored), recorded for the clip-level matte.
     var fitScreenX = 1f
     var fitScreenY = 1f
+    var cropSourceWindow: CropSettings? = null
     // Per-clip Adjust / Video Quality override; project-wide values are the fallback.
     // CompositionLookResolver is the single implementation of that rule, shared with the overlays,
     // the transition sides and the export caller.
@@ -1991,6 +2034,7 @@ class GpuCompositionRenderer(private val context: Context) {
 
       Matrix.translateM(mvpMatrix, 0, clip.cropOffsetX + kf.posX, -(clip.cropOffsetY + kf.posY), 0f)
       val cropSettings = resolvedCropOf(clip, includeDrafts = includeCropDrafts)
+      cropSourceWindow = cropSettings?.takeIf { !it.isFullFrame }
       if (cropSettings != null) {
         val baseLocalX = if (isTransposed) screenFitY else screenFitX
         val baseLocalY = if (isTransposed) screenFitX else screenFitY
@@ -2126,6 +2170,22 @@ class GpuCompositionRenderer(private val context: Context) {
       preserveAlpha = !isOes && clip?.isVideo == false
     )
 
+    val uCropWindowEnabledHandle = uniforms.location("uCropWindowEnabled")
+    val uCropWindowInsetsHandle = uniforms.location("uCropWindowInsets")
+    val mainCrop = cropSourceWindow
+    if (mainCrop != null && uCropWindowEnabledHandle >= 0 && uCropWindowInsetsHandle >= 0) {
+      GLES20.glUniform4f(
+        uCropWindowInsetsHandle,
+        mainCrop.left,
+        mainCrop.top,
+        mainCrop.right,
+        mainCrop.bottom
+      )
+      GLES20.glUniform1f(uCropWindowEnabledHandle, 1f)
+    } else if (uCropWindowEnabledHandle >= 0) {
+      GLES20.glUniform1f(uCropWindowEnabledHandle, 0f)
+    }
+
     val scissorTransition = transitionClipStart >= 0f && transitionClipEnd > transitionClipStart
     if (scissorTransition) {
       val x = (transitionClipStart * viewportWidth).toInt().coerceIn(0, viewportWidth)
@@ -2150,6 +2210,9 @@ class GpuCompositionRenderer(private val context: Context) {
       }
     } finally {
       if (scissorTransition) GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+      // This GL program is reused for intermediate overlay copies and the final compositor; do not
+      // let one frame's main-clip crop mask leak into those unrelated draws.
+      if (uCropWindowEnabledHandle >= 0) GLES20.glUniform1f(uCropWindowEnabledHandle, 0f)
     }
     checkDrawErrors(
       site = "mainVideoTo2D",
@@ -2354,11 +2417,49 @@ class GpuCompositionRenderer(private val context: Context) {
   }
 
   /**
-   * The matrix an overlay layer is drawn with, plus the frame-to-picture affine its clip-level matte
-   * is resampled through. Returns null only when the clip cannot be placed at all.
+   * Inverts an MVP's planar x/y/w homography. A full 4x4 inverse fails for Perspective3D layers
+   * because the compositor intentionally drops clip-space z; crop-frame clipping only needs the
+   * inverse mapping from screen NDC back to the original z=0 layer quad.
+   */
+  private fun inversePlanarHomography(mvp: FloatArray): FloatArray? {
+    if (mvp.size < 16) return null
+    val a = mvp[0].toDouble()
+    val b = mvp[4].toDouble()
+    val c = mvp[12].toDouble()
+    val d = mvp[1].toDouble()
+    val e = mvp[5].toDouble()
+    val f = mvp[13].toDouble()
+    val g = mvp[3].toDouble()
+    val h = mvp[7].toDouble()
+    val i = mvp[15].toDouble()
+
+    val inv00 = e * i - f * h
+    val inv01 = c * h - b * i
+    val inv02 = b * f - c * e
+    val inv10 = f * g - d * i
+    val inv11 = a * i - c * g
+    val inv12 = c * d - a * f
+    val inv20 = d * h - e * g
+    val inv21 = b * g - a * h
+    val inv22 = a * e - b * d
+    val determinant = a * inv00 + b * inv10 + c * inv20
+    if (!determinant.isFinite() || kotlin.math.abs(determinant) < 1e-12) return null
+
+    // mat3 uniforms are column-major; the values above are the row-major adjugate.
+    val inverse = floatArrayOf(
+      (inv00 / determinant).toFloat(), (inv10 / determinant).toFloat(), (inv20 / determinant).toFloat(),
+      (inv01 / determinant).toFloat(), (inv11 / determinant).toFloat(), (inv21 / determinant).toFloat(),
+      (inv02 / determinant).toFloat(), (inv12 / determinant).toFloat(), (inv22 / determinant).toFloat()
+    )
+    return inverse.takeIf { values -> values.all { value -> value.isFinite() } }
+  }
+
+  /**
+   * The matrix an overlay layer is drawn with, its crop-free target-frame inverse (when cropped),
+   * and the frame-to-picture affine its clip-level matte is resampled through.
    *
-   * Both come from ONE evaluation, so the stored matte can never be placed with a different fit,
-   * scale, rotation or mirror than the one the pixels are actually drawn with.
+   * These all come from ONE evaluation, so the stored matte and the crop clip can never be placed
+   * with a different fit, scale, rotation or mirror than the pixels actually use.
    */
   private fun overlayDrawMatrix(
     overlay: ComposedOverlay,
@@ -2366,7 +2467,7 @@ class GpuCompositionRenderer(private val context: Context) {
     viewportWidth: Int,
     viewportHeight: Int,
     includeCropDrafts: Boolean
-  ): Pair<FloatArray, FloatArray?>? {
+  ): OverlayDrawTransform {
     val clip = overlay.clip
     val naturalRot = if (isOes) clip.naturalRotation else 0
     val isRawTransposed = (naturalRot == 90 || naturalRot == 270)
@@ -2402,55 +2503,71 @@ class GpuCompositionRenderer(private val context: Context) {
 
     val baseScaleX = screenFitX * overlay.scaleX * 0.5f * flipX
     val baseScaleY = screenFitY * overlay.scaleY * 0.5f * flipY
-
     val localScaleX = if (isTransposed) baseScaleY else baseScaleX
     val localScaleY = if (isTransposed) baseScaleX else baseScaleY
-
-    val matrix = FloatArray(16)
-    Matrix.setIdentityM(matrix, 0)
     val (tx, ty) = com.example.engine.ai.TrackingCoordinateSpace.exportTranslationNdc(
       overlay.posX,
       overlay.posY
     )
-    Matrix.translateM(matrix, 0, tx, ty, 0f)
-    resolvedCropOf(clip, includeDrafts = includeCropDrafts)?.let { crop ->
-      val baseLocalX = (if (isTransposed) screenFitY else screenFitX) * overlay.scaleX * 0.5f
-      val baseLocalY = (if (isTransposed) screenFitX else screenFitY) * overlay.scaleY * 0.5f
-      val currentLocalX = if (isTransposed) baseScaleY else baseScaleX
-      val currentLocalY = if (isTransposed) baseScaleX else baseScaleY
-      val baseHalf = CropRenderTransformResolver.rotatedNdcHalfExtentsInPixels(
-        baseLocalX, baseLocalY, totalRot, viewportWidth, viewportHeight
+    val crop = resolvedCropOf(clip, includeDrafts = includeCropDrafts)
+      ?.takeIf { !it.isFullFrame }
+
+    fun buildMatrix(applyCrop: Boolean): FloatArray {
+      val matrix = FloatArray(16)
+      Matrix.setIdentityM(matrix, 0)
+      Matrix.translateM(matrix, 0, tx, ty, 0f)
+      if (applyCrop && crop != null) {
+        val baseLocalX = (if (isTransposed) screenFitY else screenFitX) * overlay.scaleX * 0.5f
+        val baseLocalY = (if (isTransposed) screenFitX else screenFitY) * overlay.scaleY * 0.5f
+        val currentLocalX = if (isTransposed) baseScaleY else baseScaleX
+        val currentLocalY = if (isTransposed) baseScaleX else baseScaleY
+        val baseHalf = CropRenderTransformResolver.rotatedNdcHalfExtentsInPixels(
+          baseLocalX, baseLocalY, totalRot, viewportWidth, viewportHeight
+        )
+        val currentHalf = CropRenderTransformResolver.rotatedNdcHalfExtentsInPixels(
+          currentLocalX, currentLocalY, totalRot, viewportWidth, viewportHeight
+        )
+        appendCropMatrix(
+          matrix = matrix,
+          crop = crop,
+          viewportWidth = viewportWidth,
+          viewportHeight = viewportHeight,
+          baseHalfWidthPx = baseHalf.first,
+          baseHalfHeightPx = baseHalf.second,
+          currentHalfWidthPx = currentHalf.first,
+          currentHalfHeightPx = currentHalf.second,
+          targetHalfWidthPx = baseHalf.first,
+          targetHalfHeightPx = baseHalf.second
+        )
+      }
+      Matrix.rotateM(
+        matrix, 0,
+        com.example.engine.export.ExportOrientationPolicy.glRotationDegrees(totalRot),
+        0f, 0f, 1f,
       )
-      val currentHalf = CropRenderTransformResolver.rotatedNdcHalfExtentsInPixels(
-        currentLocalX, currentLocalY, totalRot, viewportWidth, viewportHeight
-      )
-      appendCropMatrix(
-        matrix = matrix,
-        crop = crop,
-        viewportWidth = viewportWidth,
-        viewportHeight = viewportHeight,
-        baseHalfWidthPx = baseHalf.first,
-        baseHalfHeightPx = baseHalf.second,
-        currentHalfWidthPx = currentHalf.first,
-        currentHalfHeightPx = currentHalf.second,
-        targetHalfWidthPx = baseHalf.first,
-        targetHalfHeightPx = baseHalf.second
-      )
+      Matrix.scaleM(matrix, 0, localScaleX, localScaleY, 1f)
+      // Real 3D animation (Advanced Animation panel): perspective rotate/depth via the w-divide.
+      if (overlay.rotationX != 0f || overlay.rotationY != 0f || overlay.depthZ != 0f || overlay.perspective != 0f) {
+        com.example.engine.gpu3d.Perspective3D.apply3D(
+          matrix, overlay.rotationX, overlay.rotationY, overlay.depthZ, overlay.perspective
+        )
+      }
+      return matrix
     }
-    Matrix.rotateM(
-      matrix, 0,
-      com.example.engine.export.ExportOrientationPolicy.glRotationDegrees(totalRot),
-      0f, 0f, 1f,
+
+    // The cropped source is still transformed with the full crop matrix. The inverse of this
+    // crop-free frame clips that expanded source quad back to the original overlay target while
+    // retaining only the selected area inside it. This also handles rotated and 3D overlays.
+    val frameInverse = if (crop != null) {
+      inversePlanarHomography(buildMatrix(applyCrop = false))
+    } else null
+    val matrix = buildMatrix(applyCrop = crop != null)
+    return OverlayDrawTransform(
+      matrix = matrix,
+      placement = ClipCutoutMasks.placementOf(matrix, 1f, 1f),
+      cropClipFrameInverseMatrix = frameInverse,
+      cropSourceInsets = crop?.let { floatArrayOf(it.left, it.top, it.right, it.bottom) }
     )
-    Matrix.scaleM(matrix, 0, localScaleX, localScaleY, 1f)
-    // Real 3D animation (Advanced Animation panel): perspective rotate/depth via the w-divide.
-    if (overlay.rotationX != 0f || overlay.rotationY != 0f || overlay.depthZ != 0f || overlay.perspective != 0f) {
-      com.example.engine.gpu3d.Perspective3D.apply3D(
-        matrix, overlay.rotationX, overlay.rotationY, overlay.depthZ, overlay.perspective
-      )
-    }
-    // The quad is +-1 and the fit is already inside `matrix`, so the quad's own corners are used.
-    return matrix to ClipCutoutMasks.placementOf(matrix, 1f, 1f)
   }
 
   /** The clip's SOURCE aspect (width / height), which is what the stored matte was built for. */

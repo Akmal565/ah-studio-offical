@@ -70,7 +70,7 @@ class BodyMaskFxStage {
      */
     maskKeyUs: Long? = null,
   ): Int {
-    if (disabled || params == null || clipId == null || srcTex <= 0 || width <= 0 || height <= 0) return srcTex
+    if (disabled || params == null || params.intensity <= 0f || clipId == null || srcTex <= 0 || width <= 0 || height <= 0) return srcTex
 
     val prevFbo = IntArray(1); GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0)
     val prevViewport = IntArray(4); GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, prevViewport, 0)
@@ -414,11 +414,11 @@ class BodyMaskFxStage {
           }
           float edgeDist = inside - dmin; // ~0 at the boundary, larger inside
           float depth = clamp(edgeDist * 3.2, 0.0, 1.0);
-          float front = 1.0 - smoothstep(0.0, 0.22 + 0.25 * inward, abs(depth - burnFront));
+          float front = m * (1.0 - smoothstep(0.0, 0.22 + 0.25 * inward, abs(depth - burnFront)));
           float embers = pow(vnoise(vec2(vUv.x * uAspect, vUv.y) * 24.0 + uTime * 2.0), 2.0);
           vec3 ember = mix(vec3(1.0, 0.55, 0.1), vec3(1.0, 0.15, 0.02), embers);
           vec3 burn = ember * (front * 1.25 + front * embers * 1.8) + uColor * front * 0.35;
-          vec3 charred = src.rgb * (1.0 - 0.5 * front);
+          vec3 charred = src.rgb * (1.0 - 0.5 * front * uIntensity);
           gl_FragColor = vec4(charred + burn * uIntensity, src.a);
           return;
         }
@@ -429,19 +429,19 @@ class BodyMaskFxStage {
           vec2 dir = normalize(vec2(0.8 + 0.2 * sin(uTime * 0.6), 1.0));
           float sweep = fract(uTime * 0.45);
           float line = dot(vUv, dir);
-          float flash = smoothstep(0.06, 0.0, abs(line - sweep)) + 0.5 * smoothstep(0.02, 0.0, abs(line - fract(sweep + 0.5)));
+          float flash = (1.0 - smoothstep(0.0, 0.06, abs(line - sweep))) + 0.5 * (1.0 - smoothstep(0.0, 0.02, abs(line - fract(sweep + 0.5))));
           // Shatter streaks: thin bright cracks at hashed angles inside the person.
           float cracks = 0.0;
           for (int i = 0; i < 5; i++) {
             float fi = float(i);
             vec2 cdir = normalize(vec2(hash21(vec2(fi, 1.0)) - 0.5, hash21(vec2(fi, 7.0)) - 0.5));
             float d = abs(dot(vUv - vec2(hash21(vec2(fi, 3.0)), hash21(vec2(fi, 5.0))), vec2(-cdir.y, cdir.x)));
-            cracks += smoothstep(0.0035, 0.0, d) * step(hash21(vec2(fi, 11.0)), 0.85);
+            cracks += (1.0 - smoothstep(0.0, 0.0035, d)) * step(hash21(vec2(fi, 11.0)), 0.85);
           }
           cracks = clamp(cracks, 0.0, 1.0);
           vec3 glassy = src.rgb * (0.92 + 0.20 * m);
           vec3 sheen = vec3(0.85, 0.93, 1.0) * (flash * 0.55 + cracks * 0.85);
-          gl_FragColor = vec4(mix(src.rgb, glassy, m) + sheen * m * uIntensity, src.a);
+          gl_FragColor = vec4(mix(src.rgb, glassy, m * uIntensity) + sheen * m * uIntensity, src.a);
           return;
         }
 

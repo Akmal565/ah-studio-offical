@@ -129,6 +129,16 @@ class BodyEffectsCommitMatrixTest {
   }
 
   @Test
+  fun recommittingSamePresetUpdatesColorWithoutDuplicating() {
+    val definition = MasterEffectRegistry.findById("body_electric_border")!!
+    assertTrue(engine.commit("v1", MasterEffectCategory.BODY, definition, intensity = 0.8f, colorArgb = 0xFF112233L).isSuccess)
+    assertTrue(engine.commit("v1", MasterEffectCategory.BODY, definition, intensity = 0.8f, colorArgb = 0xFF445566L).isSuccess)
+    val clips = timelineEngine.timeline.value.effectClips
+    assertEquals(1, clips.size)
+    assertEquals(0xFF445566L, clips.single().colorArgb)
+  }
+
+  @Test
   fun repeatedSelectionNeverDuplicatesTracks() {
     val border = MasterEffectRegistry.findById("body_electric_border")!!
     repeat(5) { pass ->

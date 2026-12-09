@@ -131,6 +131,16 @@ class TimelineEvaluator {
     val activeEffects = if (!isEffectHidden) {
       timeline.effectClips.filter { clip ->
         !clip.isHidden && when {
+          clip.targetClipId != null &&
+            com.example.engine.effects.master.MasterEffectRegistry.isClipBodyEffectType(clip.effectType) -> {
+            // Body effects are real timeline segments, not clip-wide flags. The target can
+            // also be a visible overlay; use the effect's own half-open interval in both
+            // preview and export, rather than applying it for the whole main clip.
+            val targetVisible = activeClip?.id == clip.targetClipId ||
+              overlays.any { it.clip.id == clip.targetClipId }
+            targetVisible && posMs >= clip.timelineStartMs &&
+              posMs < clip.timelineStartMs + clip.durationMs
+          }
           clip.targetClipId != null -> activeClip != null && activeClip.id == clip.targetClipId &&
             posMs >= activeClip.timelineStartMs &&
             posMs < activeClip.timelineStartMs + activeClip.durationMs

@@ -14,7 +14,7 @@ import java.security.MessageDigest
 
 /**
  * Fast, R8-safe disk cache for speech recognition results keyed by
- * `(mediaUri, languageTag, startUs, endUs, translateToEnglish)`.
+ * `(providerId, mediaUri, languageTag, startUs, endUs, translateToEnglish)`.
  */
 class RecognitionCache(private val cacheDir: File) {
   init {
@@ -24,12 +24,15 @@ class RecognitionCache(private val cacheDir: File) {
   private fun key(
     uri: android.net.Uri,
     languageTag: String,
+    providerId: String,
     startUs: Long = 0L,
     endUs: Long = Long.MAX_VALUE,
     translateToEnglish: Boolean = false,
   ): String {
     val md = MessageDigest.getInstance("SHA-256")
-    md.update("asr-policy-2026-11-16:".toByteArray(Charsets.UTF_8))
+    md.update("asr-policy-2026-12-09:".toByteArray(Charsets.UTF_8))
+    md.update(providerId.toByteArray(Charsets.UTF_8))
+    md.update(byteArrayOf(0))
     md.update(uri.toString().toByteArray(Charsets.UTF_8))
     md.update(byteArrayOf(0))
     md.update(languageTag.lowercase().toByteArray(Charsets.UTF_8))
@@ -41,18 +44,21 @@ class RecognitionCache(private val cacheDir: File) {
   fun get(
     uri: android.net.Uri,
     languageTag: String,
+    providerId: String,
     startUs: Long = 0L,
     endUs: Long = Long.MAX_VALUE,
     translateToEnglish: Boolean = false,
   ): SpeechRecognitionResult? {
-    val f = File(cacheDir, key(uri, languageTag, startUs, endUs, translateToEnglish))
+    val f = File(cacheDir, key(uri, languageTag, providerId, startUs, endUs, translateToEnglish))
     if (!f.exists() || f.length() == 0L) return null
     return runCatching {
       DataInputStream(BufferedInputStream(FileInputStream(f))).use { inp ->
         if (inp.readInt() != MAGIC_V1) return null
-        val providerId = inp.readUTF()
+        val storedProviderId = inp.readUTF()
+        if (storedProviderId != providerId) return null
         val lang = inp.readUTF()
-        val uttCount = inp.readInt().coerceIn(0, 100_000)
+        val uttCount = inp.readInt()
+        require(uttCount in 0..100_000)
         val utterances = ArrayList<RecognizedUtterance>(uttCount)
         repeat(uttCount) {
           val text = inp.readUTF()
@@ -62,7 +68,8 @@ class RecognitionCache(private val cacheDir: File) {
           val words: List<RecognizedWord>? = if (wordCount < 0) {
             null
           } else {
-            val list = ArrayList<RecognizedWord>(wordCount.coerceAtMost(100_000))
+            require(wordCount <= 100_000)
+            val list = ArrayList<RecognizedWord>(wordCount)
             repeat(wordCount) {
               list += RecognizedWord(
                 text = inp.readUTF(),
@@ -81,7 +88,7 @@ class RecognitionCache(private val cacheDir: File) {
           )
         }
         SpeechRecognitionResult(
-          providerId = providerId,
+          providerId = storedProviderId,
           languageTag = lang,
           utterances = utterances
         )
@@ -98,7 +105,7 @@ class RecognitionCache(private val cacheDir: File) {
     translateToEnglish: Boolean = false,
   ) {
     if (result.utterances.isEmpty()) return
-    val f = File(cacheDir, key(uri, languageTag, startUs, endUs, translateToEnglish))
+    val f = File(cacheDir, key(uri, languageTag, result.providerId, startUs, endUs, translateToEnglish))
     runCatching {
       DataOutputStream(BufferedOutputStream(FileOutputStream(f))).use { out ->
         out.writeInt(MAGIC_V1)

@@ -38,6 +38,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -54,6 +55,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.domain.model.CropPreset
+import com.example.domain.model.CropSettings
 import com.example.domain.model.StickerClip
 import com.example.domain.model.TextClip
 import com.example.domain.model.TrackType
@@ -67,8 +70,12 @@ import com.example.engine.composition.VideoEffectRenderer
 import com.example.engine.composition.StickerLayerRenderer
 import com.example.engine.composition.StickerUserTransform
 import com.example.engine.crop.CropDraftRegistry
+import com.example.engine.crop.CropEditSession
 import com.example.engine.crop.CropRenderTransformResolver
+import com.example.engine.crop.resolvedCropForPresentation
 import com.example.engine.crop.resolvedCropOf
+import com.example.ui.components.crop.detectCropWindowGestures
+import com.example.ui.components.crop.drawCropWindow
 import com.example.engine.text.TextLayerRenderer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import com.example.ui.theme.AmberAccent
@@ -355,6 +362,8 @@ fun InteractiveTransformOverlay(
   onSelectElement: (SelectedTrackElement) -> Unit,
   onUpdateText: (TextClip) -> Unit,
   onUpdateOverlay: (VideoClip) -> Unit,
+  /** Publishes a preview-only crop draft while the Crop tool frames an overlay (PIP) clip. */
+  onCropOverlayChanged: (String, CropSettings) -> Unit = { _, _ -> },
   onUpdateSticker: (StickerClip) -> Unit,
   onDeleteClip: (String) -> Unit,
   onDuplicateClip: (String) -> Unit,
@@ -381,9 +390,16 @@ fun InteractiveTransformOverlay(
 ) {
   val context = LocalContext.current
   val currentPosMs = frame.timelinePosMs
+  val configuration = LocalConfiguration.current
+  val deviceScreenAspect = if (configuration.screenHeightDp > 0) {
+    configuration.screenWidthDp.toFloat() / configuration.screenHeightDp.toFloat()
+  } else CropPreset.FALLBACK_5_8_ASPECT
   // A crop draft may be the only state changing during a paused preview; observe its generation so
   // the non-compositor fallback pixels and edit bounds follow the same live window.
   val cropDraftVersion by CropDraftRegistry.version.collectAsState()
+  // Crop tool open on one clip: that overlay shows the full picture with the crop window and owns
+  // the crop gestures instead of the transform gestures.
+  val cropSessionClipId by CropEditSession.suppressedClipId.collectAsState()
 
   val currentOnSelectElement by rememberUpdatedState(onSelectElement)
   val currentOnUpdateText by rememberUpdatedState(onUpdateText)
@@ -473,10 +489,10 @@ fun InteractiveTransformOverlay(
         kf.perspective / (kf.perspective - kf.depthZ).coerceAtLeast(0.1f)
       } else 1f
       val overlayCropTransform = remember(
-        overlay.id, overlay.crop, cropDraftVersion, baseWidthPx, baseHeightPx,
+        overlay.id, overlay.crop, cropDraftVersion, cropSessionClipId, baseWidthPx, baseHeightPx,
         kf.scaleX, kf.scaleY, kf.rotation, overlay.rotationDegrees, overlayDepthScale
       ) {
-        val crop = resolvedCropOf(overlay)
+        val crop = resolvedCropForPresentation(overlay, includeDrafts = true)
         if (crop == null) null else {
           val totalRotation = kf.rotation + overlay.rotationDegrees
           val baseHalf = CropRenderTransformResolver.rotatedPhysicalHalfExtents(
@@ -514,6 +530,21 @@ fun InteractiveTransformOverlay(
       overlayGeometry[TransformGestureMath.GEO_SCALE_Y] = kf.scaleY * overlayDepthScale *
         (if (overlay.flipVertical) -1f else 1f) * (overlayCropTransform?.zoom ?: 1f) *
         (if (overlayCropTransform?.flipVertical == true) -1f else 1f)
+
+      // Crop tool targeting this overlay: the box shows the FULL picture (the crop transform is
+      // suppressed) and the crop window is drawn on it, with the crop gestures replacing the
+      // transform gestures for the duration of the session.
+      val isCropTarget = overlay.id == cropSessionClipId
+      val overlayCropSettings = remember(overlay.id, overlay.crop, cropDraftVersion) {
+        resolvedCropOf(overlay, includeDrafts = true)?.normalized() ?: CropSettings()
+      }
+      val currentOverlayCropSettings by rememberUpdatedState(overlayCropSettings)
+      val overlayCropPreset = CropPreset.byId(overlayCropSettings.presetId) ?: CropPreset.CUSTOM
+      val currentOverlayCropLockedAspect by rememberUpdatedState(
+        overlayCropPreset.resolvedAspect(deviceScreenAspect)
+      )
+      val currentOnCropOverlayChanged by rememberUpdatedState(onCropOverlayChanged)
+      val overlayBoxAspect = (baseWidthPx / baseHeightPx.coerceAtLeast(1f)).coerceIn(0.05f, 20f)
 
       Box(
         modifier = Modifier
@@ -565,7 +596,18 @@ fun InteractiveTransformOverlay(
             },
             shape = RoundedCornerShape(8.dp)
           )
-          .pointerInput(overlay.id, overlay.isLocked) {
+          .pointerInput(overlay.id, overlay.isLocked, isCropTarget, overlayBoxAspect) {
+            if (isCropTarget && !overlay.isLocked) {
+              // Crop session on this PIP: the box is the crop window's frame, so the same detector
+              // as the main preview drives it; the transform gestures are suspended.
+              detectCropWindowGestures(
+                sourceAspectRatio = overlayBoxAspect,
+                cropProvider = { currentOverlayCropSettings },
+                aspectProvider = { currentOverlayCropLockedAspect },
+                onChanged = { currentOnCropOverlayChanged(overlay.id, it) }
+              )
+              return@pointerInput
+            }
             // Keyed on identity only: including kf.rotation/kf.scale here restarted the detector
             // on every transform callback, so a pinch applied exactly one increment and then died
             // (the restarted detector waits in awaitFirstDown for a NEW touch).
@@ -725,10 +767,19 @@ fun InteractiveTransformOverlay(
         // No auto-drawn label here: overlays show ONLY their media content.
         // (The old "PIP"/"LOCKED" badge, media-type icon and file-name text were
         // removed on purpose — selection state is conveyed by the border above.)
+
+        // Crop session: draw the crop window over the full PIP picture. The box's own
+        // graphicsLayer already carries the PIP transform; the crop zoom is suppressed.
+        if (isCropTarget) {
+          Canvas(Modifier.fillMaxSize()) {
+            drawCropWindow(currentOverlayCropSettings, overlayBoxAspect)
+          }
+        }
       }
 
-      // If Overlay is Selected, Render Interactive Transform Handles around it
-      if (isSelected && !overlay.isLocked) {
+      // If Overlay is Selected, Render Interactive Transform Handles around it (hidden while the
+      // Crop tool owns this overlay's gestures and its window is the edit target).
+      if (isSelected && !overlay.isLocked && !isCropTarget) {
         TransformHandlesBox(
           centerXPx = centerXPx,
           centerYPx = centerYPx,

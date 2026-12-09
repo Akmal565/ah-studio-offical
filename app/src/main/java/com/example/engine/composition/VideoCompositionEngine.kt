@@ -8,7 +8,7 @@ import com.example.engine.composition.gpu.GpuCompositionRenderer
 import com.example.engine.effects.ml.AdvancedBitmapDeformer
 import com.example.engine.effects.ml.AdvancedHumanAnalysis
 import com.example.engine.crop.CropRenderTransformResolver
-import com.example.engine.crop.resolvedCropOf
+import com.example.engine.crop.resolvedCropForPresentation
 import com.example.engine.text.TextLayerRenderer
 import kotlin.math.abs
 import kotlin.math.max
@@ -188,7 +188,7 @@ class VideoCompositionEngine(private val context: Context) {
           val clipRotation = clip.rotationDegrees + kf.rotation
           matrix.postRotate(clipRotation % 360)
           matrix.postScale(baseScale * clip.cropScale * kf.scaleX, baseScale * clip.cropScale * kf.scaleY)
-          resolvedCropOf(clip, includeDrafts = includeCropDrafts)?.let { crop ->
+          resolvedCropForPresentation(clip, includeCropDrafts)?.let { crop ->
             val baseHalf = CropRenderTransformResolver.rotatedPhysicalHalfExtents(
               mainBitmap.width * baseScale * 0.5f,
               mainBitmap.height * baseScale * 0.5f,

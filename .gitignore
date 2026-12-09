@@ -13,3 +13,6 @@ captures/
 # Python bytecode from the offline verification scripts
 __pycache__/
 *.pyc
+
+# Android native build intermediates (CMake/NDK)
+.cxx/

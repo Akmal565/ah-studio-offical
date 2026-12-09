@@ -481,7 +481,7 @@ fun EffectsLibraryPanel(
             draftColor = null
             draftIntensity = engine.defaultIntensity()
             when (category) {
-              MasterEffectCategory.BODY -> viewModel.cancelBodyDraft()
+              MasterEffectCategory.BODY -> viewModel.previewBodyNone(clipId)
               MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
               else -> Unit
             }
@@ -542,14 +542,9 @@ fun EffectsLibraryPanel(
     )
     }
 
-    // ---- Strength slider for the drafted effect (VIDEO / PHOTO categories) -----------------
-    // The Body Effects panel intentionally has NO adjustment row: the gallery and the live
-    // preview own the whole sheet. The AI category is excluded too: its only registered effect
-    // (on-device background removal) has no tunable strength — EffectsEngine.commit ignores the
-    // intensity, so showing the slider promised a control nothing consumes.
-    if (draft != null && category != MasterEffectCategory.BODY &&
-      category != MasterEffectCategory.AI
-    ) {
+    // The AI cutout has no tunable strength. Body strength is sent to the same real
+    // draft processor as the preset tap, without restarting the automatic preview on every tick.
+    if (draft != null && category != MasterEffectCategory.AI) {
       Row(
         modifier = Modifier
           .fillMaxWidth()
@@ -559,7 +554,12 @@ fun EffectsLibraryPanel(
         Text("Strength", fontSize = 11.sp, color = TextSecondary)
         Slider(
           value = draftIntensity,
-          onValueChange = { value -> draftIntensity = value.coerceIn(0f, 1f) },
+          onValueChange = { value ->
+            draftIntensity = value.coerceIn(0f, 1f)
+            if (category == MasterEffectCategory.BODY) {
+              draft?.let { viewModel.previewBodyDraft(it, draftIntensity, draftColor, clipId) }
+            }
+          },
           colors = androidx.compose.material3.SliderDefaults.colors(
             thumbColor = EffectsBlue, activeTrackColor = EffectsGreen, inactiveTrackColor = EffectsBorder
           ),

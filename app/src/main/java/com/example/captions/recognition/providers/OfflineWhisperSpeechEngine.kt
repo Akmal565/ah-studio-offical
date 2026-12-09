@@ -35,25 +35,26 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Primary 100% offline speech recognition engine powered by native C/C++ `whisper.cpp` (`libah_whisper.so`).
- *
- * Features:
- * - Zero network usage, zero API keys, 99-language multilingual support (Urdu, English, Hindi, Arabic, Chinese, Spanish, etc.).
- * - Prewarmed singleton `whisper_context` loaded from the SINGLE bundled model in uncompressed
- *   APK assets (`AAssetManager`): `assets/captions/models/ggml-tiny-q5_1.bin`.
+ * Offline speech recognition backed by native `whisper.cpp` (`libah_whisper.so`).
+ * Each instance owns either the bundled Tiny asset or the separately verified Small file.
+ * Multilingual model support does not guarantee language identification or transcript accuracy.
  * - VAD speech-island slicing with full encoder context and native beam decoding.
  * - Native single-pass `Any -> English` speech translation (`options.translateToEnglish = true`).
- * - Per-slice heartbeat (progress never looks frozen) + watchdog (a pathological run is aborted
- *   with a readable error instead of hanging for minutes).
+ * - Per-slice watchdog aborts pathological runs; progress comes only from real inference callbacks.
  */
 class OfflineWhisperSpeechEngine(
-  private val context: Context
+  private val context: Context,
+  private val smallModelFile: File? = null
 ) : PcmSpeechRecognitionEngine {
 
-  override val id: String = PROVIDER_ID
+  override val id: String = if (smallModelFile == null) PROVIDER_ID else SMALL_PROVIDER_ID
+  @Volatile private var smallValidated = false
+  override val supportsEnglishTranslation: Boolean = true
   override val isOffline: Boolean = true
 
   private val initMutex = Mutex()
+  // Protects cancellation from racing a native handle free.
+  private val pointerLock = Any()
 
   @Volatile
   private var handlePtr: Long = 0L
@@ -81,17 +82,17 @@ class OfflineWhisperSpeechEngine(
       displayLabel = assetPath.substringAfterLast('/').substringBeforeLast('.')
     )
 
+    class DownloadedFile(val file: File) : ModelDescriptor(
+      key = "small:${file.absolutePath}", displayLabel = "Whisper Small Q5_1"
+    )
     data object None : ModelDescriptor(key = "none", displayLabel = "No Whisper Model")
   }
 
   private fun modelsDir(): File = File(context.filesDir, MODELS_REL_DIR).apply { mkdirs() }
 
-  /**
-   * Single bundled model resolution. Exactly one Whisper model ships with the app
-   * (`assets/captions/models/ggml-tiny-q5_1.bin`) — no model picker, no RAM-tier
-   * selection, no user-import path: the engine always boots the same lightweight model.
-   */
+  /** Resolve only this instance's assigned model, never switching a live native context. */
   private fun resolveActiveModelDescriptor(): ModelDescriptor {
+    if (smallModelFile != null) return if (smallModelFile.isFile) ModelDescriptor.DownloadedFile(smallModelFile) else ModelDescriptor.None
     val assetNames = runCatching { context.assets.list(ASSET_MODELS_DIR)?.toList().orEmpty() }.getOrDefault(emptyList())
     val match = BUNDLED_MODEL_CANDIDATES.firstOrNull { it in assetNames }
 
@@ -102,6 +103,7 @@ class OfflineWhisperSpeechEngine(
   }
 
   private fun computeAvailability(): ProviderAvailability {
+    if (smallModelFile != null && !smallValidated) return ProviderAvailability.Unavailable("Whisper Small has not been initialized and verified.")
     if (handlePtr != 0L) return ProviderAvailability.Available
     val desc = resolveActiveModelDescriptor()
     if (desc is ModelDescriptor.None) {
@@ -115,18 +117,58 @@ class OfflineWhisperSpeechEngine(
     return ProviderAvailability.Available
   }
 
-  /**
-   * Preloads `libah_whisper.so` and initializes the singleton `whisper_context` in RAM so
-   * tapping **Generate Captions** starts C++ inference with `0 ms` model load latency.
-   */
+  /** Preload bundled Tiny. Small is loaded only by the verified initialization path below. */
   override suspend fun prewarm(): Boolean = withContext(Dispatchers.IO) {
-    runCatching { ensureHandleLoaded() != 0L }.getOrDefault(false)
+    if (smallModelFile != null) return@withContext smallValidated && handlePtr != 0L
+    try { ensureHandleLoaded() != 0L } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
+  }
+
+  /** Only called after repository checksum verification. A real native inference must succeed
+   * before this provider becomes selectable. Silence need not yield a transcript. */
+  internal suspend fun initializeVerifiedSmall() = withContext(Dispatchers.IO) {
+    check(smallModelFile != null)
+    val ptr = ensureHandleLoaded()
+    check(ptr != 0L) { "Whisper Small could not be loaded on this device." }
+    try {
+      currentCoroutineContext().ensureActive()
+      check(WhisperNativeBridge.nativeIsMultilingual(ptr)) { "Whisper Small model is not multilingual." }
+      currentCoroutineContext().ensureActive()
+      val json = WhisperNativeBridge.nativeTranscribeEx(ptr, FloatArray(17_600), 2, "en", false, false, 0, 1, 1, null)
+      val parsed = org.json.JSONObject(json)
+      check(parsed.has("language") && parsed.optJSONArray("segments") != null) { "Whisper Small inference returned an invalid result." }
+      currentCoroutineContext().ensureActive()
+      smallValidated = true
+      refreshAvailability()
+    } catch (e: Throwable) {
+      smallValidated = false
+      withContext(kotlinx.coroutines.NonCancellable) {
+        initMutex.withLock {
+          synchronized(pointerLock) {
+            if (handlePtr == ptr) {
+              handlePtr = 0L
+              loadedModelKey = null
+              _isPrewarmed.value = false
+              WhisperNativeBridge.nativeFree(ptr)
+            }
+          }
+        }
+      }
+      currentCoroutineContext().ensureActive()
+      throw e
+    }
+  }
+
+  internal fun deactivateSmall() {
+    if (smallModelFile != null) {
+      smallValidated = false
+      refreshAvailability()
+    }
   }
 
   fun cancelActive() {
-    val ptr = handlePtr
-    if (ptr != 0L && WhisperNativeBridge.isLoaded()) {
-      WhisperNativeBridge.nativeCancel(ptr)
+    synchronized(pointerLock) {
+      val ptr = handlePtr
+      if (ptr != 0L && WhisperNativeBridge.isLoaded()) WhisperNativeBridge.nativeCancel(ptr)
     }
   }
 
@@ -144,10 +186,13 @@ class OfflineWhisperSpeechEngine(
       refreshAvailability()
       return@withLock 0L
     }
-    if (handlePtr != 0L) {
-      WhisperNativeBridge.nativeFree(handlePtr)
-      handlePtr = 0L
-      loadedModelKey = null
+    synchronized(pointerLock) {
+      if (handlePtr != 0L) {
+        val old = handlePtr
+        handlePtr = 0L
+        loadedModelKey = null
+        WhisperNativeBridge.nativeFree(old)
+      }
     }
 
     val newPtr = when (desc) {
@@ -178,14 +223,19 @@ class OfflineWhisperSpeechEngine(
           }
         }
       }
+      is ModelDescriptor.DownloadedFile -> WhisperNativeBridge.nativeInitFromFile(desc.file.absolutePath)
       ModelDescriptor.None -> 0L
     }
 
-    handlePtr = newPtr
-    loadedModelKey = if (newPtr != 0L) desc.key else null
+    synchronized(pointerLock) {
+      handlePtr = newPtr
+      loadedModelKey = if (newPtr != 0L) desc.key else null
+    }
     _isPrewarmed.value = newPtr != 0L
-    _availability.value = if (newPtr != 0L) {
+    _availability.value = if (newPtr != 0L && (smallModelFile == null || smallValidated)) {
       ProviderAvailability.Available
+    } else if (newPtr != 0L) {
+      ProviderAvailability.Processing
     } else {
       ProviderAvailability.Failed("Failed to initialize offline Whisper model (${desc.displayLabel}).")
     }
@@ -254,6 +304,9 @@ class OfflineWhisperSpeechEngine(
     onProgress: (RecognitionProgress) -> Unit
   ): SpeechRecognitionResult = withContext(Dispatchers.Default) {
     currentCoroutineContext().ensureActive()
+    if (smallModelFile != null && !smallValidated) {
+      throw CaptionEngineException.RecognitionUnavailable("Whisper Small has not passed model verification and initialization.")
+    }
     val ptr = withContext(Dispatchers.IO) { ensureHandleLoaded() }
     if (ptr == 0L) {
       val reason = (availability.value as? ProviderAvailability.Unavailable)?.reason
@@ -326,16 +379,10 @@ class OfflineWhisperSpeechEngine(
         val sliceSamples = pcm16k.copyOfRange(slice.startSample, slice.endSample)
         val baseSamplesDone = processedSpeechSamples
 
-        // Atomic because the watchdog runs on a different Default-dispatcher thread while the
-        // parent thread is blocked inside the JNI whisper_full call.
-        val lastFractionPercent = java.util.concurrent.atomic.AtomicInteger(
-          ((baseSamplesDone.toFloat() / totalSpeechSamples) * 10_000f).toInt()
-        )
         val callback = object : WhisperProgressCallback {
           override fun onProgress(percent: Int) {
             val chunkFrac = (percent.coerceIn(0, 100) / 100f) * slice.lengthSamples
-            val overall = ((baseSamplesDone + chunkFrac) / totalSpeechSamples).coerceIn(0.02f, 0.99f)
-            lastFractionPercent.set((overall * 10_000f).toInt())
+            val overall = ((baseSamplesDone + chunkFrac) / totalSpeechSamples).coerceIn(0f, 1f)
             onProgress(RecognitionProgress(overall, allUtterances.size))
           }
         }
@@ -350,30 +397,17 @@ class OfflineWhisperSpeechEngine(
           else -> fallbackAutoLang
         }
 
-        // Watchdog + heartbeat. whisper.cpp only fires the JNI progress callback once per
-        // ~30 s decode window, so a 10 s clip reports 0% for the entire run and the UI looks
-        // frozen. The heartbeat below nudges the bar forward every 2 s (monotonic, capped at
-        // this slice's ceiling) so the user always sees life; the watchdog aborts a run that
-        // grossly exceeds any realistic decode time instead of hanging forever.
-        val sliceCeiling = ((baseSamplesDone + slice.lengthSamples).toFloat() / totalSpeechSamples)
-          .coerceIn(0.02f, 0.985f)
+        // The watchdog enforces a safety budget without inventing progress between JNI callbacks.
         val sliceSeconds = slice.lengthSamples.toFloat() / WHISPER_RATE
         val watchdogBudgetMs = watchdogBaseMs + (sliceSeconds * watchdogPerSecondMs).toLong()
         val watchdogDone = java.util.concurrent.atomic.AtomicBoolean(false)
         val watchdogAborted = java.util.concurrent.atomic.AtomicBoolean(false)
         val watchdog = launch(start = CoroutineStart.UNDISPATCHED) {
-          var waitedMs = 0L
-          while (waitedMs < watchdogBudgetMs) {
-            delay(2_000L)
-            waitedMs += 2_000L
-            if (watchdogDone.get()) return@launch
-            val nudged = (lastFractionPercent.get() / 10_000f + 0.01f)
-              .coerceIn(0.02f, minOf(sliceCeiling, 0.985f))
-            lastFractionPercent.set((nudged * 10_000f).toInt())
-            onProgress(RecognitionProgress(nudged, allUtterances.size))
+          delay(watchdogBudgetMs)
+          if (!watchdogDone.get()) {
+            watchdogAborted.set(true)
+            WhisperNativeBridge.nativeCancel(ptr)
           }
-          watchdogAborted.set(true)
-          WhisperNativeBridge.nativeCancel(ptr)
         }
 
         val rawJson = try {
@@ -429,7 +463,7 @@ class OfflineWhisperSpeechEngine(
         processedSpeechSamples += slice.lengthSamples
         onProgress(
           RecognitionProgress(
-            fraction = (processedSpeechSamples.toFloat() / totalSpeechSamples).coerceIn(0.05f, 1f),
+            fraction = (processedSpeechSamples.toFloat() / totalSpeechSamples).coerceIn(0f, 1f),
             utterancesSoFar = allUtterances.size
           )
         )
@@ -461,6 +495,7 @@ class OfflineWhisperSpeechEngine(
 
   companion object {
     const val PROVIDER_ID = "offline-whisper"
+    const val SMALL_PROVIDER_ID = "offline-whisper-small-q5_1-ae85e4a9"
     private const val WHISPER_RATE = 16_000
     private const val MODELS_REL_DIR = "captions/models"
     const val ASSET_MODELS_DIR = "captions/models"

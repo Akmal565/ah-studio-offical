@@ -88,6 +88,7 @@ class AIToolsService(private val context: Context? = null) {
     selectedClipId: String? = null,
     pacing: CaptionPacingPreset = CaptionPacingPreset.STANDARD,
     translateToEnglish: Boolean = false,
+    preferredProviderId: String? = null,
     onProgress: (Float, String) -> Unit = { _, _ -> }
   ): Result<List<TextClip>> = withContext(Dispatchers.IO) {
     val ctx = safeContext ?: return@withContext Result.failure(
@@ -115,7 +116,7 @@ class AIToolsService(private val context: Context? = null) {
           mediaUri = mediaUri,
           options = AutoCaptionOptions(
             languageTag = langTag,
-            preferredProviderId = null, // Offline-first automatic provider selection
+            preferredProviderId = preferredProviderId,
             segOptions = pacing.toSegmentationOptions(),
             detectSpeakers = false,
             translateToEnglish = translateToEnglish,
@@ -132,7 +133,7 @@ class AIToolsService(private val context: Context? = null) {
               val elapsedSec = (android.os.SystemClock.elapsedRealtime() - transcribeStartMs) / 1000L
               onProgress(
                 segBaseFrac + segSpanFrac * (0.25f + 0.65f * state.progress),
-                "Transcribing offline ($pct%) • ${elapsedSec}s"
+                "Transcribing with ${state.providerId} ($pct%) • ${elapsedSec}s"
               )
             }
             is CaptionGenerationState.Segmenting ->
@@ -174,6 +175,8 @@ class AIToolsService(private val context: Context? = null) {
 
       onProgress(1f, "Done")
       Result.success(TimelineCaptionPlanner.resolveNonOverlappingTimelineClips(assembled))
+    } catch (error: kotlinx.coroutines.CancellationException) {
+      throw error
     } catch (error: Exception) {
       android.util.Log.e("AIToolsService", "generateAutoCaptions failed", error)
       Result.failure(error)

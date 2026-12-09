@@ -43,9 +43,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ahstudio.captions.android.CaptionsGraph
 import com.ahstudio.captions.recognition.ProviderAvailability
+import com.ahstudio.captions.recognition.providers.OfflineWhisperSpeechEngine
+import com.ahstudio.captions.model.WhisperSmallModelManager
 import com.ahstudio.captions.subtitle.SubtitleFormat
 import com.example.domain.model.TextClip
-import com.example.domain.model.WordTiming
+import com.example.engine.captions.TimelineCaptionPlanner
 import com.example.engine.captions.CaptionAudioSourceMode
 import com.example.engine.captions.CaptionPacingPreset
 import com.example.engine.captions.CaptionStyleCatalog
@@ -54,18 +56,61 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/**
- * Fully Offline, Instant Auto Captions Workstation inside Text Tools.
- *
- * - Prewarms native `whisper.cpp` (`libah_whisper.so`) on panel open for 0 ms cold-start wait.
- * - Zero online / API-key gate: works 100% offline with built-in multilingual Whisper, custom `.bin`
- *   model import, and Android 13+ on-device SpeechRecognizer fallback.
- * - Live-applies built-in Karaoke / HighlightWord / WordBox / SingleWord / Classic / Bold / Urdu Nastaliq
- *   presets and installed templates directly onto timeline captions.
- * - Includes Audio Source selector, Pacing presets, Offline Roman Urdu & English translation,
- *   MFCC Speaker Diarization, Speech Cleanup (filler/pause removal), SRT/VTT import & export,
- *   and an inline Timeline Captions Editor.
- */
+@Composable
+private fun WhisperSmallDownloadCard(
+  state: WhisperSmallModelManager.State,
+  tinyAvailable: Boolean,
+  useTiny: Boolean,
+  busy: Boolean,
+  onCancel: () -> Unit,
+  onRetry: () -> Unit,
+  onUseTiny: () -> Unit
+) {
+  val phase = state.phase
+  val running = phase in setOf(WhisperSmallModelManager.Phase.CHECKING, WhisperSmallModelManager.Phase.DOWNLOADING,
+    WhisperSmallModelManager.Phase.VERIFYING, WhisperSmallModelManager.Phase.INITIALIZING)
+  val failed = phase == WhisperSmallModelManager.Phase.FAILED || phase == WhisperSmallModelManager.Phase.CANCELLED
+  val mb = 1024.0 * 1024.0
+  val pct = if (state.total > 0) (state.downloaded.toDouble() / state.total * 100).coerceIn(0.0, 100.0) else 0.0
+  Surface(shape = RoundedCornerShape(12.dp), color = Color(0xFF102E3A), modifier = Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+      Text(WhisperSmallModelManager.MODEL_NAME, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+      val label = when (phase) {
+        WhisperSmallModelManager.Phase.IDLE -> "Preparing…"
+        WhisperSmallModelManager.Phase.CHECKING -> "Checking installed model…"
+        WhisperSmallModelManager.Phase.DOWNLOADING -> "Downloading${if (state.metered) " • mobile/metered data" else ""}"
+        WhisperSmallModelManager.Phase.VERIFYING -> "Verifying checksum and compatibility…"
+        WhisperSmallModelManager.Phase.INITIALIZING -> "Loading model and testing inference…"
+        WhisperSmallModelManager.Phase.READY -> if (useTiny) "Small ready • Tiny selected" else "Ready • using Whisper Small"
+        WhisperSmallModelManager.Phase.FAILED -> "Setup failed"
+        WhisperSmallModelManager.Phase.CANCELLED -> "Download cancelled"
+      }
+      Text(label, color = if (failed) Color(0xFFFCA5A5) else Color(0xFF94E2C4), fontSize = 11.sp)
+      if (phase == WhisperSmallModelManager.Phase.DOWNLOADING) {
+        LinearProgressIndicator(progress = { (state.downloaded.toFloat() / state.total.coerceAtLeast(1L)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+        Text(String.format(java.util.Locale.US, "%.1f%% • %.1f / %.1f MiB • %.1f MiB remaining • %.2f MiB/s",
+          pct, state.downloaded / mb, state.total / mb, (state.total - state.downloaded).coerceAtLeast(0) / mb,
+          state.bytesPerSecond / mb), color = Color(0xFFCBD5E1), fontSize = 10.sp)
+      }
+      if (phase != WhisperSmallModelManager.Phase.READY) {
+        Text("Automatic download: ~181 MiB. Mobile data may be used. Partial downloads resume when supported.", color = Color(0xFFCBD5E1), fontSize = 10.sp)
+      }
+      if (state.message.isNotBlank() && failed) Text(state.message, color = Color(0xFFFCA5A5), fontSize = 11.sp)
+      if (useTiny && failed) Text("Using bundled Whisper Tiny instead; Small is not ready.", color = Color(0xFFFCD34D), fontSize = 11.sp)
+      if (running || failed) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          if (running) TextButton(onClick = onCancel) { Text("Cancel") }
+          if (failed) {
+            TextButton(onClick = onRetry, enabled = !busy) { Text("Retry Small") }
+            if (tinyAvailable && !useTiny) TextButton(onClick = onUseTiny, enabled = !busy) { Text("Use Tiny") }
+          }
+        }
+      }
+    }
+  }
+}
+
+/** Offline-first caption setup, review and editing panel. */
 @Composable
 fun AutoCaptionsPanel(
   viewModel: StudioViewModel,
@@ -81,12 +126,14 @@ fun AutoCaptionsPanel(
   val captionsGraph = remember(context) { CaptionsGraph.get(context) }
   val whisperAvailability by captionsGraph.offlineWhisper.availability.collectAsState()
   val isPrewarmed by captionsGraph.offlineWhisper.isPrewarmed.collectAsState()
+  val smallState by captionsGraph.smallModelManager.state.collectAsState()
+  var useTiny by remember { mutableStateOf(false) }
 
-  // Prewarm offline Whisper context in the background as soon as the panel opens!
+  // App-scoped manager coalesces repeated opens and resumes an existing partial transfer.
   LaunchedEffect(Unit) {
     captionsGraph.offlineWhisper.refreshAvailability()
     captionsGraph.androidOnDevice.refreshAvailability()
-    viewModel.prewarmOfflineCaptions()
+    captionsGraph.smallModelManager.ensureStarted()
   }
 
   val spokenLanguages = remember {
@@ -166,7 +213,7 @@ fun AutoCaptionsPanel(
 
   val whisperReady = whisperAvailability is ProviderAvailability.Available
   val androidOnDeviceReady = captionsGraph.androidOnDevice.availability.value is ProviderAvailability.Available
-  val offlineReady = whisperReady || androidOnDeviceReady
+  val offlineReady = smallState.phase == WhisperSmallModelManager.Phase.READY || whisperReady || androidOnDeviceReady
 
   Column(
     modifier = modifier
@@ -231,8 +278,10 @@ fun AutoCaptionsPanel(
               modifier = Modifier.size(13.dp)
             )
             val badgeText = when {
-              whisperReady && isPrewarmed -> "Offline Ready"
-              whisperReady -> "Offline"
+              useTiny && whisperReady && isPrewarmed -> "Tiny Ready"
+              useTiny && whisperReady -> "Tiny selected"
+              smallState.phase == WhisperSmallModelManager.Phase.READY -> "Small Ready"
+              whisperReady -> "Tiny available"
               androidOnDeviceReady -> "Device Speech"
               else -> "Offline Unavailable"
             }
@@ -302,6 +351,13 @@ fun AutoCaptionsPanel(
       }
     }
 
+    Text(
+      text = "This panel uses Small, or Tiny if you choose it. Other caption entry points may use configured Gemini. Review captions for accuracy.",
+      color = Color(0xFFFCD34D),
+      fontSize = 10.sp,
+      modifier = Modifier.padding(bottom = 6.dp)
+    )
+
     // ── Mode Switcher: Setup & Style vs Timeline Captions Editor ──
     Row(
       modifier = Modifier
@@ -343,6 +399,15 @@ fun AutoCaptionsPanel(
       verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
       if (activeSectionTab == 0) {
+        WhisperSmallDownloadCard(
+          state = smallState,
+          tinyAvailable = whisperReady,
+          useTiny = useTiny,
+          busy = isGenerating,
+          onCancel = { captionsGraph.smallModelManager.cancel() },
+          onRetry = { useTiny = false; captionsGraph.smallModelManager.ensureStarted() },
+          onUseTiny = { useTiny = true; viewModel.prewarmOfflineCaptions() }
+        )
         // 1. Audio Source + Pacing Controls
         Row(
           modifier = Modifier.fillMaxWidth(),
@@ -709,6 +774,7 @@ fun AutoCaptionsPanel(
                 prefixSpeakerLabels = prefixSpeakerNames,
                 builtInPreset = if (chosenTemplate == null) chosenPreset else null,
                 installedTemplate = chosenTemplate,
+                preferredProviderId = if (useTiny) OfflineWhisperSpeechEngine.PROVIDER_ID else OfflineWhisperSpeechEngine.SMALL_PROVIDER_ID,
                 onProgress = { frac, stage ->
                   viewModel.updateAutoCaptionsIndicator(frac, stage)
                 }
@@ -720,13 +786,12 @@ fun AutoCaptionsPanel(
                   // indicator auto-closes (scheduled by the ViewModel).
                   viewModel.completeAutoCaptionsIndicator()
                   val secStr = String.format("%.2fs", summary.elapsedMs / 1000.0)
-                  val engineBadge = if (summary.usedOffline) "Offline" else "AI"
                   val spkInfo = if (detectSpeakers && summary.speakerCount > 1) {
                     " • ${summary.speakerCount} speakers"
                   } else {
                     ""
                   }
-                  statusMessage = "Generated ${summary.clipCount} captions in $secStr ($engineBadge$spkInfo)"
+                  statusMessage = "Generated ${summary.clipCount} captions in $secStr$spkInfo"
                   errorMessage = summary.notice
                   // Full integration: jump straight to the captions list so the result is visible.
                   if (summary.clipCount > 0) activeSectionTab = 1
@@ -752,7 +817,7 @@ fun AutoCaptionsPanel(
             }
           }
         },
-        enabled = !isGenerating,
+        enabled = !isGenerating && (smallState.phase == WhisperSmallModelManager.Phase.READY || (useTiny && whisperReady)),
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
           containerColor = Color(0xFF10B981),
@@ -917,11 +982,7 @@ private fun TimelineCaptionsEditorSection(
                   if (isEditing) {
                     val trimmed = editDraft.trim()
                     if (trimmed.isNotEmpty()) {
-                      val tokens = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
-                      val perWord = (clip.durationMs / tokens.size.coerceAtLeast(1)).coerceAtLeast(80L)
-                      val rebuiltWords = tokens.mapIndexed { i, tok ->
-                        WordTiming(tok, i * perWord, perWord)
-                      }
+                      val rebuiltWords = TimelineCaptionPlanner.estimatedWordTimings(trimmed, clip.durationMs)
                       onUpdateClip(clip.copy(text = trimmed, words = rebuiltWords))
                     }
                     editingClipId = null

@@ -56,6 +56,8 @@ data class RecognitionProgress(val fraction: Float, val utterancesSoFar: Int)
 interface SpeechRecognitionEngine {
     val id: String
     val isOffline: Boolean get() = false
+    /** True only when this provider implements speech-to-English translation. */
+    val supportsEnglishTranslation: Boolean get() = false
     val availability: StateFlow<ProviderAvailability>
 
     fun refreshAvailability(): ProviderAvailability = availability.value

@@ -84,6 +84,76 @@ class OfflineAutoCaptionsLogicTest {
   }
 
   @Test
+  fun cacheSeparatesProvidersAndTranslationRequests() {
+    val dir = Files.createTempDirectory("caption-provider-cache").toFile()
+    try {
+      val cache = RecognitionCache(dir)
+      val uri = Uri.parse("file:///recording.mp4")
+      val result = SpeechRecognitionResult("whisper", "ur", listOf(
+        RecognizedUtterance("سلام", 0L, 1_000_000L, null)
+      ))
+      cache.put(uri, "ur", result)
+      assertEquals("سلام", cache.get(uri, "ur", "whisper")!!.utterances.single().text)
+      assertEquals(null, cache.get(uri, "ur", "android"))
+      assertEquals(null, cache.get(uri, "ur", "whisper", translateToEnglish = true))
+    } finally {
+      dir.deleteRecursively()
+    }
+  }
+
+  @Test
+  fun translationIsRejectedWhenProviderCannotTranslate() {
+    val provider = object : SpeechRecognitionEngine {
+      override val id = "recognition-only"
+      override val availability: StateFlow<ProviderAvailability> = MutableStateFlow(ProviderAvailability.Available)
+      override fun supportedLanguages(): Set<String> = setOf("*")
+      override suspend fun transcribe(source: SpeechSource, options: RecognitionOptions,
+        onProgress: (RecognitionProgress) -> Unit): SpeechRecognitionResult = error("must not transcribe")
+    }
+    val extractor = object : AudioExtractor {
+      override fun probe(uri: Uri): AudioInfo = error("must reject before probing")
+      override fun extract(uri: Uri, targetSampleRate: Int): Flow<AudioChunk> = error("must not decode")
+    }
+    val engine = AutoCaptionEngine(SpeechRecognitionProviderRegistry(listOf(provider)), extractor,
+      SingleSpeakerDiarizationEngine())
+    val failure = runCatching {
+      runSuspendBlocking {
+        engine.generate(Uri.parse("file:///clip.mp4"), AutoCaptionOptions(translateToEnglish = true)) { }
+      }
+    }.exceptionOrNull()
+    assertNotNull(failure)
+    assertTrue(failure!!.message!!.contains("does not support speech translation"))
+  }
+
+  @Test
+  fun autoAndExplicitSourcesKeepMutedAndUnmutedVideosInTimelineOrder() {
+    val timeline = Timeline(videoClips = listOf(
+      VideoClip(id = "later", uri = "file:///later.mp4", name = "later", timelineStartMs = 2000L,
+        durationMs = 2000L, sourceStartMs = 0L, sourceEndMs = 2000L, hasAudio = true, isMuted = false),
+      VideoClip(id = "earlier", uri = "file:///earlier.mp4", name = "earlier", timelineStartMs = 0L,
+        durationMs = 2000L, sourceStartMs = 0L, sourceEndMs = 2000L, hasAudio = true, isMuted = true)
+    ))
+    for (mode in listOf(CaptionAudioSourceMode.AUTO, CaptionAudioSourceMode.VIDEO_TRACK)) {
+      assertEquals(listOf("earlier", "later"), TimelineCaptionPlanner.planSegments(timeline, mode).map { it.clipId })
+    }
+  }
+
+  @Test
+  fun importedAndEditedWordEstimatesStayWithinOriginalCue() {
+    val clips = TimelineCaptionPlanner.cuesToTextClips(listOf(
+      SubtitleCue(1, 1_000_000L, 1_120_000L, listOf("one two three four five")),
+      SubtitleCue(2, 2_000_000L, 2_000_000L, listOf("invalid"))
+    ))
+    assertEquals(1, clips.size)
+    assertEquals(120L, clips.single().durationMs)
+    val words = clips.single().words
+    assertEquals(5, words.size)
+    assertTrue(words.all { it.startMs >= 0 && it.durationMs > 0 && it.startMs + it.durationMs <= 120L })
+    assertEquals(120L, words.last().startMs + words.last().durationMs)
+    assertTrue(TimelineCaptionPlanner.estimatedWordTimings("one two three", 2L).isEmpty())
+  }
+
+  @Test
   fun streamingResamplerPreservesExact16kSampleCountWithout3xDrift() {
     val srcRate = 48_000
     val dstRate = 16_000
@@ -505,6 +575,7 @@ class OfflineAutoCaptionsLogicTest {
     val fastOffline = object : PcmSpeechRecognitionEngine {
       override val id: String = "offline_whisper"
       override val isOffline: Boolean = true
+      override val supportsEnglishTranslation: Boolean = true
       override val availability: StateFlow<ProviderAvailability> =
         MutableStateFlow(ProviderAvailability.Available)
       override fun supportedLanguages(): Set<String> = setOf("*")

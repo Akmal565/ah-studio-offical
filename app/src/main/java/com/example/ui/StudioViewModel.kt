@@ -34,6 +34,7 @@ import com.example.engine.export.VideoExporter
 import com.example.engine.export.ProfessionalExportEngine
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.isActive
 import com.ahstudio.face.deformation.isActive as isFaceDeformActive
@@ -5224,7 +5225,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val clipCount: Int,
     val speakerCount: Int,
     val elapsedMs: Long,
-    val usedOffline: Boolean,
     val notice: String? = null
   )
 
@@ -5242,6 +5242,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     prefixSpeakerLabels: Boolean = false,
     builtInPreset: com.example.engine.captions.CaptionBuiltInPreset? = com.example.engine.captions.CaptionStyleCatalog.BUILT_IN_PRESETS.first(),
     installedTemplate: com.example.engine.text.registry.RegisteredTextTemplate? = null,
+    preferredProviderId: String? = null,
     onProgress: (Float, String) -> Unit = { _, _ -> }
   ): Result<AutoCaptionRunSummary> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
     val startedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -5268,6 +5269,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           selectedClipIdOverride = currentSelectedId,
           pacing = pacing,
           translateToEnglish = translateDirectToEn,
+          preferredProviderId = preferredProviderId,
           onProgress = onProgress
         ).getOrThrow()
         rawClips = spkRes.clips
@@ -5281,6 +5283,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           selectedClipId = currentSelectedId,
           pacing = pacing,
           translateToEnglish = translateDirectToEn,
+          preferredProviderId = preferredProviderId,
           onProgress = onProgress
         ).getOrThrow()
       }
@@ -5351,6 +5354,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       } else {
         emptyList()
       }
+      kotlinx.coroutines.currentCoroutineContext().ensureActive()
       timelineEngine.replaceAutoCaptionBatch(
         clips = styledClips,
         runId = runId,
@@ -5364,7 +5368,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           clipCount = styledClips.size,
           speakerCount = timelineSpeakers.size,
           elapsedMs = elapsedMs,
-          usedOffline = graph.isOfflineReady(),
           notice = notice
         )
       )
@@ -5485,6 +5488,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     selectedClipIdOverride: String? = null,
     pacing: com.example.engine.captions.CaptionPacingPreset = com.example.engine.captions.CaptionPacingPreset.STANDARD,
     translateToEnglish: Boolean = false,
+    preferredProviderId: String? = null,
     onProgress: (Float, String) -> Unit = { _, _ -> }
   ): Result<SpeakerCaptionResult> =
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -5519,7 +5523,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             mediaUri = mediaUri,
             options = AutoCaptionOptions(
               languageTag = langTag,
-              preferredProviderId = null, // Offline-first automatic provider selection
+              preferredProviderId = preferredProviderId,
               segOptions = pacing.toSegmentationOptions(),
               detectSpeakers = true,
               translateToEnglish = translateToEnglish,
@@ -5537,7 +5541,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 if (transcribeStartMs == 0L) transcribeStartMs = android.os.SystemClock.elapsedRealtime()
                 val pct = (state.progress * 100).toInt()
                 val elapsedSec = (android.os.SystemClock.elapsedRealtime() - transcribeStartMs) / 1000L
-                val msg = "Transcribing offline ($pct%) • ${elapsedSec}s"
+                val msg = "Transcribing with ${state.providerId} ($pct%) • ${elapsedSec}s"
                 _aiStatusMessage.value = "Captions Engine: $msg"
                 onProgress(segBase + segSpan * (0.2f + 0.6f * state.progress), msg)
               }
@@ -5601,6 +5605,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           }
         }.mapIndexed { i, sp -> sp.copy(colorArgb = palette[i % palette.size]) }
         Result.success(SpeakerCaptionResult(clips, ids, speakers))
+      } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
       } catch (e: Exception) {
         Result.failure(e)
       }
@@ -5668,9 +5674,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         )
         result.fold(
           onSuccess = { summary ->
-            val modeTag = if (summary.usedOffline) "Offline" else "AI"
             _aiStatusMessage.value =
-              "Generated ${summary.clipCount} captions ($modeTag • ${summary.elapsedMs}ms)"
+              "Generated ${summary.clipCount} captions (${summary.elapsedMs}ms)"
             completeAutoCaptionsIndicator()
           },
           onFailure = { error ->

@@ -113,6 +113,12 @@ data class RunDiagnostics(
             )
         }
 
+        if (options.translateToEnglish && !engine.supportsEnglishTranslation) {
+            throw CaptionEngineException.RecognitionUnavailable(
+                "${engine.id} does not support speech translation to English. Use the offline Whisper model or select Same as Spoken."
+            )
+        }
+
         val info = extractor.probe(mediaUri)
         if (!info.hasAudioTrack) {
             throw com.ahstudio.captions.core.errors.CaptionEngineException.AudioExtraction(
@@ -148,6 +154,7 @@ data class RunDiagnostics(
         val cached = cache?.get(
             uri = mediaUri,
             languageTag = options.languageTag,
+            providerId = engine.id,
             startUs = safeStartUs,
             endUs = options.endUs,
             translateToEnglish = options.translateToEnglish,

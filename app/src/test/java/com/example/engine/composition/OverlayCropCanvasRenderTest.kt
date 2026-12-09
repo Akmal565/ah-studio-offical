@@ -13,8 +13,16 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.GraphicsMode
 
+// Every assertion here reads pixels back out of a Bitmap that renderFrame drew into, so the test
+// must run with Robolectric's NATIVE graphics. In the default LEGACY mode Canvas.drawColor /
+// drawBitmap / clipPath are shadow no-ops, the output bitmap stays transparent and both tests
+// fail with "expected:<-65536> but was:<0>" even though the renderer is correct - which is exactly
+// how this suite looked from the moment it landed (main could not compile, so it never ran).
+// Same annotation the other pixel-asserting canvas suites in this repo already carry.
 @RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class OverlayCropCanvasRenderTest {
 
   @Test

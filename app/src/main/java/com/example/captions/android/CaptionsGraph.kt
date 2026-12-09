@@ -4,6 +4,7 @@ import android.content.Context
 import com.ahstudio.captions.android.audio.AndroidAudioExtractor
 import com.ahstudio.captions.cache.RecognitionCache
 import com.ahstudio.captions.engine.AutoCaptionEngine
+import com.ahstudio.captions.model.WhisperSmallModelManager
 import com.ahstudio.captions.recognition.ProviderAvailability
 import com.ahstudio.captions.recognition.SpeechRecognitionProviderRegistry
 import com.ahstudio.captions.recognition.providers.AndroidOnDeviceSpeechEngine
@@ -26,21 +27,24 @@ class CaptionsGraphHolder(context: Context) {
     val extractor = AndroidAudioExtractor(context)
     val cache = RecognitionCache(File(context.filesDir, "rec_cache"))
     val offlineWhisper = OfflineWhisperSpeechEngine(context)
+    private val smallFile = File(context.noBackupFilesDir, "captions/models/${WhisperSmallModelManager.MODEL_FILE_NAME}")
+    val smallWhisper = OfflineWhisperSpeechEngine(context, smallFile)
+    val smallModelManager = WhisperSmallModelManager(context, smallWhisper, smallFile)
     val androidOnDevice = AndroidOnDeviceSpeechEngine(context)
     val geminiSpeech = GeminiSpeechEngine(context)
 
     // Offline-first provider priority:
-    // 1) Native C++ Offline Whisper (`libah_whisper.so`)
-    // 2) Android 13+ On-Device SpeechRecognizer (`EXTRA_AUDIO_SOURCE`)
-    // 3) Optional online Gemini Speech fallback (only if offline engines are unavailable)
+    // 1) Verified, inference-tested Small; 2) bundled Tiny; 3) Android device speech;
+    // 4) optional online Gemini. The Auto-Captions panel pins Small or the explicit Tiny fallback.
     val registry = SpeechRecognitionProviderRegistry(
-        listOf(offlineWhisper, androidOnDevice, geminiSpeech)
+        listOf(smallWhisper, offlineWhisper, androidOnDevice, geminiSpeech)
     )
     val diarizer = MfccDiarizationEngine()
     val autoEngine = AutoCaptionEngine(registry, extractor, diarizer, cache)
 
     fun isOfflineReady(): Boolean =
-        offlineWhisper.refreshAvailability() is ProviderAvailability.Available ||
+        smallWhisper.refreshAvailability() is ProviderAvailability.Available ||
+            offlineWhisper.refreshAvailability() is ProviderAvailability.Available ||
             androidOnDevice.refreshAvailability() is ProviderAvailability.Available
 
     fun isAnyProviderReady(): Boolean = registry.available().isNotEmpty()
@@ -49,6 +53,7 @@ class CaptionsGraphHolder(context: Context) {
 
     fun cancelActive() {
         offlineWhisper.cancelActive()
+        smallWhisper.cancelActive()
         androidOnDevice.cancelActive()
     }
 }

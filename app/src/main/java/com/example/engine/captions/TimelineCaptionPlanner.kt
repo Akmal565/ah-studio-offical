@@ -318,8 +318,8 @@ object TimelineCaptionPlanner {
    * A clip's `isMuted` flag is a PREVIEW-MIX decision — it silences the clip in the preview/edit
    * mix — but the clip's ORIGINAL audio track is still real recorded content that the user may
    * want captions for. Therefore:
-   *  - [CaptionAudioSourceMode.AUTO] prefers unmuted video audio, and falls back to the muted
-   *    clips' ORIGINAL audio before it ever falls back to background music;
+   *  - [CaptionAudioSourceMode.AUTO] uses all main-track videos with original audio in timeline
+   *    order, including muted clips, before falling back to audio tracks;
    *  - [CaptionAudioSourceMode.VIDEO_TRACK] / [CaptionAudioSourceMode.AUDIO_TRACK] are EXPLICIT
    *    source selections: mute never rejects a clip there;
    *  - [CaptionAudioSourceMode.MIXED] interleaves every audio-bearing clip (video, overlay,
@@ -348,7 +348,7 @@ object TimelineCaptionPlanner {
         // Explicit source selection: mute is a preview-mix flag and must not reject the clip.
         val mainTrackVideos = timeline.videoClips
           .filter { it.isSpokenVideoCandidate() }
-          .sortedWith(compareBy({ it.isMuted }, { it.timelineStartMs }))
+          .sortedBy { it.timelineStartMs }
           .map { it.toPlannedSegment() }
         if (mainTrackVideos.isNotEmpty()) {
           mainTrackVideos
@@ -364,7 +364,7 @@ object TimelineCaptionPlanner {
         // Explicit source selection: every audio clip qualifies, muted or not.
         timeline.audioClips
           .filter { it.uri.isNotBlank() }
-          .sortedWith(compareBy({ it.isMuted }, { it.timelineStartMs }))
+          .sortedBy { it.timelineStartMs }
           .map { it.toPlannedSegment() }
       }
 
@@ -387,24 +387,18 @@ object TimelineCaptionPlanner {
           .map { it.trackIndex }
           .toSet()
 
-        // 1. Explicit voiceover / dialogue audio clips take priority only when marked as speech
+        // Voiceover/dialogue is preferred over generic audio when no main-track video exists.
         val explicitVoiceovers = timeline.audioClips.filter {
           it.uri.isNotBlank() && !it.isMuted && (it.isVoiceOver || it.trackIndex in speechLaneIndices)
         }
         // 2. Video ORIGINAL audio — muted clips keep their place (see the muted-clip policy above):
         //    the original recording is the caption content, the mute only gates the preview mix.
-        val unmutedVideos = timeline.videoClips.filter { it.isSpokenVideoCandidate() && !it.isMuted }
-        val mutedVideos = timeline.videoClips.filter { it.isSpokenVideoCandidate() && it.isMuted }
+        val videos = timeline.videoClips.filter { it.isSpokenVideoCandidate() }
         val unmutedOverlays = timeline.overlayClips.filter { it.isSpokenVideoCandidate() && !it.isMuted }
 
         when {
-          unmutedVideos.isNotEmpty() -> {
-            unmutedVideos.sortedBy { it.timelineStartMs }.map { it.toPlannedSegment() }
-          }
-          mutedVideos.isNotEmpty() -> {
-            // Only unmuted video audio outranks a muted clip's original audio; background music
-            // never does — this is exactly the "muted clip incorrectly rejected" failure.
-            mutedVideos.sortedBy { it.timelineStartMs }.map { it.toPlannedSegment() }
+          videos.isNotEmpty() -> {
+            videos.sortedBy { it.timelineStartMs }.map { it.toPlannedSegment() }
           }
           explicitVoiceovers.isNotEmpty() -> {
             explicitVoiceovers.sortedBy { it.timelineStartMs }.map { it.toPlannedSegment() }
@@ -486,6 +480,17 @@ object TimelineCaptionPlanner {
     return out
   }
 
+  /** Presentation-only estimates, not acoustic word alignment. Never extend beyond the clip. */
+  fun estimatedWordTimings(text: String, durationMs: Long): List<WordTiming> {
+    val tokens = text.split(Regex("\\s+")).filter { it.isNotBlank() }
+    if (tokens.isEmpty() || durationMs < tokens.size) return emptyList()
+    return tokens.mapIndexed { index, token ->
+      val start = durationMs * index / tokens.size
+      val end = durationMs * (index + 1) / tokens.size
+      WordTiming(word = token, startMs = start, durationMs = end - start)
+    }
+  }
+
   /**
    * Converts imported SRT / VTT / ASS / TXT [SubtitleCue]s into timeline [TextClip]s with
    * proportional [WordTiming]s and preset styling.
@@ -498,16 +503,10 @@ object TimelineCaptionPlanner {
       val text = cue.lines.joinToString("\n").trim()
       if (text.isEmpty()) return@mapNotNull null
       val startMs = (cue.startUs / 1000L).coerceAtLeast(0L)
-      val durMs = ((cue.endUs - cue.startUs) / 1000L).coerceAtLeast(400L)
-      val tokens = text.split(Regex("\\s+")).filter { it.isNotBlank() }
-      val words = if (tokens.isNotEmpty()) {
-        val perWord = (durMs / tokens.size).coerceAtLeast(80L)
-        tokens.mapIndexed { idx, tok ->
-          WordTiming(word = tok, startMs = idx * perWord, durationMs = perWord)
-        }
-      } else {
-        emptyList()
-      }
+      val endMs = cue.endUs / 1000L
+      if (endMs <= startMs) return@mapNotNull null
+      val durMs = endMs - startMs
+      val words = estimatedWordTimings(text, durMs)
       val base = TextClip(
         id = UUID.randomUUID().toString(),
         text = text,

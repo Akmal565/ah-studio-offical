@@ -752,6 +752,7 @@ fun EditorScreen(
           selectedElement = selectedElement,
           onSelectElement = { viewModel.timelineEngine.selectElement(it) },
           onUpdateOverlay = { viewModel.timelineEngine.updateOverlayClip(it) },
+          onCropOverlayChanged = { clipId, crop -> viewModel.updateCropDraft(clipId, crop) },
           onUpdateText = { viewModel.timelineEngine.updateTextClip(it) },
           onUpdateSticker = { viewModel.timelineEngine.updateStickerClip(it) },
           // ONE undo transaction per whole drag / pinch / rotate gesture: the gesture engine
@@ -2087,6 +2088,8 @@ fun VideoPreviewSurface(
   selectedElement: SelectedTrackElement = SelectedTrackElement.None,
   onSelectElement: (SelectedTrackElement) -> Unit = {},
   onUpdateOverlay: (VideoClip) -> Unit = {},
+  /** Publishes a preview-only crop draft while the Crop tool frames an overlay (PIP) clip. */
+  onCropOverlayChanged: (String, CropSettings) -> Unit = { _, _ -> },
   onUpdateText: (TextClip) -> Unit = {},
   onUpdateSticker: (StickerClip) -> Unit = {},
   onTransformStart: () -> Unit = {},
@@ -2131,8 +2134,11 @@ fun VideoPreviewSurface(
   val compositorActive by playbackEngine.compositorActive.collectAsState()
   val activeClip = frame.activeClip
   val cropDraftVersion by com.example.engine.crop.CropDraftRegistry.version.collectAsState()
-  val activeCrop = remember(activeClip?.id, activeClip?.crop, cropDraftVersion) {
-    com.example.engine.crop.resolvedCropOf(activeClip)
+  // Crop tool framing a clip on the preview: that clip's crop is suppressed (draft AND committed)
+  // so the preview shows the FULL source and the crop window is drawn on top of it.
+  val cropSessionId by com.example.engine.crop.CropEditSession.suppressedClipId.collectAsState()
+  val activeCrop = remember(activeClip?.id, activeClip?.crop, cropDraftVersion, cropSessionId) {
+    com.example.engine.crop.resolvedCropForPresentation(activeClip, includeDrafts = true)
   }
   val activeEffects = frame.activeEffects.map { it.clip.copy(intensity = it.intensity) }
 
@@ -2299,6 +2305,7 @@ fun VideoPreviewSurface(
           onSelectElement = onSelectElement,
           onUpdateText = onUpdateText,
           onUpdateOverlay = onUpdateOverlay,
+          onCropOverlayChanged = onCropOverlayChanged,
           onUpdateSticker = onUpdateSticker,
           onDeleteClip = onDeleteClip,
           onDuplicateClip = onDuplicateClip,
@@ -2572,6 +2579,61 @@ fun VideoPreviewSurface(
               .fillMaxSize()
               .zIndex(if (compositorActive) 0f else -2f)
               .graphicsLayer { alpha = if (compositorActive) 1f else 0f }
+          )
+        }
+
+        // Crop tool: the crop window is edited ON the video preview. While the tool is open the
+        // preview renders the FULL source (CropEditSession) and this overlay draws the frame and
+        // owns the drag / edge / pinch gestures, publishing preview-only crop drafts. It sits above
+        // the compositor surface so the frame is visible in both render paths.
+        // The null checks sit directly on editorViewModel / activeClip so both smart-cast inside
+        // the block (a check on a derived val would not carry the cast to the original).
+        val cropViewModel = editorViewModel
+        if (cropViewModel != null && activeClip != null && activeClip.id == cropSessionId) {
+          val cropClip = activeClip
+          val cropTextureRotation = if (cropClip.isVideo) {
+            if (cropClip.naturalRotation != 0) cropClip.naturalRotation else cropClip.rotationDegrees
+          } else 0
+          val (cropSourceW, cropSourceH) = AspectRatio.resolveEffectiveDimensions(
+            cropClip.width, cropClip.height, cropTextureRotation
+          )
+          val cropSettings = com.example.engine.crop.resolvedCropOf(cropClip, includeDrafts = true)
+            ?: CropSettings()
+          val cropPreset = CropPreset.byId(cropSettings.presetId) ?: CropPreset.CUSTOM
+          val cropConfiguration = LocalConfiguration.current
+          val cropDeviceAspect = if (cropConfiguration.screenHeightDp > 0) {
+            cropConfiguration.screenWidthDp.toFloat() / cropConfiguration.screenHeightDp.toFloat()
+          } else CropPreset.FALLBACK_5_8_ASPECT
+          val cropKf = clipTransform
+          val cropDepthScale = if (cropKf != null && cropKf.has3D && cropKf.depthZ != 0f) {
+            cropKf.perspective / (cropKf.perspective - cropKf.depthZ).coerceAtLeast(0.1f)
+          } else 1f
+          // The media layer's graphicsLayer (and every other preview overlay, e.g. the tracking
+          // boxes) already sits on the NATURALLY ROTATED picture: the decoder/TextureView presents
+          // the upright frame, so the layer transform carries only the keyframe/effect/transition
+          // rotation. Adding naturalRotation here would turn the crop window 90 degrees off the
+          // picture it is supposed to frame.
+          val cropTrackType = if (timeline.videoClips.any { it.id == cropClip.id }) TrackType.MAIN_VIDEO else TrackType.OVERLAY
+          com.example.ui.components.crop.CropPreviewFrameOverlay(
+            clipId = cropClip.id,
+            crop = cropSettings,
+            sourceAspectRatio = cropSourceW.toFloat() / cropSourceH.coerceAtLeast(1),
+            transform = com.example.ui.components.crop.CropPreviewLayerTransform(
+              scaleX = (cropKf?.scaleX ?: 1f) * cropDepthScale * effectMotion.scaleX * (transitionPose?.scale ?: 1f),
+              scaleY = (cropKf?.scaleY ?: 1f) * cropDepthScale * effectMotion.scaleY * (transitionPose?.scale ?: 1f),
+              rotationDegrees = (cropKf?.rotation ?: 0f) + effectMotion.rotation +
+                (transitionPose?.rotationDeg ?: 0f) + cropClip.rotationDegrees,
+              translationXFraction = (cropKf?.posX ?: 0f) + effectMotion.translationX + (transitionPose?.translateX ?: 0f),
+              translationYFraction = (cropKf?.posY ?: 0f) + effectMotion.translationY + (transitionPose?.translateY ?: 0f),
+              flipHorizontal = cropClip.flipHorizontal,
+              flipVertical = cropClip.flipVertical
+            ),
+            lockedAspect = cropPreset.resolvedAspect(cropDeviceAspect),
+            enabled = !cropClip.isLocked &&
+              !com.example.engine.timeline.TimelineTrackLocks.isLocked(timeline, cropTrackType, cropClip.trackIndex),
+            onCropChanged = { cropViewModel.updateCropDraft(cropClip.id, it) },
+            startInsideFrame = true,
+            modifier = Modifier.fillMaxSize()
           )
         }
 

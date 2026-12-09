@@ -21,6 +21,40 @@ class CropResolutionTest {
     assertEquals(crop, stored.crop)
   }
 
+
+  @Test fun previewSessionSuppressesDraftAndCommittedCropForThatClipOnly() {
+    val stored = clip.copy(crop = CropSettings(left = 0.15f))
+    val otherStored = clip.copy(id = "other-clip", crop = CropSettings(top = 0.2f))
+    try {
+      CropEditSession.begin(stored.id)
+      CropDraftRegistry.publish(stored.id, CropSettings(right = 0.1f))
+      // The framed clip's crop is hidden (draft AND committed) so the preview shows the full source.
+      assertNull(resolvedCropForPresentation(stored, includeDrafts = true))
+      // Every OTHER clip still renders its own crop.
+      assertEquals(otherStored.crop, resolvedCropForPresentation(otherStored, includeDrafts = true))
+    } finally {
+      CropEditSession.end()
+      CropDraftRegistry.clear(stored.id)
+    }
+    // Closing the tool restores the committed window.
+    assertEquals(CropSettings(left = 0.15f), resolvedCropForPresentation(stored, includeDrafts = true))
+  }
+
+  @Test fun previewSessionNeverChangesTheExportRead() {
+    val stored = clip.copy(crop = CropSettings(left = 0.15f))
+    try {
+      CropEditSession.begin(stored.id)
+      CropDraftRegistry.publish(stored.id, CropSettings(right = 0.1f))
+      // Export presents with includeCropDrafts = false: the session must not leak into a file, so
+      // the committed crop is still what an export reads.
+      assertEquals(CropSettings(left = 0.15f), resolvedCropForPresentation(stored, includeDrafts = false))
+      assertEquals(CropSettings(left = 0.15f), resolvedCropOf(stored, includeDrafts = false))
+    } finally {
+      CropEditSession.end()
+      CropDraftRegistry.clear(stored.id)
+    }
+  }
+
   @Test fun clearingADraftRevealsTheCommittedWindow() {
     val crop = CropSettings(left = 0.1f)
     val stored = clip.copy(crop = crop)

@@ -50,3 +50,58 @@
 
 - Run `./gradlew :app:compileDebugKotlin --no-daemon` and focused tests (`EditorToolsReachabilityTest`, `CropResolutionTest`, `CropRenderTransformTest`, `TimelineEngineCropTest`, `CropTimelineSerializationTest`, `PreviewCompositionPolicyTest`, and `CompositionRenderGraphTest`) in a JDK/Gradle-enabled environment.
 - On device/emulator, verify drag/pinch/preset/rotation feedback; Apply, close/cancel, undo and redo; unchanged Trim source/timeline In/Out behavior; direct `TextureView` and `AsyncImage` fallback; video/image overlays; transition source crops; saved-project reopen; and that export uses committed crop state only. Compare preview and export frames for the same main clip, overlay and transition inputs.
+
+## Follow-up: crop editing moved onto the video preview (touch-driven)
+
+### What changed
+
+- The Crop panel's in-panel thumbnail editor (`CropWindowEditor` + `VideoThumbnailManager` request +
+  its geometry helpers, ~330 lines) was removed. `CropToolPanel` is now a compact settings sheet:
+  aspect presets, rotate slider, Flip H/V, Fit/Fill, Original/Apply, plus a hint row that names the
+  real edit surface ("Drag frame, edge, or pinch on video preview").
+- New `ui/components/crop/CropPreviewFrameOverlay.kt` draws the crop window, rule-of-thirds grid,
+  dim matte and eight handles directly on the preview canvas, and owns the gestures through one
+  shared detector (`detectCropWindowGestures`) with `drawCropWindow`. The panel and the preview now
+  share the SAME reducer (`CropEditGeometry.drag` / `pinch`) and the same normalized `CropSettings`.
+- `CropEditSession` (`CropDraftRegistry.kt`) is the preview-only "this clip is being framed" marker.
+  While it is set, `resolvedCropForPresentation` returns null for that clip, so the main Compose
+  layer, the GPU compositor and the canvas fallback all render the FULL source and the overlay draws
+  the window on the real picture. Suppression applies only when drafts are included (the PREVIEW
+  presentation); the export presentation and `resolvedCropOf(..., includeDrafts = false)` are
+  untouched, so a crop being framed can never reach a file.
+- The session is opened/closed by `CropToolPanel`'s `DisposableEffect` through
+  `StudioViewModel.beginCropEditSession` / `endCropEditSession`, which also repaint the paused
+  preview so a compositor-backed preview picks up the suppression immediately. It is cleared on
+  project switch and `onCleared`.
+- `EditorScreen.VideoPreviewSurface` mounts the overlay for the framed clip with a transform that
+  reproduces the media layer exactly (keyframe scale/rotation/position, 3D depth scale, effect
+  motion, transition pose, Flip-tool rotation/flips) but WITHOUT the crop zoom. `startInsideFrame`
+  limits the gesture to the contain-fitted source rect so letterbox taps still reach PIP selection
+  and tap-to-deselect.
+- Overlay (PIP) clips are framed through their own box: `InteractiveTransformOverlay` swaps the
+  transform gestures for the crop detector while `CropEditSession` names that overlay, draws the
+  window on the full PIP picture, and hides the transform handles.
+- Natural rotation is deliberately NOT added to the overlay transform. The decoder/TextureView and
+  the compositor both present the already-upright frame, and every other preview overlay
+  (`OverlayTrackBinding.videoNormToOverlayPx`, the tracking boxes) maps onto that upright picture
+  without a rotation term; adding `naturalRotation` would turn the window 90 degrees off the image.
+
+### Verification performed
+
+- `git diff --check` passes; the changed files were re-read for imports, signatures and call sites
+  (`CropPreset.resolvedAspect`, `CropGeometry.applyPreset/refitForRotation`, `TimelineTrackLocks.isLocked`,
+  `CompositionRenderGraph.present` → `includeCropDrafts`, `FramePresentation.PREVIEW`).
+- Added `CropResolutionTest` cases pinning the session contract: suppression is per-clip and covers
+  draft + committed crop on the preview read, and the export read (`includeDrafts = false`,
+  `resolvedCropOf`) is unchanged by an open session.
+
+### Still required before calling this verified
+
+- No Kotlin compilation is possible in this sandbox: there is no JDK, and `services.gradle.org`,
+  `repo.maven.apache.org` and `github.com/release-assets` are all unreachable, so the Gradle wrapper
+  cannot even download its distribution. Run `./gradlew :app:compileDebugKotlin --no-daemon` plus
+  `CropResolutionTest` in a JDK/Gradle environment.
+- On device: drag the frame, an edge and a corner, pinch-zoom/pan, and confirm the window tracks the
+  picture in the player path, the compositor path and the fullscreen dialog; confirm a PIP can be
+  cropped from its own box; confirm Apply writes one `CROP_EDIT` step, close/cancel restores the
+  committed crop, and export still uses committed state only.

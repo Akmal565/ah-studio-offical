@@ -19,7 +19,7 @@ import com.example.engine.ai.cutout.SubjectCutoutRegistry
 import com.example.engine.ai.cutout.SubjectMaskWorker
 import com.example.engine.ai.cutout.CutoutStatus
 import com.example.engine.crop.CropRenderTransformResolver
-import com.example.engine.crop.resolvedCropOf
+import com.example.engine.crop.resolvedCropForPresentation
 import com.example.engine.composition.ChromaKeyResolver
 import com.example.engine.composition.CompositionLookResolver
 import com.example.engine.composition.ComposedFrame
@@ -1985,7 +1985,7 @@ class GpuCompositionRenderer(private val context: Context) {
       val localScaleY = (if (isTransposed) screenFitX else screenFitY) * userScaleY
 
       Matrix.translateM(mvpMatrix, 0, clip.cropOffsetX + kf.posX, -(clip.cropOffsetY + kf.posY), 0f)
-      val cropSettings = resolvedCropOf(clip, includeDrafts = includeCropDrafts)
+      val cropSettings = resolvedCropForPresentation(clip, includeCropDrafts)
       if (cropSettings != null) {
         val baseLocalX = if (isTransposed) screenFitY else screenFitX
         val baseLocalY = if (isTransposed) screenFitX else screenFitY
@@ -2408,7 +2408,7 @@ class GpuCompositionRenderer(private val context: Context) {
       overlay.posY
     )
     Matrix.translateM(matrix, 0, tx, ty, 0f)
-    resolvedCropOf(clip, includeDrafts = includeCropDrafts)?.let { crop ->
+    resolvedCropForPresentation(clip, includeCropDrafts)?.let { crop ->
       val baseLocalX = (if (isTransposed) screenFitY else screenFitX) * overlay.scaleX * 0.5f
       val baseLocalY = (if (isTransposed) screenFitX else screenFitY) * overlay.scaleY * 0.5f
       val currentLocalX = if (isTransposed) baseScaleY else baseScaleX

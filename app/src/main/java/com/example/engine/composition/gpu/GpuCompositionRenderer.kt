@@ -20,6 +20,7 @@ import com.example.engine.ai.cutout.SubjectMaskWorker
 import com.example.engine.ai.cutout.CutoutStatus
 import com.example.engine.crop.CropRenderTransformResolver
 import com.example.engine.crop.resolvedCropForPresentation
+import com.example.engine.crop.resolvedCropOf
 import com.example.engine.composition.ChromaKeyResolver
 import com.example.engine.composition.CompositionLookResolver
 import com.example.engine.composition.ComposedFrame

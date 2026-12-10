@@ -31,6 +31,7 @@ import com.example.engine.text.effects.TextEffectPainter
 import com.example.util.FontManager
 import java.text.Normalizer
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -1464,8 +1465,8 @@ object TextLayerRenderer {
   ): RenderedTextBounds {
     if (width <= 0 || height <= 0) {
       return RenderedTextBounds(
-        widthPx = 120f,
-        heightPx = 48f,
+        widthPx = 0f,
+        heightPx = 0f,
         centerXPx = width / 2f,
         centerYPx = height / 2f,
         rotation = clip.rotation,
@@ -1497,6 +1498,7 @@ object TextLayerRenderer {
     }
 
     val scaleFactor = width.toFloat() / 360f
+    // Match drawInternal's paint metrics; the returned bounds apply the outer canvas scale.
     val baseFontSize = clip.fontSizeSp * scaleFactor * state.scale
 
     val typeface = FontManager.loadTypeface(
@@ -1532,7 +1534,10 @@ object TextLayerRenderer {
       val w = paint.measureText(line)
       if (w > maxLineWidth) maxLineWidth = w
     }
-    val layoutWidth = max(maxLineWidth.toInt() + 8, 32)
+    // Keep these layout inputs identical to drawInternal. Previously measurement omitted the
+    // renderer's horizontal layout inset and includePad, then bounded raw glyph advance rather
+    // than the actual StaticLayout dimensions. This made handles drift and text escape the box.
+    val layoutWidth = max(maxLineWidth.toInt() + 16, 32)
 
     val textDir = if (containsUrdu) TextDirectionHeuristics.ANYRTL_LTR else TextDirectionHeuristics.FIRSTSTRONG_LTR
     val layout = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -1540,48 +1545,42 @@ object TextLayerRenderer {
         .setAlignment(layoutAlignment)
         .setTextDirection(textDir)
         .setLineSpacing(0f, effectiveLineSpacing)
-        .setIncludePad(false)
+        .setIncludePad(true)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && containsChinese) {
         builder.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
       }
       builder.build()
     } else {
       @Suppress("DEPRECATION")
-      StaticLayout(rawText, paint, layoutWidth, layoutAlignment, effectiveLineSpacing, 0f, false)
+      StaticLayout(rawText, paint, layoutWidth, layoutAlignment, effectiveLineSpacing, 0f, true)
     }
 
-    val totalTextWidth = maxLineWidth
+    val totalTextWidth = layout.width.toFloat()
     val totalTextHeight = layout.height.toFloat()
 
     val (boundWidth, boundHeight) = if (clip.hasBackground || clip.subtitleStyle.equals("Bold", true)) {
+      // drawInternal expands the layout rectangle symmetrically on both sides.
       val padX = clip.bgPadding * scaleFactor
-      val padY = (clip.bgPadding * 0.5f) * scaleFactor
-      Pair(totalTextWidth + padX, totalTextHeight + padY)
+      val padY = (clip.bgPadding * 0.7f) * scaleFactor
+      Pair(totalTextWidth + 2f * padX, totalTextHeight + 2f * padY)
     } else {
-      Pair(totalTextWidth + 6f, totalTextHeight + 6f)
+      Pair(totalTextWidth, totalTextHeight)
     }
 
     val centerXPx = (width / 2f) + (state.posX * width / 2f)
     val centerYPx = (height / 2f) + (state.posY * height / 2f)
 
-    // The renderer (drawInternal) applies state.scale TWICE: once inside paint.textSize
-    // (baseFontSize = clip.fontSizeSp * scaleFactor * state.scale) and again as a
-    // canvas.scale(state.scale) before layout.draw(canvas). That means the on-screen
-    // text is rendered at state.scale^2 relative to the base font size, while the
-    // layout/paint measurement above is only at state.scale. Without multiplying the
-    // bounds by state.scale here, the boundary box would lag behind the rendered text
-    // and the text would visually overflow it as soon as the user scaled the clip up.
-    // Scaling the bounds (and the minimum floor) by state.scale keeps the boundary
-    // glued to the visible glyphs at every size.
-    val effectiveScale = state.scale.coerceAtLeast(0.01f)
-    // Brush/paint styles draw swash art well beyond the glyph box, and the Text Effects
-    // gallery presets draw halos / drips / splashes, so the interactive frame gets extra
-    // padding to keep the whole artwork inside the selection bounds.
+    // Mirror drawInternal's textSize scale and outer canvas scale. Keeping both stages here
+    // makes the measured selection, touch target, and handles match the existing rendered pose,
+    // including keyframed scale values.
+    val effectiveScale = abs(state.scale)
+    // Brush/paint styles draw swash art beyond the glyph box, and text effects draw halos,
+    // drips, and splashes. Retain their renderer-specific expansion around the measured layout.
     val (brushPadX, brushPadY) = BrushTextPainter.boundsPaddingFactor(clip.effectStyle)
     val (fxPadX, fxPadY) = TextEffectCatalog.boundsPaddingFactor(clip.effectStyle)
     return RenderedTextBounds(
-      widthPx = (boundWidth * effectiveScale * brushPadX * fxPadX).coerceAtLeast(36f * scaleFactor * effectiveScale),
-      heightPx = (boundHeight * effectiveScale * brushPadY * fxPadY).coerceAtLeast(24f * scaleFactor * effectiveScale),
+      widthPx = boundWidth * effectiveScale * brushPadX * fxPadX,
+      heightPx = boundHeight * effectiveScale * brushPadY * fxPadY,
       centerXPx = centerXPx,
       centerYPx = centerYPx,
       rotation = state.rotation,

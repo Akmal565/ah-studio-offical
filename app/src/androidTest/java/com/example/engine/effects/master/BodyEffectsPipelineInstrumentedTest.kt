@@ -12,7 +12,9 @@ import com.example.domain.model.Resolution
 import com.example.domain.model.Timeline
 import com.example.domain.model.VideoClip
 import com.example.engine.ai.cutout.SegmentationAvailability
+import com.example.engine.ai.cutout.SubjectMaskFrameCache
 import com.example.engine.ai.cutout.SubjectMaskWorker
+import com.example.engine.effects.master.MasterEffectRegistry
 import com.example.engine.composition.gpu.BodyMaskFxStage
 import com.example.engine.composition.gpu.BodyPoseCanvasStage
 import com.example.engine.composition.gpu.BodyWarpStage
@@ -91,6 +93,9 @@ class BodyEffectsPipelineInstrumentedTest {
   @After
   fun tearDown() {
     runCatching { BodyWarpRegistry.clear() }
+    // Cross-test isolation: a matte published for ("person", ~500ms) survived into the next
+    // test class and made the warp pass ORDER-DEPENDENTLY instead of on its own merits.
+    runCatching { SubjectMaskFrameCache.clear() }
     runCatching { dir.deleteRecursively() }
   }
 
@@ -480,6 +485,23 @@ class BodyEffectsPipelineInstrumentedTest {
     try {
       harness.bindFbo()
       val realTex = uploadRgba(harness, pixels, w, h)
+      // Production order (GpuCompositionRenderer.apply): the compositor pre-ensures the person
+      // matte through SubjectCutoutStage BEFORE BodyWarpStage runs, and the stage consumes it
+      // from SubjectMaskFrameCache. Prime it exactly the same way — the warp hard-requires a
+      // real nearby matte (a geometric warp may never guess from pose alone), so a warp test
+      // without a matte tests nothing but the honest pass-through.
+      val cutout = SubjectCutoutStage()
+      val maskReady = cutout.ensureMask(
+        clipId = "person", srcTex = realTex, analysisAspect = w.toFloat() / h,
+        analysisRotation = 0, frameKeyUs = 500_000L, blocking = true
+      )
+      LookVerificationReport.line(
+        "warp test ensureMask(blocking) -> $maskReady (lastFailure=${SubjectMaskWorker.lastFailure})"
+      )
+      assertTrue(
+        "SubjectCutoutStage produced no matte for the warp (lastFailure=${SubjectMaskWorker.lastFailure})",
+        maskReady
+      )
       val stage = BodyWarpStage()
       val warpTex = stage.apply(
         clip = clip(), timelinePosMs = 500L, srcTex = realTex,
@@ -502,6 +524,7 @@ class BodyEffectsPipelineInstrumentedTest {
         mean > 1.0 && changed > 60
       )
       stage.release()
+      cutout.release()
     } finally {
       harness.close()
       runCatching { tracker.shutdown() }
@@ -645,6 +668,17 @@ class BodyEffectsPipelineInstrumentedTest {
     // Warm the ML models BEFORE exporting so the deterministic export path finds verified clients.
     val state = awaitSegmentationVerdict()
     LookVerificationReport.line("export test segmentation: $state")
+    // A mask-driven effect is an exact identity when its matte is missing (shader mixes with
+    // m=0), so an unavailable segmenter produced two byte-identical exports and the assertion
+    // below blamed the pipeline for an environment failure. Name the real cause instead.
+    val effectType = effect().first
+    if (MasterEffectRegistry.maskModeForType(effectType) != null) {
+      assertTrue(
+        "export [$label] needs person segmentation; probe says $state " +
+          "(lastFailure=${SubjectMaskWorker.lastFailure})",
+        state is SegmentationAvailability.Available
+      )
+    }
     if (label == "struck") {
       // Pose data for the overlay: one blocking detection proves the model works on this device.
       val probe = ClipBodyTracker(context.applicationContext, uriFor = { personVideo.absolutePath })

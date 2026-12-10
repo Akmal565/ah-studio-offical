@@ -928,15 +928,37 @@ class SubjectCutoutStage {
       // program 0 — the device tests measured the result as a 65 ms "no mask" or an empty
       // mask that silently no-opped every mask-based effect (export diff = 0.0).
       ensureGl()
+      // The analysis passes feed their quad from client memory, which is only legal on the
+      // default VAO — and the compositor calls this MID-PIPELINE, where a caller-bound VAO,
+      // blend or scissor state silently corrupted the readback: every mask request failed
+      // with a GL error and every subject-effect preset passed frames through with no
+      // explanation (apply() already sanitizes exactly like this).
+      GlEsCompat.bindVao(0)
+      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+      GLES20.glDisable(GLES20.GL_BLEND)
+      GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+      GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+      // Feed the same playback bookkeeping apply() uses: the hold below must only cover frames
+      // that keep stepping forward, and the analysis cadence adapts to the measured interval.
+      observeFrameInterval(frameKeyUs)
+      notePlaybackStep(slot, frameKeyUs)
       // Deterministic (blocking) consumers wait a bounded time for the model probe instead of
       // failing three buckets in a row and latching the stage UNAVAILABLE during start-up.
       if (blocking && !SubjectMaskWorker.isAvailable) {
         SubjectMaskWorker.awaitProbeVerified(timeoutMs = 10_000L)
       }
       val bucket = maintainMask(slot, clipId, srcTex, analysisAspect, analysisRotation, frameKeyUs, blocking)
+      // PREVIEW verdict mirrors apply(): a fresh mask OR the playback-hold. During continuous
+      // playback a single segmentation worker cannot produce a mask for every 16/33 ms frame,
+      // so the freshness window lapses on most frames — without the hold, ensureMask answered
+      // false for whole stretches of playback and every committed body-mask preset (glowing
+      // double, hand drawn, electric border/burn, flash glassing) rendered NOTHING while the
+      // track existed. Background removal keeps its mask composited with exactly this policy.
       val fresh = if (blocking) slot.maskBucket == bucket else isFresh(slot, frameKeyUs)
-      publishRetouchMask(clipId, slot, fresh)
-      slot.hasMask && slot.maskTex != 0 && fresh
+      val held = !blocking && !fresh && slot.hasMask && slot.maskTex != 0 &&
+        MaskAnalysisCadence.inPlaybackContinuation(slot.lastStepAtNs, System.nanoTime())
+      publishRetouchMask(clipId, slot, fresh || held)
+      slot.hasMask && slot.maskTex != 0 && (fresh || held)
     } catch (t: Throwable) {
       Log.e(TAG, "Subject mask ensure failed; subject effects pass through this frame", t)
       false
@@ -992,7 +1014,12 @@ class SubjectCutoutStage {
     quad.draw(cAPos)
     buf!!.clear()
     GLES20.glReadPixels(0, 0, aw, ah, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
-    if (GLES20.glGetError() != GLES20.GL_NO_ERROR) return null
+    val glErr = GLES20.glGetError()
+    if (glErr != GLES20.GL_NO_ERROR) {
+      // Name the actual status code: a bare null here was indistinguishable from a model failure.
+      Log.w(TAG, String.format("Mask readback failed: GL error 0x%x (%dx%d)", glErr, aw, ah))
+      return null
+    }
     val bytes = ByteArray(needed)
     buf.rewind()
     buf.get(bytes)
@@ -1179,6 +1206,18 @@ class SubjectCutoutStage {
       w, h, 0,
       GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, data
     )
+    val uploadErr = GLES20.glGetError()
+    if (uploadErr != GLES20.GL_NO_ERROR) {
+      // A failed upload used to "install" anyway: hasMask/maskBucket were set, ensureMask then
+      // reported a usable mask texture that sampled nothing (every mask preset rendered the
+      // source frame unchanged). Report and refuse instead.
+      Log.w(TAG, String.format("Mask texture upload failed: GL error 0x%x (%dx%d)", uploadErr, w, h))
+      if (texOverride == 0) {
+        slot.hasMask = false
+        slot.maskBucket = Long.MIN_VALUE
+      }
+      return
+    }
     if (texOverride == 0) {
       slot.hasMask = true
       slot.maskBucket = bucket

@@ -638,7 +638,14 @@ object EffectThumbnailPipeline {
               } else emptyList(),
               nowUs = t * 1000L,
               placement = placement,
-              confidenceGate = 0.35f,
+              // Gate parity with the preview: the compositor resolves the per-kind gate through
+              // BodyPoseOverlaySpec.confidenceGate (eyes need an eye landmark, torso overlays
+              // need both shoulders, cropped framings get the 0.25 fallback). A fixed 0.35 here
+              // made eye presets draw in the gallery under a gate the preview never applied —
+              // and a null production gate (no credible anchor) must skip the draw, not fall
+              // back to a looser fixed threshold.
+              confidenceGate = com.example.engine.effects.master.BodyPoseOverlaySpec
+                .confidenceGate(definition.poseOverlay, pose) ?: return null,
             )
             BodyPoseCanvasStage().render(canvas, listOf(draw), TILE_W, TILE_H)
           }

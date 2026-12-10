@@ -433,7 +433,15 @@ fun EffectsLibraryPanel(
                 toast(context, message)
               }
               when (category) {
-                MasterEffectCategory.BODY -> viewModel.cancelBodyDraft()
+                MasterEffectCategory.BODY -> {
+                  viewModel.cancelBodyDraft()
+                  // The tap preview plays exactly the committed window and pauses at its
+                  // half-open END, so the playhead sat outside the effect: pressing play
+                  // showed the raw clip and the commit looked like a no-op. Land the
+                  // playhead on the window start so the committed preset is what the user
+                  // sees first.
+                  viewModel.revealCommittedBodyEffect(id)
+                }
                 MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
                 else -> Unit
               }

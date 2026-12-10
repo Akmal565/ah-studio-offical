@@ -676,7 +676,15 @@ object SubjectMaskWorker {
       val n = rw * rh
       val confidence = segmentUpright(bitmap, n)
       if (confidence == null) {
+        // Name the engines so a device report says WHICH model failed (probe verified one of
+        // them on a synthetic square input; per-frame inference can still fail here).
+        Log.w(
+          TAG,
+          "analyse: no usable mask (subjectClient=${segmenter != null}, subjectMissing=$subjectModelMissing, " +
+            "selfieClient=${selfieSegmenter != null}, workerFailure=${lastFailure ?: "none"})"
+        )
         lastFailure = "Person segmentation returned no usable mask for this frame."
+        lastFailureWasEmptyFrame = false
         return null
       }
       // ML Kit hands back the confidence mask as a buffer of floats (one per pixel); MaskDecoding reads
@@ -693,6 +701,16 @@ object SubjectMaskWorker {
       // nothing with zero explanation.
       val mean = MaskDecoding.meanConfidence(topDown)
       if (mean < EMPTY_MASK_MEAN_CONFIDENCE) {
+        // One measured line: an all-zero answer from an "Available" model was invisible —
+        // no latch, no strike, no log — and looked identical to the pipeline silently doing
+        // nothing (the "preset committed, nothing renders" report class).
+        Log.i(
+          TAG,
+          String.format(
+            "analyse: empty mask verdict %dx%d rot=%d mean=%.5f (< %.3f) — the model correctly reports no person on this frame",
+            w, h, rot, mean, EMPTY_MASK_MEAN_CONFIDENCE
+          )
+        )
         lastFailure = "No person detected on this frame."
         lastFailureWasEmptyFrame = true
         return null

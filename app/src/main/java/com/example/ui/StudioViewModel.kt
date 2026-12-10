@@ -3690,6 +3690,26 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     clipId?.let { runCatching { engineController.invalidateClip(it) } }
   }
 
+  /**
+   * Lands the playhead back INSIDE the clip-relative window a committed body effect occupies.
+   *
+   * Body presets commit a window at the clip's start ([EffectsEngine.commitClipEffect] clamps it
+   * to the first [com.example.engine.effects.master.EffectsEngine.BODY_EFFECT_MAX_DURATION_MS]),
+   * while the tap preview plays exactly that window and then pauses at its (half-open) end. The
+   * user taps the checkmark at the window's end, presses play, and everything past that instant
+   * is the uneffected clip — the reported "track added, but the playback preview shows nothing".
+   * Seeking to the window start makes the committed effect the first thing the user sees. A user
+   * -owned playback (manual play/scrub in flight) is never hijacked.
+   */
+  fun revealCommittedBodyEffect(clipId: String) {
+    val clip = mediaClip(clipId) ?: targetClipForEffects() ?: return
+    if (timelineEngine.isPlaying.value || timelineEngine.isScrubbing.value) return
+    val total = timelineEngine.timeline.value.totalDurationMs
+    val target = clip.timelineStartMs.coerceIn(0L, (total - 1L).coerceAtLeast(0L))
+    if (timelineEngine.currentPositionMs.value == target) return
+    timelineEngine.seekTo(target)
+  }
+
   // --- CapCut-style tap preview (Video / Photo GPU effects) -----------------------------------
 
   /**

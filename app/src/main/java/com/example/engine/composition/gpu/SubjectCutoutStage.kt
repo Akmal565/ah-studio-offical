@@ -1749,9 +1749,15 @@ class SubjectCutoutStage {
       /** 1 = keep (far from the key colour), 0 = remove (the background itself). */
       float keyConfidence(vec3 c) {
         float d = keyDistance(c);
-        float half = uKeySoftness * 0.225;
-        float lo = max(uKeyTolerance - half, 0.0);
-        float hi = min(uKeyTolerance + half, 1.0);
+        // NAMED softnessHalf, NOT `half`: `half` is a RESERVED word in GLSL ES, and every
+        // conformant driver (SwiftShader, Adreno, Mali) rejects the whole CUT_FS program at
+        // link/compile time. ensureGl() builds this shader first thing, so the exception
+        // killed ensureMask() AND apply() — the subject matte could never be produced and
+        // every body/subject preset (and background removal) silently passed frames through
+        // on devices whose GLSL compiler enforces the reserved-word list.
+        float softnessHalf = uKeySoftness * 0.225;
+        float lo = max(uKeyTolerance - softnessHalf, 0.0);
+        float hi = min(uKeyTolerance + softnessHalf, 1.0);
         // smoothstep(x, x, d) is undefined in GLSL ES, and a zero-width ramp is exactly what
         // softness 0 asks for: keep the ramp at least one texel wide so the cut stays well defined.
         return smoothstep(lo, max(hi, lo + 1e-4), d);

@@ -70,14 +70,23 @@ internal class LookGpuHarness(val size: Int = DEFAULT_SIZE, source: ByteArray? =
     /** The exact export shader the compositor runs (`GpuShaders.buildFragmentShader`). */
     val EXPORT_SHADER: String = GpuShaders.buildFragmentShader(false)
 
-    /** Minimal full-screen quad. Only the varying name must match each fragment shader. */
-    fun vertexShader(varying: String): String = """
+    /**
+     * Minimal full-screen quad. Only the varying names must match each fragment shader.
+     * [extraVarying] exists for PARITY with production: the export fragment (the compositor's
+     * GpuShaders.buildFragmentShader) declares `varying vec2 vLayerPosition` and the production
+     * vertex shaders (GpuShaders MAIN/STAB) write it — a harness vertex shader that omits it
+     * fails to LINK on conformant GLSL ES drivers ("Fragment varying vLayerPosition does not
+     * match any vertex varying"), which misreports the production export program as broken.
+     */
+    fun vertexShader(varying: String, extraVarying: String? = null): String = """
       attribute vec4 aPosition;
       attribute vec2 aTexCoord;
       varying vec2 $varying;
+      ${if (extraVarying != null) "varying vec2 $extraVarying;" else ""}
       void main() {
         gl_Position = aPosition;
         $varying = aTexCoord;
+        ${if (extraVarying != null) "$extraVarying = aPosition.xy;" else ""}
       }
     """.trimIndent()
 
@@ -236,8 +245,8 @@ internal class LookGpuHarness(val size: Int = DEFAULT_SIZE, source: ByteArray? =
     return if (status[0] != 0) shader to log else 0 to log
   }
 
-  fun buildProgram(fragmentSource: String, varying: String): Program {
-    val (vertex, vertexLog) = compileShader(GLES20.GL_VERTEX_SHADER, vertexShader(varying))
+  fun buildProgram(fragmentSource: String, varying: String, extraVarying: String? = null): Program {
+    val (vertex, vertexLog) = compileShader(GLES20.GL_VERTEX_SHADER, vertexShader(varying, extraVarying))
     val (fragment, fragmentLog) = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentSource)
     val program = GLES20.glCreateProgram()
     var linkLog = ""
@@ -260,7 +269,8 @@ internal class LookGpuHarness(val size: Int = DEFAULT_SIZE, source: ByteArray? =
 
   fun buildPreviewProgram(): Program = buildProgram(PREVIEW_SHADER, "vTexSamplingCoord")
 
-  fun buildExportProgram(): Program = buildProgram(EXPORT_SHADER, "vTextureCoord")
+  fun buildExportProgram(): Program =
+    buildProgram(EXPORT_SHADER, "vTextureCoord", extraVarying = "vLayerPosition")
 
   fun deleteProgram(program: Program) {
     if (program.id != 0) GLES20.glDeleteProgram(program.id)

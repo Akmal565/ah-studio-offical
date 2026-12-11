@@ -80,24 +80,28 @@ internal fun WhisperSmallDownloadCard(
         WhisperSmallModelManager.Phase.FAILED -> "Setup failed"
         WhisperSmallModelManager.Phase.CANCELLED -> "Download cancelled"
       }
-      Text(label, color = if (failed) Color(0xFFFCA5A5) else Color(0xFF94E2C4), fontSize = 11.sp)
+      Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), color = if (failed) Color(0xFFFCA5A5) else Color(0xFF94E2C4), fontSize = 11.sp)
+        if (running) TextButton(onClick = onCancel) { Text("Cancel") }
+        if (failed) TextButton(onClick = onRetry, enabled = !busy) { Text("Retry") }
+      }
       if (phase == WhisperSmallModelManager.Phase.DOWNLOADING) {
         LinearProgressIndicator(progress = { (state.downloaded.toFloat() / state.total.coerceAtLeast(1L)).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
         Text(String.format(java.util.Locale.US, "%.1f%% • %.1f / %.1f MiB • %.1f MiB remaining • %.2f MiB/s",
           pct, state.downloaded / mb, state.total / mb, (state.total - state.downloaded).coerceAtLeast(0) / mb,
           state.bytesPerSecond / mb), color = Color(0xFFCBD5E1), fontSize = 10.sp)
       }
+      // Put the actionable error and retry before the explanatory text: this remains visible
+      // in the small editor sheet shown on phones, even before the user scrolls the panel.
+      if (state.message.isNotBlank() && (failed || phase == WhisperSmallModelManager.Phase.DOWNLOADING)) {
+        Text(state.message, color = if (failed) Color(0xFFFCA5A5) else Color(0xFFCBD5E1), fontSize = 11.sp)
+      }
+      if (failed && state.downloaded > 0L) {
+        Text(String.format(java.util.Locale.US, "%.1f MiB of %.1f MiB saved for retry", state.downloaded / mb, state.total / mb),
+          color = Color(0xFFCBD5E1), fontSize = 10.sp)
+      }
       if (phase != WhisperSmallModelManager.Phase.READY) {
         Text("Automatic download: ~181 MiB. Mobile data may be used. Partial downloads resume when supported.", color = Color(0xFFCBD5E1), fontSize = 10.sp)
-      }
-      if (state.message.isNotBlank() && failed) Text(state.message, color = Color(0xFFFCA5A5), fontSize = 11.sp)
-      if (running || failed) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-          if (running) TextButton(onClick = onCancel) { Text("Cancel") }
-          if (failed) {
-            TextButton(onClick = onRetry, enabled = !busy) { Text("Retry Small") }
-          }
-        }
       }
     }
   }

@@ -3,8 +3,8 @@ package com.example.captions
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ahstudio.captions.model.WhisperSmallModelManager
+import com.ahstudio.captions.android.CaptionsGraph
 import com.ahstudio.captions.recognition.RecognitionOptions
-import com.ahstudio.captions.recognition.providers.OfflineWhisperSpeechEngine
 import com.ahstudio.captions.recognition.providers.WhisperModelPackageValidator
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
@@ -39,13 +39,29 @@ class WhisperSmallInferenceInstrumentedTest {
   @Test fun verifiedSmallRunsEnglishUrduAndMixedAudio() = runBlocking {
     val target = InstrumentationRegistry.getInstrumentation().targetContext
     val file = File(target.noBackupFilesDir, "captions/models/${WhisperSmallModelManager.MODEL_FILE_NAME}")
-    assumeTrue("Install Whisper Small in Auto-Captions before running this device test", file.isFile)
+    // CI may provision the same pinned weights in external app storage. This does not test the
+    // production downloader; it enables a real JNI/manager test without depending on the CDN.
+    val fixture = target.getExternalFilesDir(null)?.let { File(it, "models/${WhisperSmallModelManager.MODEL_FILE_NAME}") }
+    assumeTrue("Install Whisper Small or provision the real Small fixture before running this device test", file.isFile || fixture?.isFile == true)
+    if (!file.isFile) {
+      val fixtureCheck = WhisperModelPackageValidator.verifyProductionModelFile(
+        fixture!!, WhisperSmallModelManager.MODEL_BYTES, WhisperSmallModelManager.MODEL_SHA256
+      )
+      assertTrue("Provisioned fixture must match the pinned Small model", fixtureCheck.isValidWhisperSmallQ51)
+      check(file.parentFile?.let { it.isDirectory || it.mkdirs() } == true)
+      val partial = File(file.parentFile, file.name + ".test-part")
+      try {
+        fixture.copyTo(partial, overwrite = true)
+        check(partial.renameTo(file)) { "Could not install test fixture" }
+      } finally { partial.delete() }
+    }
     val verification = WhisperModelPackageValidator.verifyProductionModelFile(
       file, WhisperSmallModelManager.MODEL_BYTES, WhisperSmallModelManager.MODEL_SHA256
     )
-    assertTrue("Device Small model must have the pinned SHA-256 and multilingual header", verification.isValidProductionMultilingualModel)
-    val engine = OfflineWhisperSpeechEngine(file)
-    engine.initializeVerifiedSmall() // includes real native silence inference, not merely a pointer check
+    assertTrue("Device Small model must have the pinned SHA-256 and multilingual header", verification.isValidWhisperSmallQ51)
+    val graph = CaptionsGraph.get(target)
+    graph.awaitSmallReady() // Manager verifies, loads and runs real native silence inference before READY.
+    val engine = graph.smallWhisper
 
     suspend fun transcribe(samples: FloatArray, language: String): String =
       engine.transcribePreloadedPcm(samples, 16_000, emptyList(), RecognitionOptions(languageTag = language)) { }

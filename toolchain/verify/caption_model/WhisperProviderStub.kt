@@ -19,10 +19,9 @@ class OfflineWhisperSpeechEngine {
   fun cancelActive() {}
 }
 object WhisperModelPackageValidator {
-  const val EXPECTED_Q5_1_FTYPE = 2009
   @Volatile var valid = true
   data class Header(val nAudioLayer: Int, val nTextLayer: Int, val ftype: Int)
-  data class Result(val isValidProductionMultilingualModel: Boolean, val header: Header?)
+  data class Result(val isValidWhisperSmallQ51: Boolean, val header: Header?)
   fun verifyProductionModelFile(file: File, size: Long, sha: String): Result =
     Result(valid && file.length() == size, Header(12, 12, 2009))
 }

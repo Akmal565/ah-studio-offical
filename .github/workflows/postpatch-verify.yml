@@ -144,6 +144,14 @@ jobs:
           mkdir -p gradle-logs
           ./gradlew :app:compileDebugKotlin --stacktrace 2>&1 | tee gradle-logs/01-compile-debug-kotlin.log
 
+      # Run the pixel/measurement regression first so graphics-mode regressions surface early.
+      - name: Text selection native graphics regression
+        if: always()
+        run: |
+          set -o pipefail
+          mkdir -p gradle-logs
+          ./gradlew :app:testDebugUnitTest --tests 'com.example.engine.text.TextSelectionBoundsRegressionTest' --stacktrace 2>&1 | tee gradle-logs/01b-text-selection.log
+
       - name: Debug unit tests
         if: always()
         run: |

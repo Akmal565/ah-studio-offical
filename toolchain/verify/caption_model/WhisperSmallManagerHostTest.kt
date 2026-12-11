@@ -96,4 +96,10 @@ class WhisperSmallManagerHostTest {
     } finally { file.parentFile.deleteRecursively() }
   }
 
+  @Test fun unvalidatedMobileNetworkMayAttemptRealConnection() {
+    assertTrue(mayAttemptModelDownload(android.net.NetworkCapabilities(internet = true, validated = false)))
+    assertFalse(mayAttemptModelDownload(android.net.NetworkCapabilities(internet = false)))
+    assertFalse(mayAttemptModelDownload(null))
+  }
+
 }

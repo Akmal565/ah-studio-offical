@@ -33,8 +33,9 @@ class WhisperModelDownloadTest {
     finally { server.stop(0); dir.deleteRecursively() }
   }
 
-  private fun downloader(url: String, space: Long = 100_000): WhisperModelDownload =
-    WhisperModelDownload(url, payload.size.toLong(), ::valid, { space }, reserveBytes = 0)
+  private fun downloader(url: String, space: Long = 100_000, attempts: Int = 3): WhisperModelDownload =
+    WhisperModelDownload(url, payload.size.toLong(), ::valid, { space }, reserveBytes = 0,
+      maxAttempts = attempts, retryDelayMs = 10, readTimeoutMs = 2_000)
 
   @Test fun firstDownloadAndAlreadyInstalledDoNotRedownload() = runBlocking {
     val requests = AtomicInteger()
@@ -84,7 +85,7 @@ class WhisperModelDownloadTest {
       exchange.sendResponseHeaders(200, payload.size.toLong())
       try { exchange.responseBody.use { it.write(payload, 0, 1000) } } catch (_: Exception) { }
     }) { url, file ->
-      assertTrue(runCatching { runBlocking { downloader(url).install(file) { _, _, _ -> } } }.isFailure)
+      assertTrue(runCatching { runBlocking { downloader(url, attempts = 1).install(file) { _, _, _ -> } } }.isFailure)
       assertFalse(file.exists())
       assertTrue(File(file.parentFile, "model.bin.part").length() in 1 until payload.size.toLong())
     }
@@ -117,7 +118,7 @@ class WhisperModelDownloadTest {
     }) { url, file ->
       val partial = File(file.parentFile, "model.bin.part")
       partial.writeBytes(payload.copyOfRange(0, 10_000))
-      assertTrue(runCatching { runBlocking { downloader(url).install(file) { _, _, _ -> } } }.isFailure)
+      assertTrue(runCatching { runBlocking { downloader(url, attempts = 1).install(file) { _, _, _ -> } } }.isFailure)
       assertFalse(partial.exists()); assertFalse(file.exists())
     }
   }
@@ -147,6 +148,112 @@ class WhisperModelDownloadTest {
         assertFalse(file.exists()); assertTrue("partial length ${partial.length()}", partial.length() in 1..payload.size.toLong())
         downloader(url).install(file) { _, _, _ -> }
         assertTrue(valid(file))
+      }
+    }
+  }
+
+  @Test fun transientServerErrorAutomaticallyRetries() {
+    val attempts = AtomicInteger()
+    withServer({ _, exchange ->
+      if (attempts.incrementAndGet() == 1) {
+        exchange.sendResponseHeaders(503, -1); exchange.close()
+      } else {
+        exchange.sendResponseHeaders(200, payload.size.toLong())
+        exchange.responseBody.use { it.write(payload) }
+      }
+    }) { url, file ->
+      val retries = mutableListOf<Int>()
+      runBlocking { downloader(url).install(file, onRetry = { attempt, _ -> retries += attempt }) { _, _, _ -> } }
+      assertTrue(valid(file)); assertEquals(2, attempts.get()); assertEquals(listOf(2), retries)
+    }
+  }
+
+  @Test fun brokenTransferAutomaticallyResumesPartial() {
+    val attempts = AtomicInteger()
+    var resumedAt: String? = null
+    withServer({ header, exchange ->
+      if (attempts.incrementAndGet() == 1) {
+        exchange.sendResponseHeaders(200, payload.size.toLong())
+        try { exchange.responseBody.use { it.write(payload, 0, 10_000) } } catch (_: Exception) { }
+      } else {
+        resumedAt = header
+        val start = header!!.removePrefix("bytes=").removeSuffix("-").toInt()
+        exchange.responseHeaders.add("Content-Range", "bytes $start-${payload.size - 1}/${payload.size}")
+        exchange.sendResponseHeaders(206, (payload.size - start).toLong())
+        exchange.responseBody.use { it.write(payload, start, payload.size - start) }
+      }
+    }) { url, file ->
+      runBlocking { downloader(url).install(file) { _, _, _ -> } }
+      assertTrue(valid(file)); assertEquals("bytes=10000-", resumedAt); assertEquals(2, attempts.get())
+    }
+  }
+
+  @Test fun invalidRangeAutomaticallyRestartsFromZero() {
+    val attempts = AtomicInteger()
+    withServer({ _, exchange ->
+      if (attempts.incrementAndGet() == 1) {
+        exchange.responseHeaders.add("Content-Range", "bytes 0-${payload.size - 1}/${payload.size}")
+        exchange.sendResponseHeaders(206, payload.size.toLong())
+      } else exchange.sendResponseHeaders(200, payload.size.toLong())
+      try { exchange.responseBody.use { it.write(payload) } } catch (_: Exception) { }
+    }) { url, file ->
+      File(file.parentFile, "model.bin.part").writeBytes(payload.copyOfRange(0, 10_000))
+      runBlocking { downloader(url).install(file) { _, _, _ -> } }
+      assertTrue(valid(file)); assertEquals(2, attempts.get())
+    }
+  }
+
+  @Test fun rangeHeaderSurvivesSameSchemeRedirect() {
+    val dir = Files.createTempDirectory("whisper-redirect-test").toFile()
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    var redirectedRange: String? = null
+    server.createContext("/start") { e ->
+      e.responseHeaders.add("Location", "/model")
+      e.sendResponseHeaders(302, -1); e.close()
+    }
+    server.createContext("/model") { e ->
+      redirectedRange = e.requestHeaders.getFirst("Range")
+      val start = 10_000
+      e.responseHeaders.add("Content-Range", "bytes $start-${payload.size - 1}/${payload.size}")
+      e.sendResponseHeaders(206, (payload.size - start).toLong())
+      e.responseBody.use { it.write(payload, start, payload.size - start) }
+    }
+    server.start()
+    try {
+      val file = File(dir, "model.bin")
+      File(dir, "model.bin.part").writeBytes(payload.copyOfRange(0, 10_000))
+      runBlocking { downloader("http://127.0.0.1:${server.address.port}/start").install(file) { _, _, _ -> } }
+      assertEquals("bytes=10000-", redirectedRange)
+      assertTrue(valid(file))
+    } finally { server.stop(0); dir.deleteRecursively() }
+  }
+
+  @Test fun permanentHttpErrorDoesNotRetryOrInstall() {
+    val requests = AtomicInteger()
+    withServer({ _, exchange ->
+      requests.incrementAndGet(); exchange.sendResponseHeaders(404, -1); exchange.close()
+    }) { url, file ->
+      val result = runCatching { runBlocking { downloader(url).install(file) { _, _, _ -> } } }
+      assertTrue(result.isFailure); assertEquals(1, requests.get()); assertFalse(file.exists())
+      assertTrue(result.exceptionOrNull()?.message?.contains("404") == true)
+    }
+  }
+
+  @Test fun cancellingDuringBackoffDoesNotStartAnotherRequest() {
+    val requests = AtomicInteger()
+    withServer({ _, exchange ->
+      requests.incrementAndGet(); exchange.sendResponseHeaders(503, -1); exchange.close()
+    }) { url, file ->
+      runBlocking {
+        val retrying = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val transfer = WhisperModelDownload(url, payload.size.toLong(), ::valid, { 100_000 },
+          reserveBytes = 0, retryDelayMs = 10_000, readTimeoutMs = 2_000)
+        val job = launch(Dispatchers.IO) {
+          transfer.install(file, onRetry = { _, _ -> retrying.complete(Unit) }) { _, _, _ -> }
+        }
+        withTimeout(5_000) { retrying.await() }
+        job.cancel(); job.join()
+        assertEquals(1, requests.get()); assertFalse(file.exists())
       }
     }
   }

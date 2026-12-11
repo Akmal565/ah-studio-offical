@@ -23,3 +23,13 @@ OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
   com.example.toolchain.TestRunner \
   com.ahstudio.captions.model.WhisperModelDownloadTest \
   com.ahstudio.captions.model.WhisperSmallManagerHostTest
+
+# Compile the actual model-header validator separately from the manager's fake provider.
+"$KOTLINC_BIN" \
+  "$ROOT/app/src/main/java/com/example/captions/recognition/providers/WhisperNativeBridge.kt" \
+  "$ROOT/app/src/test/java/com/example/captions/model/WhisperSmallModelValidationTest.kt" \
+  "$ROOT/toolchain/verify/kotlin_logic/JUnitShim.kt" \
+  "$ROOT/toolchain/verify/kotlin_logic/TestRunner.kt" \
+  -include-runtime -d "$OUT/validation-tests.jar"
+"$JAVA_BIN" -cp "$OUT/validation-tests.jar" com.example.toolchain.TestRunner \
+  com.ahstudio.captions.model.WhisperSmallModelValidationTest

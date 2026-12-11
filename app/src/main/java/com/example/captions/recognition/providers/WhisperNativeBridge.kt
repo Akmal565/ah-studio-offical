@@ -382,7 +382,9 @@ object WhisperResultParser {
 object WhisperModelPackageValidator {
 
   const val EXPECTED_MULTILINGUAL_VOCAB_SIZE = 51_865
-  const val EXPECTED_Q5_1_FTYPE = 2009
+  // GGML stores quantization version * 1000 + file type; whisper.cpp decodes it likewise.
+  const val Q5_1_FTYPE = 9
+  const val GGML_QUANT_VERSION_FACTOR = 1000
   const val GGML_MAGIC_LE = 0x67676d6c
 
   data class GgmlWhisperHeader(
@@ -419,6 +421,13 @@ object WhisperModelPackageValidator {
         header.isMultilingual &&
         matchesExpectedSize &&
         matchesExpectedSha256
+
+    /** SHA/size are checked independently; never accept another model merely on its header. */
+    val isValidWhisperSmallQ51: Boolean
+      get() = isValidProductionMultilingualModel && header != null &&
+        header.nAudioLayer == 12 && header.nTextLayer == 12 &&
+        header.ftype % GGML_QUANT_VERSION_FACTOR == Q5_1_FTYPE &&
+        header.ftype / GGML_QUANT_VERSION_FACTOR in 1..2
   }
 
   fun computeSha256Hex(stream: java.io.InputStream): String {

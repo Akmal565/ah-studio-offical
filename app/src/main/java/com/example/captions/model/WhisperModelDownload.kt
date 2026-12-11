@@ -2,7 +2,9 @@ package com.ahstudio.captions.model
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import java.io.File
+import java.io.IOException
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.URL
@@ -14,12 +16,36 @@ internal class WhisperModelDownload(
   private val verify: (File) -> Boolean,
   private val availableBytes: () -> Long,
   private val reserveBytes: Long = 64L * 1024 * 1024,
+  private val maxAttempts: Int = 3,
+  private val retryDelayMs: Long = 1_000,
+  private val readTimeoutMs: Int = 45_000,
   private val connect: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }
 ) {
   @Volatile private var connection: HttpURLConnection? = null
   fun interrupt() { connection?.disconnect() }
 
-  suspend fun install(destination: File, progress: (Long, Long, Double) -> Unit) {
+  suspend fun install(
+    destination: File,
+    onRetry: (Int, Int) -> Unit = { _, _ -> },
+    progress: (Long, Long, Double) -> Unit
+  ) {
+    require(maxAttempts >= 1)
+    for (attempt in 1..maxAttempts) {
+      try {
+        installOnce(destination, progress)
+        return
+      } catch (e: IOException) {
+        currentCoroutineContext().ensureActive()
+        if (attempt == maxAttempts) throw IOException(
+          "Connection to the model server was interrupted. Check your internet and tap Retry.", e
+        )
+        onRetry(attempt + 1, maxAttempts)
+        delay(retryDelayMs * attempt)
+      }
+    }
+  }
+
+  private suspend fun installOnce(destination: File, progress: (Long, Long, Double) -> Unit) {
     destination.parentFile?.mkdirs()
     val partial = File(destination.parentFile, destination.name + ".part")
     if (destination.isFile) {
@@ -42,8 +68,8 @@ internal class WhisperModelDownload(
     val conn = connect(URL(url))
     connection = conn
     try {
-      conn.connectTimeout = 20_000
-      conn.readTimeout = 20_000
+      conn.connectTimeout = 30_000
+      conn.readTimeout = readTimeoutMs
       conn.instanceFollowRedirects = true
       conn.setRequestProperty("Accept-Encoding", "identity")
       if (offset > 0) conn.setRequestProperty("Range", "bytes=$offset-")
@@ -55,22 +81,31 @@ internal class WhisperModelDownload(
           match.groupValues[3].toLongOrNull() != expectedBytes ||
           match.groupValues[2].toLongOrNull() != expectedBytes - 1) {
           check(partial.delete()) { "Cannot discard an invalid partial download." }
-          error("Server returned an invalid resume range. Retry to restart the download.")
+          throw IOException("Server returned an invalid resume range; restarting.")
         }
       } else if (code == HttpURLConnection.HTTP_OK) {
         // Range not supported: discard the old partial before consuming the full response.
         offset = 0L
         check(availableBytes() + partial.length() >= expectedBytes + reserveBytes) { "Not enough storage to restart the model download." }
+      } else if (code == 408 || code == 429 || code in 500..599) {
+        throw IOException("Model server temporarily unavailable (HTTP $code).")
       } else {
-        error("Model server returned HTTP $code.")
+        error("Model server returned HTTP $code. Check your connection or try again later.")
       }
       val started = System.nanoTime()
       var lastUpdate = started
       var bytes = offset
       progress(bytes, expectedBytes, 0.0)
-      RandomAccessFile(partial, "rw").use { out ->
-        out.setLength(offset)
-        out.seek(offset)
+      val output = try { RandomAccessFile(partial, "rw") } catch (e: IOException) {
+        throw IllegalStateException("Cannot write the model file. Check device storage and retry.", e)
+      }
+      output.use { out ->
+        try {
+          out.setLength(offset)
+          out.seek(offset)
+        } catch (e: IOException) {
+          throw IllegalStateException("Cannot prepare model storage. Free space and retry.", e)
+        }
         conn.inputStream.buffered().use { input ->
           val buffer = ByteArray(64 * 1024)
           while (true) {
@@ -80,7 +115,9 @@ internal class WhisperModelDownload(
             if (count < 0) break
             if (count == 0) continue
             check(bytes + count <= expectedBytes) { "Model download exceeded the expected size." }
-            out.write(buffer, 0, count)
+            try { out.write(buffer, 0, count) } catch (e: IOException) {
+              throw IllegalStateException("Cannot save the model. Free device storage and retry.", e)
+            }
             bytes += count
             val now = System.nanoTime()
             if (now - lastUpdate >= 250_000_000L) {
@@ -90,10 +127,12 @@ internal class WhisperModelDownload(
             }
           }
         }
-        out.fd.sync()
+        try { out.fd.sync() } catch (e: IOException) {
+          throw IllegalStateException("Cannot save the model. Free device storage and retry.", e)
+        }
       }
       currentCoroutineContext().ensureActive()
-      check(bytes == expectedBytes) { "Download interrupted ($bytes of $expectedBytes bytes received)." }
+      if (bytes != expectedBytes) throw IOException("Download interrupted ($bytes of $expectedBytes bytes received).")
       progress(bytes, expectedBytes, 0.0)
       if (!verify(partial)) {
         partial.delete()

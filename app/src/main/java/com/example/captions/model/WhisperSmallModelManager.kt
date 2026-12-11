@@ -17,6 +17,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
+// VALIDATED relies on Android's separate network-probe service, which some working
+// mobile/VPN networks block. Attempt the real HTTPS request when INTERNET is present;
+// its result, not the probe, determines whether the download succeeds.
+internal fun mayAttemptModelDownload(capabilities: NetworkCapabilities?): Boolean =
+  capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+
 /** App-process scoped, foreground-initiated download; after process death partial bytes resume on next open. */
 class WhisperSmallModelManager(
   private val context: Context,
@@ -64,9 +70,7 @@ class WhisperSmallModelManager(
         val checker: (File) -> Boolean = { file ->
           publish(_state.value.copy(phase = Phase.VERIFYING, bytesPerSecond = 0.0))
           val result = WhisperModelPackageValidator.verifyProductionModelFile(file, MODEL_BYTES, MODEL_SHA256)
-          val header = result.header
-          result.isValidProductionMultilingualModel && header?.nAudioLayer == 12 &&
-            header.nTextLayer == 12 && header.ftype == WhisperModelPackageValidator.EXPECTED_Q5_1_FTYPE
+          result.isValidWhisperSmallQ51
         }
         // Validate an installed model before requesting network or storage.
         var installed = modelFile.isFile && checker(modelFile)
@@ -84,14 +88,16 @@ class WhisperSmallModelManager(
         if (!installed) {
           val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
           val capabilities = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-          check(capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true &&
-            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)) {
-            "No validated internet connection. Connect to Wi-Fi or mobile data and retry."
+          check(mayAttemptModelDownload(capabilities)) {
+            "No internet connection. Connect to Wi-Fi or mobile data and retry."
           }
           val metered = cm.isActiveNetworkMetered
           val downloader = WhisperModelDownload(MODEL_URL, MODEL_BYTES, checker, { modelFile.parentFile?.usableSpace ?: 0L })
           transfer = downloader
-          downloader.install(modelFile) { done, total, speed ->
+          downloader.install(modelFile, onRetry = { attempt, totalAttempts ->
+            publish(State(Phase.DOWNLOADING, partialBytes(), MODEL_BYTES, metered = metered,
+              message = "Connection interrupted. Retrying ($attempt/$totalAttempts)…"))
+          }) { done, total, speed ->
             publish(State(Phase.DOWNLOADING, done, total, speed, metered))
           }
           transfer = null

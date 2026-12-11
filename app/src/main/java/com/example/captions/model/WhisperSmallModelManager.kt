@@ -52,6 +52,7 @@ class WhisperSmallModelManager(
     val currentJob = job
     if (currentJob != null && !currentJob.isCompleted) {
       if (_state.value.phase == Phase.FAILED || _state.value.phase == Phase.CANCELLED) {
+        publish(State(phase = Phase.CHECKING, downloaded = partialBytes()))
         currentJob.invokeOnCompletion { ensureStarted() }
       }
       return
@@ -105,7 +106,7 @@ class WhisperSmallModelManager(
         publish(State(Phase.CANCELLED, partialBytes(), message = "Download cancelled. Partial data is kept for retry."))
       } catch (e: OutOfMemoryError) {
         engine.deactivateSmall()
-        publish(State(Phase.FAILED, partialBytes(), message = "Not enough memory to initialize Whisper Small. Close other apps or use Tiny."))
+        publish(State(Phase.FAILED, partialBytes(), message = "Not enough memory to initialize Whisper Small. Close other apps and retry."))
       } catch (e: Exception) {
         if (currentCoroutineContext()[Job]?.isCancelled == true) {
           engine.deactivateSmall()

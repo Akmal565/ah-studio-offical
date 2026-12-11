@@ -180,7 +180,7 @@ echo "== compiling ${#SOURCES[@]} files with $KOTLINC_BIN"
 NATIVE_PROPS=()
 NATIVE_BUILD_DIR="${TMPDIR:-/tmp}/ahstudio-whisper-native"
 JAVA_HOME_RESOLVED="${JAVA_HOME:-$(cd "$(dirname "$(readlink -f "$(command -v "$JAVA_BIN")")")/.." && pwd)}"
-BUNDLED_MODEL="$REPO_ROOT/app/src/main/assets/captions/models/ggml-tiny-q5_1.bin"
+SMALL_MODEL="${AH_WHISPER_MODEL:-/tmp/models/ggml-small-q5_1.bin}"
 
 if [ "${AH_DISABLE_NATIVE_BUILD:-0}" != "1" ] && command -v gcc >/dev/null 2>&1 && command -v g++ >/dev/null 2>&1 && [ -f "$JAVA_HOME_RESOLVED/include/jni.h" ]; then
   mkdir -p "$NATIVE_BUILD_DIR"
@@ -217,10 +217,8 @@ if [ "${AH_DISABLE_NATIVE_BUILD:-0}" != "1" ] && command -v gcc >/dev/null 2>&1 
   NATIVE_PROPS+=("-Dah.whisper.so=$SO_OUT")
 fi
 
-if [ -n "${AH_WHISPER_MODEL:-}" ]; then
-  NATIVE_PROPS+=("-Dah.whisper.model=$AH_WHISPER_MODEL")
-elif [ -f "$BUNDLED_MODEL" ]; then
-  NATIVE_PROPS+=("-Dah.whisper.model=$BUNDLED_MODEL")
+if [ -f "$SMALL_MODEL" ]; then
+  NATIVE_PROPS+=("-Dah.whisper.model=$SMALL_MODEL")
 fi
 
 REQUIRE_NATIVE="${AH_REQUIRE_NATIVE_WHISPER:-true}"

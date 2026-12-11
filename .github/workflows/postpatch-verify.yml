@@ -381,25 +381,25 @@ jobs:
           grep -E "dataPartition|cachePartition" "$ANDROID_AVD_HOME/test.avd/config.ini" || true
           df -h /
 
-      # Offline accuracy-benchmark models (base/small q5_1) provisioned ONTO the emulator as
-      # part of the local test deployment - the app itself never downloads anything at runtime.
-      # Pinned URLs from the official whisper.cpp release; cached between runs (240 MB).
-      - name: Cache offline benchmark models
+      # Small is provisioned only for the instrumented benchmark; the app downloads it at runtime.
+      - name: Cache Whisper Small benchmark model
         uses: actions/cache@v4
         with:
           path: bench-models
-          key: whisper-bench-models-q5_1-v1
+          key: whisper-small-q5_1-ae85e4a9-v1
 
-      - name: Provision offline benchmark models (base/small q5_1, pinned URLs)
+      - name: Provision verified Whisper Small benchmark model
         run: |
           mkdir -p bench-models
-          for m in ggml-base-q5_1 ggml-small-q5_1; do
-            if [ ! -s "bench-models/$m.bin" ]; then
-              curl -fsSL --retry 20 --retry-all-errors --retry-delay 6 --connect-timeout 20 --max-time 1800 -o "bench-models/$m.bin.part" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$m.bin" && mv "bench-models/$m.bin.part" "bench-models/$m.bin"
-            fi
-            [ -s "bench-models/$m.bin" ] && du -h "bench-models/$m.bin" || echo "::warning::$m.bin could not be provisioned; the benchmark will skip it"
-          done
-          ls -la bench-models || true
+          model=bench-models/ggml-small-q5_1.bin
+          hash=ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
+          if ! echo "$hash  $model" | sha256sum -c --status 2>/dev/null; then
+            rm -f "$model"
+            curl -fsSL --retry 20 --retry-all-errors --retry-delay 6 --connect-timeout 20 --max-time 1800 -o "$model.part" "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin"
+            echo "$hash  $model.part" | sha256sum -c
+            mv "$model.part" "$model"
+          fi
+          du -h "$model"
 
       - name: Run instrumented tests on the emulator
         uses: reactivecircus/android-emulator-runner@v2
@@ -427,7 +427,6 @@ jobs:
             # Hence no background process here: logcat is dumped with -d after the run.
             adb shell "getprop ro.build.version.sdk; getprop ro.hardware.egl" || true
             adb shell "mkdir -p /sdcard/Android/data/$APP_ID/files/models" || true
-            adb push bench-models/ggml-base-q5_1.bin /sdcard/Android/data/$APP_ID/files/models/ || true
             adb push bench-models/ggml-small-q5_1.bin /sdcard/Android/data/$APP_ID/files/models/ || true
             adb shell "ls -l /sdcard/Android/data/$APP_ID/files/models" || true
             # The default ring buffer evicts the beginning of a 25-minute instrumented run, and the

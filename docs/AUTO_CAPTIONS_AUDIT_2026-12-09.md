@@ -1,3 +1,5 @@
+> Historical audit: model packaging, provider options, and fallback statements below are superseded by `WHISPER_SMALL_AUTOMATIC_MODEL_2026-12-09.md`; Auto-Captions now uses downloaded Whisper Small only.
+
 # Auto captions — source audit and corrective pass, 2026-12-09
 
 ## Verdict

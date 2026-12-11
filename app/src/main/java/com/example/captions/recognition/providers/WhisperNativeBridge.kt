@@ -12,10 +12,7 @@ interface WhisperProgressCallback {
 
 /**
  * Thin JNI facade over `libah_whisper.so` (`app/src/main/cpp/whisper_jni.cpp`).
- *
- * Uses `Any?` for the Android `AssetManager` argument so the JNI signature
- * `(Ljava/lang/Object;Ljava/lang/String;)J` works identically on Android NDK
- * and in standalone host JVM unit tests without requiring `android.jar` on the classpath.
+
  */
 object WhisperNativeBridge {
   private val loaded = AtomicBoolean(false)
@@ -55,9 +52,6 @@ object WhisperNativeBridge {
   }
 
   fun isLoaded(): Boolean = loaded.get()
-
-  @JvmStatic
-  external fun nativeInitFromAsset(assetManager: Any?, assetPath: String): Long
 
   @JvmStatic
   external fun nativeInitFromFile(modelPath: String): Long
@@ -384,34 +378,12 @@ object WhisperResultParser {
   }
 }
 
-/**
- * Pure-Kotlin GGML model & APK uncompressed asset packaging verifier.
- *
- * Used by both `OfflineWhisperSpeechEngine` at runtime and CI/APK verification suites to guarantee:
- * 1. Bundled or imported `.bin` models start with a valid GGML magic header (`0x67676d6c` `"lmgg"`).
- * 2. Any built `.apk` archive packages `assets/captions/models/<model>.bin` as `ZipEntry.STORED`
- *    (`method == 0`, uncompressed) so Android `AAssetManager` can stream/mmap directly from the APK.
- */
+/** Validates the downloaded multilingual GGML model before it can be loaded. */
 object WhisperModelPackageValidator {
 
-  const val ASSET_MODELS_REL_PATH = "captions/models"
-  const val APK_MODELS_PREFIX = "assets/captions/models/"
-  const val AAB_MODELS_PREFIX = "base/assets/captions/models/"
-  const val DEFAULT_BUNDLED_MODEL_NAME = "ggml-tiny-q5_1.bin"
-  const val EXPECTED_BUNDLED_MODEL_BYTES = 32_152_673L
-  const val EXPECTED_BUNDLED_MODEL_SHA256 =
-    "798b1aa609b93763b7bcffec46b1ecad4fb87a0bcc2a4f0934554476b9207d9e"
   const val EXPECTED_MULTILINGUAL_VOCAB_SIZE = 51_865
   const val EXPECTED_Q5_1_FTYPE = 2009
   const val GGML_MAGIC_LE = 0x67676d6c
-
-  /**
-   * Exactly ONE model ships in the app — the original multilingual `ggml-tiny-q5_1.bin`
-   * (31 MB, q5_1). Earlier builds bundled base/small copies and accepted user-imported
-   * `.bin` files, which pushed the APK to ~350 MB; per product decision the app now
-   * always boots this single lightweight model and no other candidate is recognized.
-   */
-  val BUNDLED_MODEL_CANDIDATES = listOf(DEFAULT_BUNDLED_MODEL_NAME)
 
   data class GgmlWhisperHeader(
     val magic: Int,
@@ -448,18 +420,6 @@ object WhisperModelPackageValidator {
         matchesExpectedSize &&
         matchesExpectedSha256
   }
-
-  data class ApkModelInspection(
-    val found: Boolean,
-    val entryName: String?,
-    val uncompressedBytes: Long,
-    val isStoredUncompressed: Boolean,
-    val hasValidGgmlMagic: Boolean,
-    val isMultilingualHeader: Boolean = false,
-    val nVocab: Int = 0,
-    val ftype: Int = 0,
-    val sha256Hex: String = ""
-  )
 
   fun computeSha256Hex(stream: java.io.InputStream): String {
     val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -498,8 +458,8 @@ object WhisperModelPackageValidator {
 
   fun verifyProductionModelFile(
     file: java.io.File,
-    expectedBytes: Long = EXPECTED_BUNDLED_MODEL_BYTES,
-    expectedSha256: String = EXPECTED_BUNDLED_MODEL_SHA256
+    expectedBytes: Long,
+    expectedSha256: String
   ): ModelFileVerification {
     if (!file.isFile) {
       return ModelFileVerification(
@@ -546,61 +506,4 @@ object WhisperModelPackageValidator {
     }.getOrDefault(false)
   }
 
-  fun inspectApkArchive(apkFile: java.io.File, computeChecksum: Boolean = false): ApkModelInspection =
-    inspectZipModelArchive(apkFile, APK_MODELS_PREFIX, computeChecksum)
-
-  fun inspectAabArchive(aabFile: java.io.File, computeChecksum: Boolean = false): ApkModelInspection =
-    inspectZipModelArchive(aabFile, AAB_MODELS_PREFIX, computeChecksum)
-
-  private fun inspectZipModelArchive(
-    archiveFile: java.io.File,
-    prefix: String,
-    computeChecksum: Boolean
-  ): ApkModelInspection {
-    if (!archiveFile.isFile) {
-      return ApkModelInspection(
-        found = false,
-        entryName = null,
-        uncompressedBytes = 0L,
-        isStoredUncompressed = false,
-        hasValidGgmlMagic = false
-      )
-    }
-    java.util.zip.ZipFile(archiveFile).use { zip ->
-      val candidatePaths = BUNDLED_MODEL_CANDIDATES.map { "$prefix$it" }
-      val entry = candidatePaths.firstNotNullOfOrNull { zip.getEntry(it) }
-        ?: zip.entries().asSequence().firstOrNull { e ->
-          !e.isDirectory &&
-            e.name.startsWith(prefix) &&
-            (e.name.endsWith(".bin", ignoreCase = true) || e.name.endsWith(".ggml", ignoreCase = true))
-        }
-        ?: return ApkModelInspection(
-          found = false,
-          entryName = null,
-          uncompressedBytes = 0L,
-          isStoredUncompressed = false,
-          hasValidGgmlMagic = false
-        )
-
-      val headerBytes = ByteArray(48)
-      val read = zip.getInputStream(entry).use { it.read(headerBytes) }
-      val parsed = parseGgmlHeader(headerBytes, read)
-      val sha = if (computeChecksum) {
-        zip.getInputStream(entry).buffered().use { computeSha256Hex(it) }
-      } else {
-        ""
-      }
-      return ApkModelInspection(
-        found = true,
-        entryName = entry.name,
-        uncompressedBytes = entry.size,
-        isStoredUncompressed = (entry.method == java.util.zip.ZipEntry.STORED),
-        hasValidGgmlMagic = isValidGgmlHeader(headerBytes, read),
-        isMultilingualHeader = parsed?.isMultilingual == true,
-        nVocab = parsed?.nVocab ?: 0,
-        ftype = parsed?.ftype ?: 0,
-        sha256Hex = sha
-      )
-    }
-  }
 }

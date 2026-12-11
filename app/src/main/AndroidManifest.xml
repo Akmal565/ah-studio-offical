@@ -9,13 +9,6 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-    <!-- Android 11+ (API 30+) package visibility for system on-device SpeechRecognizer services -->
-    <queries>
-        <intent>
-            <action android:name="android.speech.RecognitionService" />
-        </intent>
-    </queries>
-
     <application android:name=".StudioApplication"
         android:allowBackup="true"
         android:largeHeap="true"

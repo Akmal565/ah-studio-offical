@@ -33,6 +33,9 @@ import androidx.compose.ui.unit.sp
 import com.example.ai.providers.secure.AISecurityConfig
 import com.example.domain.model.TextClip
 import com.example.ui.AppScreen
+import com.ahstudio.captions.android.CaptionsGraph
+import com.ahstudio.captions.model.WhisperSmallModelManager
+import com.example.ui.components.text.WhisperSmallDownloadCard
 import com.example.ui.StudioViewModel
 import com.example.ui.components.formatDurationShort
 import com.example.ui.theme.*
@@ -48,6 +51,9 @@ fun AISuiteScreen(
   val isAIBusy by viewModel.isAIBusy.collectAsState()
   val statusMessage by viewModel.aiStatusMessage.collectAsState()
   val timeline by viewModel.timelineEngine.timeline.collectAsState()
+  val captionsGraph = remember(context) { CaptionsGraph.get(context) }
+  val smallState by captionsGraph.smallModelManager.state.collectAsState()
+  LaunchedEffect(captionsGraph) { captionsGraph.smallModelManager.ensureStarted() }
 
   var selectedLanguage by remember { mutableStateOf("Auto Detect") }
   val languages = listOf("Auto Detect", "Urdu", "Roman Urdu", "English", "Hindi", "Arabic", "Chinese", "Spanish", "French", "German", "Japanese", "Italian", "Portuguese")
@@ -219,6 +225,12 @@ fun AISuiteScreen(
           icon = Icons.Default.Subtitles
         ) {
           Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            WhisperSmallDownloadCard(
+              state = smallState,
+              busy = isAIBusy,
+              onCancel = { captionsGraph.smallModelManager.cancel() },
+              onRetry = { captionsGraph.smallModelManager.ensureStarted() }
+            )
             val hasMedia = timeline.videoClips.isNotEmpty() || timeline.audioClips.isNotEmpty()
             if (!hasMedia) {
               Text(
@@ -242,7 +254,7 @@ fun AISuiteScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
               Button(
                 onClick = { viewModel.runAIAutoCaptions(selectedLanguage) },
-                enabled = !isAIBusy && hasMedia,
+                enabled = !isAIBusy && hasMedia && smallState.phase == WhisperSmallModelManager.Phase.READY,
                 colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = Color.Black),
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.testTag("generate_captions_button")

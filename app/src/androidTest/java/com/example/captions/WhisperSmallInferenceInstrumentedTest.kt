@@ -44,7 +44,7 @@ class WhisperSmallInferenceInstrumentedTest {
       file, WhisperSmallModelManager.MODEL_BYTES, WhisperSmallModelManager.MODEL_SHA256
     )
     assertTrue("Device Small model must have the pinned SHA-256 and multilingual header", verification.isValidProductionMultilingualModel)
-    val engine = OfflineWhisperSpeechEngine(target, file)
+    val engine = OfflineWhisperSpeechEngine(file)
     engine.initializeVerifiedSmall() // includes real native silence inference, not merely a pointer check
 
     suspend fun transcribe(samples: FloatArray, language: String): String =

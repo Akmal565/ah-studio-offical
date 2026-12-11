@@ -88,7 +88,6 @@ class AIToolsService(private val context: Context? = null) {
     selectedClipId: String? = null,
     pacing: CaptionPacingPreset = CaptionPacingPreset.STANDARD,
     translateToEnglish: Boolean = false,
-    preferredProviderId: String? = null,
     onProgress: (Float, String) -> Unit = { _, _ -> }
   ): Result<List<TextClip>> = withContext(Dispatchers.IO) {
     val ctx = safeContext ?: return@withContext Result.failure(
@@ -103,6 +102,8 @@ class AIToolsService(private val context: Context? = null) {
 
     try {
       val graph = CaptionsGraph.get(ctx)
+      onProgress(0f, "Preparing Whisper Small model...")
+      graph.awaitSmallReady()
       val langTag = CaptionLanguages.tag(language)
       val assembled = ArrayList<TextClip>()
 
@@ -116,7 +117,6 @@ class AIToolsService(private val context: Context? = null) {
           mediaUri = mediaUri,
           options = AutoCaptionOptions(
             languageTag = langTag,
-            preferredProviderId = preferredProviderId,
             segOptions = pacing.toSegmentationOptions(),
             detectSpeakers = false,
             translateToEnglish = translateToEnglish,

@@ -6,7 +6,8 @@ JAVA_BIN="${JAVA:-${JAVA_HOME:+$JAVA_HOME/bin/java}}"; JAVA_BIN="${JAVA_BIN:-jav
 KOTLINC_BIN="${KOTLINC:-kotlinc}"
 command -v "$JAVA_BIN" >/dev/null || { echo "java not found"; exit 2; }
 command -v "$KOTLINC_BIN" >/dev/null || { echo "kotlinc not found"; exit 2; }
-KOTLIN_LIB="$(cd "$(dirname "$KOTLINC_BIN")/../lib" && pwd)"
+KOTLINC_REAL="$(readlink -f "$(command -v "$KOTLINC_BIN")")"
+KOTLIN_LIB="$(cd "$(dirname "$KOTLINC_REAL")/../lib" && pwd)"
 COROUTINES="$KOTLIN_LIB/kotlinx-coroutines-core-jvm.jar"
 [[ -f "$COROUTINES" ]] || { echo "Kotlin coroutines jar not found: $COROUTINES"; exit 2; }
 OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT

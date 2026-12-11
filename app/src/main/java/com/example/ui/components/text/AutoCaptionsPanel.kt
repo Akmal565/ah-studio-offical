@@ -42,8 +42,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ahstudio.captions.android.CaptionsGraph
-import com.ahstudio.captions.recognition.ProviderAvailability
-import com.ahstudio.captions.recognition.providers.OfflineWhisperSpeechEngine
 import com.ahstudio.captions.model.WhisperSmallModelManager
 import com.ahstudio.captions.subtitle.SubtitleFormat
 import com.example.domain.model.TextClip
@@ -57,14 +55,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
-private fun WhisperSmallDownloadCard(
+internal fun WhisperSmallDownloadCard(
   state: WhisperSmallModelManager.State,
-  tinyAvailable: Boolean,
-  useTiny: Boolean,
   busy: Boolean,
   onCancel: () -> Unit,
-  onRetry: () -> Unit,
-  onUseTiny: () -> Unit
+  onRetry: () -> Unit
 ) {
   val phase = state.phase
   val running = phase in setOf(WhisperSmallModelManager.Phase.CHECKING, WhisperSmallModelManager.Phase.DOWNLOADING,
@@ -81,7 +76,7 @@ private fun WhisperSmallDownloadCard(
         WhisperSmallModelManager.Phase.DOWNLOADING -> "Downloading${if (state.metered) " • mobile/metered data" else ""}"
         WhisperSmallModelManager.Phase.VERIFYING -> "Verifying checksum and compatibility…"
         WhisperSmallModelManager.Phase.INITIALIZING -> "Loading model and testing inference…"
-        WhisperSmallModelManager.Phase.READY -> if (useTiny) "Small ready • Tiny selected" else "Ready • using Whisper Small"
+        WhisperSmallModelManager.Phase.READY -> "Ready • using Whisper Small"
         WhisperSmallModelManager.Phase.FAILED -> "Setup failed"
         WhisperSmallModelManager.Phase.CANCELLED -> "Download cancelled"
       }
@@ -96,13 +91,11 @@ private fun WhisperSmallDownloadCard(
         Text("Automatic download: ~181 MiB. Mobile data may be used. Partial downloads resume when supported.", color = Color(0xFFCBD5E1), fontSize = 10.sp)
       }
       if (state.message.isNotBlank() && failed) Text(state.message, color = Color(0xFFFCA5A5), fontSize = 11.sp)
-      if (useTiny && failed) Text("Using bundled Whisper Tiny instead; Small is not ready.", color = Color(0xFFFCD34D), fontSize = 11.sp)
       if (running || failed) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           if (running) TextButton(onClick = onCancel) { Text("Cancel") }
           if (failed) {
             TextButton(onClick = onRetry, enabled = !busy) { Text("Retry Small") }
-            if (tinyAvailable && !useTiny) TextButton(onClick = onUseTiny, enabled = !busy) { Text("Use Tiny") }
           }
         }
       }
@@ -124,15 +117,10 @@ fun AutoCaptionsPanel(
   val playheadMs by viewModel.timelineEngine.currentPositionMs.collectAsState()
 
   val captionsGraph = remember(context) { CaptionsGraph.get(context) }
-  val whisperAvailability by captionsGraph.offlineWhisper.availability.collectAsState()
-  val isPrewarmed by captionsGraph.offlineWhisper.isPrewarmed.collectAsState()
   val smallState by captionsGraph.smallModelManager.state.collectAsState()
-  var useTiny by remember { mutableStateOf(false) }
 
   // App-scoped manager coalesces repeated opens and resumes an existing partial transfer.
   LaunchedEffect(Unit) {
-    captionsGraph.offlineWhisper.refreshAvailability()
-    captionsGraph.androidOnDevice.refreshAvailability()
     captionsGraph.smallModelManager.ensureStarted()
   }
 
@@ -211,9 +199,7 @@ fun AutoCaptionsPanel(
     )
   )
 
-  val whisperReady = whisperAvailability is ProviderAvailability.Available
-  val androidOnDeviceReady = captionsGraph.androidOnDevice.availability.value is ProviderAvailability.Available
-  val offlineReady = smallState.phase == WhisperSmallModelManager.Phase.READY || whisperReady || androidOnDeviceReady
+  val offlineReady = smallState.phase == WhisperSmallModelManager.Phase.READY
 
   Column(
     modifier = modifier
@@ -277,14 +263,7 @@ fun AutoCaptionsPanel(
               tint = if (offlineReady) Color(0xFF34D399) else Color(0xFF38BDF8),
               modifier = Modifier.size(13.dp)
             )
-            val badgeText = when {
-              useTiny && whisperReady && isPrewarmed -> "Tiny Ready"
-              useTiny && whisperReady -> "Tiny selected"
-              smallState.phase == WhisperSmallModelManager.Phase.READY -> "Small Ready"
-              whisperReady -> "Tiny available"
-              androidOnDeviceReady -> "Device Speech"
-              else -> "Offline Unavailable"
-            }
+            val badgeText = if (offlineReady) "Small Ready" else "Small Not Ready"
             Text(
               text = badgeText,
               color = Color.White,
@@ -352,7 +331,7 @@ fun AutoCaptionsPanel(
     }
 
     Text(
-      text = "This panel uses Small, or Tiny if you choose it. Other caption entry points may use configured Gemini. Review captions for accuracy.",
+      text = "Speech recognition uses Whisper Small only. Review captions for accuracy; other output translations may use an online provider.",
       color = Color(0xFFFCD34D),
       fontSize = 10.sp,
       modifier = Modifier.padding(bottom = 6.dp)
@@ -401,12 +380,9 @@ fun AutoCaptionsPanel(
       if (activeSectionTab == 0) {
         WhisperSmallDownloadCard(
           state = smallState,
-          tinyAvailable = whisperReady,
-          useTiny = useTiny,
           busy = isGenerating,
           onCancel = { captionsGraph.smallModelManager.cancel() },
-          onRetry = { useTiny = false; captionsGraph.smallModelManager.ensureStarted() },
-          onUseTiny = { useTiny = true; viewModel.prewarmOfflineCaptions() }
+          onRetry = { captionsGraph.smallModelManager.ensureStarted() }
         )
         // 1. Audio Source + Pacing Controls
         Row(
@@ -774,7 +750,6 @@ fun AutoCaptionsPanel(
                 prefixSpeakerLabels = prefixSpeakerNames,
                 builtInPreset = if (chosenTemplate == null) chosenPreset else null,
                 installedTemplate = chosenTemplate,
-                preferredProviderId = if (useTiny) OfflineWhisperSpeechEngine.PROVIDER_ID else OfflineWhisperSpeechEngine.SMALL_PROVIDER_ID,
                 onProgress = { frac, stage ->
                   viewModel.updateAutoCaptionsIndicator(frac, stage)
                 }
@@ -817,7 +792,7 @@ fun AutoCaptionsPanel(
             }
           }
         },
-        enabled = !isGenerating && (smallState.phase == WhisperSmallModelManager.Phase.READY || (useTiny && whisperReady)),
+        enabled = !isGenerating && smallState.phase == WhisperSmallModelManager.Phase.READY,
         shape = RoundedCornerShape(12.dp),
         colors = ButtonDefaults.buttonColors(
           containerColor = Color(0xFF10B981),

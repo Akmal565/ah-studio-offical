@@ -584,7 +584,7 @@ class AutoCaptionAudioPipelineInstrumentedTest {
   }
 
   // -------------------------------------------------------------------------------------------
-  // Real GGML inference integration (bundled whisper model + native lib on the device ABI)
+  // Real GGML inference integration (installed Small model + native lib on the device ABI)
   // -------------------------------------------------------------------------------------------
 
   @Test
@@ -595,22 +595,19 @@ class AutoCaptionAudioPipelineInstrumentedTest {
     val pcm = chunks.flatMap { it.samples.toList() }.toFloatArray()
     assertTrue("Real decoded PCM must be substantial", pcm.size > 4 * 16_000)
 
+    val model = java.io.File(context.noBackupFilesDir, "captions/models/ggml-small-q5_1.bin")
+    org.junit.Assume.assumeTrue("Install Whisper Small before running native inference", model.isFile)
     val graph = CaptionsGraph.get(context)
-    val availability = graph.offlineWhisper.refreshAvailability()
-    assertTrue(
-      "Bundled GGML model + native lib must be available on the emulator ABI: $availability",
-      availability is ProviderAvailability.Available
-    )
+    graph.awaitSmallReady()
 
-    // Real whisper.cpp inference on REAL decoded audio: must return a parsed result and never
-    // crash, whether or not the tone bursts are transcribable words.
-    val result = graph.offlineWhisper.transcribePreloadedPcm(
+    // Real whisper.cpp inference on decoded audio; tone bursts need not produce words.
+    val result = graph.smallWhisper.transcribePreloadedPcm(
       samples = pcm,
       sampleRateHz = 16_000,
       speechRegions = emptyList(),
       options = RecognitionOptions(languageTag = "auto", wordTimestamps = true, sampleRateHz = 16_000),
     ) { }
-    assertEquals("offline-whisper", result.providerId)
+    assertEquals(com.ahstudio.captions.recognition.providers.OfflineWhisperSpeechEngine.SMALL_PROVIDER_ID, result.providerId)
     assertTrue(result.languageTag.isNotBlank())
   }
 

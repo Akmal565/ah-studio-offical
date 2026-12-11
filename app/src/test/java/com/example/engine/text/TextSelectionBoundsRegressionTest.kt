@@ -8,9 +8,13 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+// This suite asserts glyph metrics and bitmap pixels; Robolectric's legacy graphics shadows
+// do not perform real text measurement or rasterization. Match the other rendering tests.
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TextSelectionBoundsRegressionTest {
   private val context get() = RuntimeEnvironment.getApplication()
   private val viewportWidth = 720

@@ -254,15 +254,11 @@ class AutoCaptionsTenPointVerificationTest {
       }
     }
     val candidates = listOf(
-      resolveRepoFile("app/src/main/assets/captions/models/ggml-tiny-q5_1.bin"),
-      resolveRepoFile("app/src/main/assets/captions/models/ggml-tiny.bin"),
-      File(System.getProperty("user.home", ""), ".gradle/caches/ahstudio-whisper/ggml-tiny-q5_1.bin"),
-      File("/tmp/whisper-verify/ggml-tiny-q5_1.bin"),
-      File("/tmp/whisper-verify/ggml-tiny.bin")
+      File("/tmp/models/ggml-small-q5_1.bin"),
+      File(System.getProperty("user.home", ""), ".gradle/caches/ahstudio-whisper/ggml-small-q5_1.bin")
     )
-    return candidates.firstOrNull {
-      it.isFile && it.length() >= 10_000_000L && WhisperModelPackageValidator.hasValidGgmlMagic(it)
-    }
+    return candidates.firstOrNull { it.isFile && it.length() == 190_085_487L &&
+      WhisperModelPackageValidator.hasValidGgmlMagic(it) }
   }
 
   /**
@@ -281,7 +277,7 @@ class AutoCaptionsTenPointVerificationTest {
       if (mandatoryMode) fail(msg) else assumeTrue(msg, false)
     }
     if (modelFile == null || !modelFile.isFile) {
-      val msg = "Multilingual Whisper GGML model (ggml-tiny-q5_1.bin) is missing."
+      val msg = "Multilingual Whisper Small GGML model (ggml-small-q5_1.bin) is missing."
       if (mandatoryMode) fail(msg) else assumeTrue(msg, false)
     }
     return modelFile!!
@@ -812,137 +808,25 @@ class AutoCaptionsTenPointVerificationTest {
   }
 
   // =========================================================================
-  // 6. Production APK/AAB Model Packaging, Size, SHA-256, GGML Init & Release Fail Gate
+  // 6. Runtime-only Whisper Small configuration
   // =========================================================================
   @Test
-  fun test06_apkBundledModelPresenceAndUncompressedGgmlVerification() {
-    // Layer A: Verify the ACTUAL bundled production model file inside app/src/main/assets/captions/models/
-    val bundledModelFile = resolveRepoFile("app/src/main/assets/captions/models/ggml-tiny-q5_1.bin")
-    assertTrue(
-      "Production multilingual model MUST be bundled at app/src/main/assets/captions/models/ggml-tiny-q5_1.bin",
-      bundledModelFile.isFile
-    )
-    val verification = WhisperModelPackageValidator.verifyProductionModelFile(bundledModelFile)
-    assertTrue("Bundled model file must exist", verification.exists)
-    assertEquals(
-      "Bundled ggml-tiny-q5_1.bin must match exact byte size",
-      WhisperModelPackageValidator.EXPECTED_BUNDLED_MODEL_BYTES,
-      verification.sizeBytes
-    )
-    assertEquals(
-      "Bundled ggml-tiny-q5_1.bin must match exact SHA-256 checksum",
-      WhisperModelPackageValidator.EXPECTED_BUNDLED_MODEL_SHA256,
-      verification.sha256Hex
-    )
-    assertNotNull("Bundled model 48-byte GGML header must parse", verification.header)
-    assertTrue("GGML magic must be 0x67676d6c", verification.header!!.isValidMagic)
-    assertTrue("Bundled model must be 99-language multilingual (n_vocab >= 51865)", verification.header!!.isMultilingual)
-    assertEquals(WhisperModelPackageValidator.EXPECTED_MULTILINGUAL_VOCAB_SIZE, verification.header!!.nVocab)
-    assertEquals(WhisperModelPackageValidator.EXPECTED_Q5_1_FTYPE, verification.header!!.ftype)
-    assertTrue("Production model verification flag must be true", verification.isValidProductionMultilingualModel)
-
-    // Verify native C++ GGML initialization & multilingual check on the exact bundled asset file!
-    val modelForInit = requireOrAssumeNativeWhisper()
-    val nativeCtx = WhisperNativeBridge.nativeInitFromFile(bundledModelFile.absolutePath)
-    assertTrue("nativeInitFromFile must succeed on bundled ggml-tiny-q5_1.bin (ref=${modelForInit.name})", nativeCtx != 0L)
-    try {
-      assertTrue(
-        "nativeIsMultilingual(ctx) must return true on bundled ggml-tiny-q5_1.bin",
-        WhisperNativeBridge.nativeIsMultilingual(nativeCtx)
-      )
-    } finally {
-      WhisperNativeBridge.nativeFree(nativeCtx)
-    }
-
-    // Layer B: Verify Gradle Release build failure gate & uncompressed noCompress contract
-    val gradleFile = resolveRepoFile("app/build.gradle.kts")
-    assertTrue("app/build.gradle.kts must exist", gradleFile.isFile)
-    val gradleSrc = gradleFile.readText()
-    assertTrue(
-      "androidResources.noCompress must keep .bin and .ggml uncompressed",
-      gradleSrc.contains("noCompress") && gradleSrc.contains("\"bin\"") && gradleSrc.contains("\"ggml\"")
-    )
-    assertTrue(
-      "Gradle must register VerifyReleaseWhisperModelTask throwing GradleException on missing/corrupt Release model",
-      gradleSrc.contains("VerifyReleaseWhisperModelTask") &&
-        gradleSrc.contains("verifyReleaseWhisperModel") &&
-        gradleSrc.contains("throw GradleException") &&
-        gradleSrc.contains(WhisperModelPackageValidator.EXPECTED_BUNDLED_MODEL_SHA256)
-    )
-
-    // Layer C: Stream the ACTUAL 32,152,673-byte bundled model into both an Android APK (STORED)
-    // and an Android App Bundle (.aab) archive using a 64 KB buffer (zero 32 MB heap spike!) and
-    // verify exact size, STORED method, GGML header, and SHA-256!
-    val tempDir = Files.createTempDirectory("apk-aab-model-verify").toFile()
-    try {
-      val crcCalc = CRC32()
-      val copyBuf = ByteArray(64 * 1024)
-      bundledModelFile.inputStream().buffered().use { ins ->
-        while (true) {
-          val n = ins.read(copyBuf)
-          if (n <= 0) break
-          crcCalc.update(copyBuf, 0, n)
-        }
-      }
-      val realCrc = crcCalc.value
-      val realSize = bundledModelFile.length()
-
-      val simulatedApk = File(tempDir, "app-release-unsigned.apk")
-      ZipOutputStream(simulatedApk.outputStream().buffered()).use { zos ->
-        val entry = ZipEntry("assets/captions/models/ggml-tiny-q5_1.bin").apply {
-          method = ZipEntry.STORED
-          size = realSize
-          compressedSize = realSize
-          crc = realCrc
-        }
-        zos.putNextEntry(entry)
-        bundledModelFile.inputStream().buffered().use { it.copyTo(zos, 64 * 1024) }
-        zos.closeEntry()
-      }
-
-      val apkReport = WhisperModelPackageValidator.inspectApkArchive(simulatedApk, computeChecksum = true)
-      assertTrue(apkReport.found)
-      assertEquals("assets/captions/models/ggml-tiny-q5_1.bin", apkReport.entryName)
-      assertEquals(WhisperModelPackageValidator.EXPECTED_BUNDLED_MODEL_BYTES, apkReport.uncompressedBytes)
-      assertTrue("APK entry MUST use ZipEntry.STORED", apkReport.isStoredUncompressed)
-      assertTrue(apkReport.hasValidGgmlMagic)
-      assertTrue(apkReport.isMultilingualHeader)
-      assertEquals(WhisperModelPackageValidator.EXPECTED_MULTILINGUAL_VOCAB_SIZE, apkReport.nVocab)
-      assertEquals(WhisperModelPackageValidator.EXPECTED_BUNDLED_MODEL_SHA256, apkReport.sha256Hex)
-
-      val simulatedAab = File(tempDir, "app-release.aab")
-      ZipOutputStream(simulatedAab.outputStream().buffered()).use { zos ->
-        val entry = ZipEntry("base/assets/captions/models/ggml-tiny-q5_1.bin").apply {
-          method = ZipEntry.STORED
-          size = realSize
-          compressedSize = realSize
-          crc = realCrc
-        }
-        zos.putNextEntry(entry)
-        bundledModelFile.inputStream().buffered().use { it.copyTo(zos, 64 * 1024) }
-        zos.closeEntry()
-      }
-      val aabReport = WhisperModelPackageValidator.inspectAabArchive(simulatedAab, computeChecksum = true)
-      assertTrue(aabReport.found)
-      assertEquals("base/assets/captions/models/ggml-tiny-q5_1.bin", aabReport.entryName)
-      assertEquals(WhisperModelPackageValidator.EXPECTED_BUNDLED_MODEL_BYTES, aabReport.uncompressedBytes)
-      assertTrue(aabReport.isMultilingualHeader)
-      assertEquals(WhisperModelPackageValidator.EXPECTED_BUNDLED_MODEL_SHA256, aabReport.sha256Hex)
-
-      // Negative checks: English-only (n_vocab = 51864), DEFLATED APK, and Git LFS pointer must all be caught!
-      val englishOnlyHeader = ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
-        .putInt(0x67676d6c)
-        .putInt(51_864) // English-only .en vocab!
-        .array()
-      val parsedEnOnly = WhisperModelPackageValidator.parseGgmlHeader(englishOnlyHeader)!!
-      assertTrue(parsedEnOnly.isValidMagic)
-      assertFalse("English-only .en model (n_vocab=51864) must be rejected as non-multilingual!", parsedEnOnly.isMultilingual)
-
-      val lfsPointerBytes = "version https://git-lfs.github.com/spec/v1\noid sha256:deadbeef\n".toByteArray()
-      assertFalse(WhisperModelPackageValidator.isValidGgmlHeader(lfsPointerBytes))
-    } finally {
-      tempDir.deleteRecursively()
-    }
+  fun test06_smallModelIsRuntimeOnlyAndPinned() {
+    val modelsDir = resolveRepoFile("app/src/main/assets/captions/models")
+    assertFalse("Caption models must not be bundled in app assets",
+      modelsDir.listFiles().orEmpty().any { it.extension.equals("bin", ignoreCase = true) })
+    val gradleSrc = resolveRepoFile("app/build.gradle.kts").readText()
+    assertFalse("Build must not fetch or require a bundled Whisper model", gradleSrc.contains("FetchWhisperModelTask"))
+    assertFalse(gradleSrc.contains("VerifyReleaseWhisperModelTask"))
+    val managerSrc = resolveRepoFile("app/src/main/java/com/example/captions/model/WhisperSmallModelManager.kt").readText()
+    assertTrue(managerSrc.contains("ggml-small-q5_1.bin"))
+    assertTrue(managerSrc.contains("ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"))
+    val englishOnlyHeader = ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
+      .putInt(0x67676d6c).putInt(51_864).array()
+    val parsed = WhisperModelPackageValidator.parseGgmlHeader(englishOnlyHeader)!!
+    assertTrue(parsed.isValidMagic)
+    assertFalse("English-only model must be rejected", parsed.isMultilingual)
+    assertFalse(WhisperModelPackageValidator.isValidGgmlHeader("version https://git-lfs.github.com/spec/v1".toByteArray()))
   }
 
   // =========================================================================
@@ -1460,7 +1344,7 @@ class AutoCaptionsTenPointVerificationTest {
     try {
       enforceNativeAndModelPrerequisite(
         nativeLoaded = true,
-        modelFile = File("/nonexistent/ggml-tiny-q5_1.bin"),
+        modelFile = File("/nonexistent/ggml-small-q5_1.bin"),
         mandatoryMode = false
       )
       fail("Real audio test MUST NOT return normally when model file is missing!")
@@ -1474,7 +1358,7 @@ class AutoCaptionsTenPointVerificationTest {
     try {
       enforceNativeAndModelPrerequisite(
         nativeLoaded = true,
-        modelFile = File("/nonexistent/ggml-tiny-q5_1.bin"),
+        modelFile = File("/nonexistent/ggml-small-q5_1.bin"),
         mandatoryMode = true
       )
     } catch (_: AssertionError) {

@@ -6,9 +6,8 @@ import com.ahstudio.captions.cache.RecognitionCache
 import com.ahstudio.captions.engine.AutoCaptionEngine
 import com.ahstudio.captions.model.WhisperSmallModelManager
 import com.ahstudio.captions.recognition.ProviderAvailability
+import kotlinx.coroutines.flow.first
 import com.ahstudio.captions.recognition.SpeechRecognitionProviderRegistry
-import com.ahstudio.captions.recognition.providers.AndroidOnDeviceSpeechEngine
-import com.ahstudio.captions.recognition.providers.GeminiSpeechEngine
 import com.ahstudio.captions.recognition.providers.OfflineWhisperSpeechEngine
 import com.ahstudio.captions.speaker.MfccDiarizationEngine
 import java.io.File
@@ -26,34 +25,30 @@ object CaptionsGraph {
 class CaptionsGraphHolder(context: Context) {
     val extractor = AndroidAudioExtractor(context)
     val cache = RecognitionCache(File(context.filesDir, "rec_cache"))
-    val offlineWhisper = OfflineWhisperSpeechEngine(context)
     private val smallFile = File(context.noBackupFilesDir, "captions/models/${WhisperSmallModelManager.MODEL_FILE_NAME}")
-    val smallWhisper = OfflineWhisperSpeechEngine(context, smallFile)
+    val smallWhisper = OfflineWhisperSpeechEngine(smallFile)
     val smallModelManager = WhisperSmallModelManager(context, smallWhisper, smallFile)
-    val androidOnDevice = AndroidOnDeviceSpeechEngine(context)
-    val geminiSpeech = GeminiSpeechEngine(context)
-
-    // Offline-first provider priority:
-    // 1) Verified, inference-tested Small; 2) bundled Tiny; 3) Android device speech;
-    // 4) optional online Gemini. The Auto-Captions panel pins Small or the explicit Tiny fallback.
-    val registry = SpeechRecognitionProviderRegistry(
-        listOf(smallWhisper, offlineWhisper, androidOnDevice, geminiSpeech)
-    )
+    // There is no recognition fallback: every caption entry point uses verified Whisper Small.
+    val registry = SpeechRecognitionProviderRegistry(listOf(smallWhisper))
     val diarizer = MfccDiarizationEngine()
     val autoEngine = AutoCaptionEngine(registry, extractor, diarizer, cache)
 
-    fun isOfflineReady(): Boolean =
-        smallWhisper.refreshAvailability() is ProviderAvailability.Available ||
-            offlineWhisper.refreshAvailability() is ProviderAvailability.Available ||
-            androidOnDevice.refreshAvailability() is ProviderAvailability.Available
+    fun isOfflineReady(): Boolean = smallWhisper.refreshAvailability() is ProviderAvailability.Available
 
-    fun isAnyProviderReady(): Boolean = registry.available().isNotEmpty()
-
-    suspend fun prewarmOffline(): Boolean = offlineWhisper.prewarm()
-
-    fun cancelActive() {
-        offlineWhisper.cancelActive()
-        smallWhisper.cancelActive()
-        androidOnDevice.cancelActive()
+    /** Starts or resumes setup and waits for its real terminal result. */
+    suspend fun awaitSmallReady() {
+        smallModelManager.ensureStarted()
+        val state = smallModelManager.state.first {
+            it.phase == WhisperSmallModelManager.Phase.READY ||
+                it.phase == WhisperSmallModelManager.Phase.FAILED ||
+                it.phase == WhisperSmallModelManager.Phase.CANCELLED
+        }
+        if (state.phase != WhisperSmallModelManager.Phase.READY) {
+            throw com.ahstudio.captions.core.errors.CaptionEngineException.RecognitionUnavailable(
+                state.message.ifBlank { "Whisper Small is not ready. Open Auto Captions and retry." }
+            )
+        }
     }
+
+    fun cancelActive() = smallWhisper.cancelActive()
 }

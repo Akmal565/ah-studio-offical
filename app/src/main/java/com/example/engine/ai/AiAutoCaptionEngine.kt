@@ -24,9 +24,8 @@ data class TranscribedSegment(
 )
 
 /**
- * Production Offline-First Auto-Caption Engine.
- * Runs native on-device `whisper.cpp` (or Android On-Device Speech fallback) directly against
- * timeline media without requiring network access or fabricated placeholder captions.
+ * Auto-captions use the verified Whisper Small model through native `whisper.cpp`.
+ * Initial model installation requires network access.
  */
 object AiAutoCaptionEngine {
 

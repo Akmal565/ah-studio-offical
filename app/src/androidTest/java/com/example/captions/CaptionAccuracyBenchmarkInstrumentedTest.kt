@@ -27,9 +27,7 @@ import java.io.File
  *   boosted feed); NEW is the fixed pipeline (5-beam, no token limit, natural-level feed).
  *   The same nativeTranscribeEx entry point and the same model file are used for both, so the
  *   delta is attributable to the decoding configuration alone.
- * - Models: tiny is bundled in the APK; base/small are provisioned onto the emulator's app
- *   external-files dir by the CI workflow (part of the local offline deployment, never an
- *   app-run download). Missing models are skipped with a printed note.
+ * - Model: downloaded Small or a Small fixture provisioned by CI; missing models skip explicitly.
  *
  * Output: every row is printed as `BENCH|...` (captured by the CI log and JUnit XML) and the
  * full table is written to the app external files dir as captions_bench_report.txt.
@@ -89,24 +87,11 @@ class CaptionAccuracyBenchmarkInstrumentedTest {
   }
 
   private fun models(): List<ModelSpec> {
-    val out = ArrayList<ModelSpec>()
-    // Tiny is bundled in the installed APK.
-    val tinyFile = File(targetContext.cacheDir, "bench_ggml-tiny-q5_1.bin")
-    targetContext.assets.open("captions/models/ggml-tiny-q5_1.bin").use { input ->
-      tinyFile.outputStream().use { output -> input.copyTo(output) }
-    }
-    out += ModelSpec("tiny-q5_1", tinyFile)
-    // base / small are provisioned onto the device by the CI workflow (local deployment).
-    val ext = targetContext.getExternalFilesDir(null)
-    for (name in listOf("ggml-base-q5_1.bin", "ggml-small-q5_1.bin")) {
-      val f = File(ext, "models/$name")
-      if (f.isFile && f.length() > 5_000_000L) {
-        out += ModelSpec(name.removePrefix("ggml-").removeSuffix(".bin"), f)
-      } else {
-        println("BENCH-NOTE|model $name not provisioned on device (${f.absolutePath}) - skipped")
-      }
-    }
-    return out
+    val local = File(targetContext.noBackupFilesDir, "captions/models/ggml-small-q5_1.bin")
+    val external = File(targetContext.getExternalFilesDir(null), "models/ggml-small-q5_1.bin")
+    val model = listOf(local, external).firstOrNull { it.isFile && it.length() == 190_085_487L }
+    org.junit.Assume.assumeTrue("Whisper Small model must be installed or provisioned to run this benchmark", model != null)
+    return listOf(ModelSpec("small-q5_1", model!!))
   }
 
   // Preserve all lexical distinctions (including Urdu/Arabic letters and diacritics).

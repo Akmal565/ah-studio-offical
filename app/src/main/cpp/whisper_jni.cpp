@@ -2,8 +2,6 @@
 #include "whisper/whisper.h"
 
 #ifdef __ANDROID__
-#include <android/asset_manager.h>
-#include <android/asset_manager_jni.h>
 #include <android/log.h>
 #define WHISPER_TAG "AHWhisperJNI"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, WHISPER_TAG, __VA_ARGS__)
@@ -187,22 +185,6 @@ std::string normalizeLangCode(const std::string & raw) {
     return "auto";
 }
 
-#ifdef __ANDROID__
-size_t assetRead(void * ctx, void * output, size_t read_size) {
-    return static_cast<size_t>(AAsset_read(static_cast<AAsset *>(ctx), output, read_size));
-}
-
-bool assetEof(void * ctx) {
-    return AAsset_getRemainingLength64(static_cast<AAsset *>(ctx)) <= 0;
-}
-
-void assetClose(void * ctx) {
-    if (ctx != nullptr) {
-        AAsset_close(static_cast<AAsset *>(ctx));
-    }
-}
-#endif
-
 struct CallbackBridge {
     WhisperHandle * handle = nullptr;
     JNIEnv * env = nullptr;
@@ -314,62 +296,6 @@ std::string serializeResultJson(const std::string & detected_lang, const std::ve
 } // namespace
 
 extern "C" {
-
-JNIEXPORT jlong JNICALL
-Java_com_ahstudio_captions_recognition_providers_WhisperNativeBridge_nativeInitFromAsset(
-        JNIEnv * env,
-        jclass /*clazz*/,
-        jobject asset_manager_java,
-        jstring asset_path_java) {
-#ifdef __ANDROID__
-    if (asset_manager_java == nullptr || asset_path_java == nullptr) {
-        LOGE("nativeInitFromAsset received null argument");
-        return 0L;
-    }
-    AAssetManager * mgr = AAssetManager_fromJava(env, asset_manager_java);
-    if (mgr == nullptr) {
-        LOGE("AAssetManager_fromJava returned null");
-        return 0L;
-    }
-    const char * path_chars = env->GetStringUTFChars(asset_path_java, nullptr);
-    if (path_chars == nullptr) return 0L;
-    std::string asset_path(path_chars);
-    env->ReleaseStringUTFChars(asset_path_java, path_chars);
-
-    AAsset * asset = AAssetManager_open(mgr, asset_path.c_str(), AASSET_MODE_STREAMING);
-    if (asset == nullptr) {
-        LOGW("Whisper model asset not found: %s", asset_path.c_str());
-        return 0L;
-    }
-
-    whisper_model_loader loader{};
-    loader.context = asset;
-    loader.read = &assetRead;
-    loader.eof = &assetEof;
-    loader.close = &assetClose;
-
-    whisper_context_params cparams = whisper_context_default_params();
-    cparams.use_gpu = false;
-    cparams.flash_attn = false;
-    cparams.dtw_token_timestamps = false;
-
-    whisper_context * ctx = whisper_init_with_params(&loader, cparams);
-    if (ctx == nullptr) {
-        LOGE("whisper_init_with_params failed for asset %s", asset_path.c_str());
-        return 0L;
-    }
-
-    auto * handle = new WhisperHandle();
-    handle->ctx = ctx;
-    LOGI("Loaded Whisper context from asset '%s' (multilingual=%d)", asset_path.c_str(), whisper_is_multilingual(ctx));
-    return reinterpret_cast<jlong>(handle);
-#else
-    (void) env;
-    (void) asset_manager_java;
-    (void) asset_path_java;
-    return 0L;
-#endif
-}
 
 JNIEXPORT jlong JNICALL
 Java_com_ahstudio_captions_recognition_providers_WhisperNativeBridge_nativeInitFromFile(

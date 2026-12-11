@@ -303,10 +303,8 @@ class OfflineAutoCaptionsLogicTest {
       listOf(explicitModel)
     } else {
       listOf(
-        File("app/src/main/assets/captions/models/ggml-tiny-q5_1.bin"),
-        File("/home/user/Ah-Studio-Official-3/app/src/main/assets/captions/models/ggml-tiny-q5_1.bin"),
-        File("/tmp/whisper-verify/ggml-tiny-q5_1.bin"),
-        File("/tmp/whisper-verify/whisper.cpp-1.6.2/models/for-tests-ggml-tiny.bin")
+        File("/tmp/models/ggml-small-q5_1.bin"),
+        File(System.getProperty("user.home", ""), ".gradle/caches/ahstudio-whisper/ggml-small-q5_1.bin")
       )
     }
     val testModel = modelCandidates.firstOrNull { it.isFile && it.length() > 100_000L }

@@ -1,6 +1,5 @@
 package com.ahstudio.captions.recognition.providers
 
-import android.content.Context
 import com.ahstudio.captions.audio.AudioChunk
 import com.ahstudio.captions.audio.AudioPreprocessor
 import com.ahstudio.captions.audio.EnergyVad
@@ -30,24 +29,22 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
 import kotlin.math.max
 import kotlin.math.min
 
 /**
  * Offline speech recognition backed by native `whisper.cpp` (`libah_whisper.so`).
- * Each instance owns either the bundled Tiny asset or the separately verified Small file.
+ * The verified, downloaded multilingual Whisper Small file is the only production model.
  * Multilingual model support does not guarantee language identification or transcript accuracy.
  * - VAD speech-island slicing with full encoder context and native beam decoding.
  * - Native single-pass `Any -> English` speech translation (`options.translateToEnglish = true`).
  * - Per-slice watchdog aborts pathological runs; progress comes only from real inference callbacks.
  */
 class OfflineWhisperSpeechEngine(
-  private val context: Context,
-  private val smallModelFile: File? = null
+  private val smallModelFile: File
 ) : PcmSpeechRecognitionEngine {
 
-  override val id: String = if (smallModelFile == null) PROVIDER_ID else SMALL_PROVIDER_ID
+  override val id: String = SMALL_PROVIDER_ID
   @Volatile private var smallValidated = false
   override val supportsEnglishTranslation: Boolean = true
   override val isOffline: Boolean = true
@@ -58,9 +55,6 @@ class OfflineWhisperSpeechEngine(
 
   @Volatile
   private var handlePtr: Long = 0L
-
-  @Volatile
-  private var loadedModelKey: String? = null
 
   private val _isPrewarmed = MutableStateFlow(false)
   val isPrewarmed: StateFlow<Boolean> get() = _isPrewarmed
@@ -76,57 +70,18 @@ class OfflineWhisperSpeechEngine(
 
   override fun supportedLanguages(): Set<String> = SUPPORTED_LANGUAGES
 
-  private sealed class ModelDescriptor(val key: String, val displayLabel: String) {
-    class BundledAsset(val assetPath: String) : ModelDescriptor(
-      key = "asset:$assetPath",
-      displayLabel = assetPath.substringAfterLast('/').substringBeforeLast('.')
+  private fun computeAvailability(): ProviderAvailability = when {
+    !smallValidated || handlePtr == 0L -> ProviderAvailability.Unavailable(
+      "Whisper Small is not ready. Open Auto Captions to download or retry the model."
     )
-
-    class DownloadedFile(val file: File) : ModelDescriptor(
-      key = "small:${file.absolutePath}", displayLabel = "Whisper Small Q5_1"
-    )
-    data object None : ModelDescriptor(key = "none", displayLabel = "No Whisper Model")
+    else -> ProviderAvailability.Available
   }
 
-  private fun modelsDir(): File = File(context.filesDir, MODELS_REL_DIR).apply { mkdirs() }
-
-  /** Resolve only this instance's assigned model, never switching a live native context. */
-  private fun resolveActiveModelDescriptor(): ModelDescriptor {
-    if (smallModelFile != null) return if (smallModelFile.isFile) ModelDescriptor.DownloadedFile(smallModelFile) else ModelDescriptor.None
-    val assetNames = runCatching { context.assets.list(ASSET_MODELS_DIR)?.toList().orEmpty() }.getOrDefault(emptyList())
-    val match = BUNDLED_MODEL_CANDIDATES.firstOrNull { it in assetNames }
-
-    if (match != null) {
-      return ModelDescriptor.BundledAsset("$ASSET_MODELS_DIR/$match")
-    }
-    return ModelDescriptor.None
-  }
-
-  private fun computeAvailability(): ProviderAvailability {
-    if (smallModelFile != null && !smallValidated) return ProviderAvailability.Unavailable("Whisper Small has not been initialized and verified.")
-    if (handlePtr != 0L) return ProviderAvailability.Available
-    val desc = resolveActiveModelDescriptor()
-    if (desc is ModelDescriptor.None) {
-      return ProviderAvailability.Unavailable(
-        "Bundled offline Whisper model is missing from this build. Use Android On-Device Speech instead."
-      )
-    }
-    if (!WhisperNativeBridge.ensureLoaded()) {
-      return ProviderAvailability.Unavailable("Native offline Whisper library (libah_whisper.so) is unavailable on this ABI.")
-    }
-    return ProviderAvailability.Available
-  }
-
-  /** Preload bundled Tiny. Small is loaded only by the verified initialization path below. */
-  override suspend fun prewarm(): Boolean = withContext(Dispatchers.IO) {
-    if (smallModelFile != null) return@withContext smallValidated && handlePtr != 0L
-    try { ensureHandleLoaded() != 0L } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
-  }
+  override suspend fun prewarm(): Boolean = smallValidated && handlePtr != 0L
 
   /** Only called after repository checksum verification. A real native inference must succeed
    * before this provider becomes selectable. Silence need not yield a transcript. */
   internal suspend fun initializeVerifiedSmall() = withContext(Dispatchers.IO) {
-    check(smallModelFile != null)
     val ptr = ensureHandleLoaded()
     check(ptr != 0L) { "Whisper Small could not be loaded on this device." }
     try {
@@ -146,7 +101,6 @@ class OfflineWhisperSpeechEngine(
           synchronized(pointerLock) {
             if (handlePtr == ptr) {
               handlePtr = 0L
-              loadedModelKey = null
               _isPrewarmed.value = false
               WhisperNativeBridge.nativeFree(ptr)
             }
@@ -159,10 +113,8 @@ class OfflineWhisperSpeechEngine(
   }
 
   internal fun deactivateSmall() {
-    if (smallModelFile != null) {
-      smallValidated = false
-      refreshAvailability()
-    }
+    smallValidated = false
+    refreshAvailability()
   }
 
   fun cancelActive() {
@@ -173,72 +125,13 @@ class OfflineWhisperSpeechEngine(
   }
 
   private suspend fun ensureHandleLoaded(): Long = initMutex.withLock {
-    val desc = resolveActiveModelDescriptor()
-    if (desc is ModelDescriptor.None) {
-      refreshAvailability()
-      return@withLock 0L
-    }
-    if (handlePtr != 0L && loadedModelKey == desc.key) {
-      _isPrewarmed.value = true
-      return@withLock handlePtr
-    }
-    if (!WhisperNativeBridge.ensureLoaded()) {
-      refreshAvailability()
-      return@withLock 0L
-    }
-    synchronized(pointerLock) {
-      if (handlePtr != 0L) {
-        val old = handlePtr
-        handlePtr = 0L
-        loadedModelKey = null
-        WhisperNativeBridge.nativeFree(old)
-      }
-    }
-
-    val newPtr = when (desc) {
-      is ModelDescriptor.BundledAsset -> {
-        val verified = context.assets.open(desc.assetPath).buffered().use {
-          WhisperModelPackageValidator.computeSha256Hex(it)
-        } == WhisperModelPackageValidator.EXPECTED_BUNDLED_MODEL_SHA256
-        if (!verified) {
-          throw CaptionEngineException.RecognitionFailed("Bundled Whisper model checksum mismatch; reinstall a verified build.")
-        }
-        val directPtr = WhisperNativeBridge.nativeInitFromAsset(context.assets, desc.assetPath)
-        if (directPtr != 0L) {
-          directPtr
-        } else {
-          // Fallback if asset was compressed in a custom packaging setup: materialize once into filesDir
-          val fallbackFile = File(modelsDir(), desc.assetPath.substringAfterLast('/'))
-          if (!WhisperModelPackageValidator.verifyProductionModelFile(fallbackFile).isValidProductionMultilingualModel) {
-            runCatching {
-              context.assets.open(desc.assetPath).use { input ->
-                FileOutputStream(fallbackFile).use { output -> input.copyTo(output) }
-              }
-            }
-          }
-          if (WhisperModelPackageValidator.verifyProductionModelFile(fallbackFile).isValidProductionMultilingualModel) {
-            WhisperNativeBridge.nativeInitFromFile(fallbackFile.absolutePath)
-          } else {
-            0L
-          }
-        }
-      }
-      is ModelDescriptor.DownloadedFile -> WhisperNativeBridge.nativeInitFromFile(desc.file.absolutePath)
-      ModelDescriptor.None -> 0L
-    }
-
-    synchronized(pointerLock) {
-      handlePtr = newPtr
-      loadedModelKey = if (newPtr != 0L) desc.key else null
-    }
+    if (handlePtr != 0L) return@withLock handlePtr
+    if (!smallModelFile.isFile || !WhisperNativeBridge.ensureLoaded()) return@withLock 0L
+    val newPtr = WhisperNativeBridge.nativeInitFromFile(smallModelFile.absolutePath)
+    synchronized(pointerLock) { handlePtr = newPtr }
     _isPrewarmed.value = newPtr != 0L
-    _availability.value = if (newPtr != 0L && (smallModelFile == null || smallValidated)) {
-      ProviderAvailability.Available
-    } else if (newPtr != 0L) {
-      ProviderAvailability.Processing
-    } else {
-      ProviderAvailability.Failed("Failed to initialize offline Whisper model (${desc.displayLabel}).")
-    }
+    _availability.value = if (newPtr != 0L) ProviderAvailability.Processing
+      else ProviderAvailability.Failed("Failed to initialize Whisper Small on this device.")
     newPtr
   }
 
@@ -304,7 +197,7 @@ class OfflineWhisperSpeechEngine(
     onProgress: (RecognitionProgress) -> Unit
   ): SpeechRecognitionResult = withContext(Dispatchers.Default) {
     currentCoroutineContext().ensureActive()
-    if (smallModelFile != null && !smallValidated) {
+    if (!smallValidated) {
       throw CaptionEngineException.RecognitionUnavailable("Whisper Small has not passed model verification and initialization.")
     }
     val ptr = withContext(Dispatchers.IO) { ensureHandleLoaded() }
@@ -350,7 +243,7 @@ class OfflineWhisperSpeechEngine(
     if (!isMultilingual && requestedTag !in setOf("auto", "en")) {
       throw CaptionEngineException.RecognitionFailed("Selected language requires a multilingual Whisper model.")
     }
-    // Per-slice time budget for the bundled tiny model: generous enough that slow-but-working
+    // Per-slice safety budget: generous enough that slow-but-working
     // devices always finish, finite enough that no run can ever spin for 10 minutes on a 10 s
     // clip again.
     val watchdogBaseMs = 90_000L
@@ -389,7 +282,7 @@ class OfflineWhisperSpeechEngine(
 
         // Explicit language selection: for "auto", the language detected ONCE from the longest
         // speech island (fallbackAutoLang) is LOCKED for every slice of this run. Re-detecting
-        // per slice made a quantized tiny model flip between ur/hi/ar mid-clip, producing
+        // per slice can make a multilingual model flip between ur/hi/ar mid-clip, producing
         // mixed-script output. Explicit Urdu/Hindi requests remain fixed throughout inference.
         val sliceLangArg = when {
           !isMultilingual -> "en"
@@ -494,15 +387,8 @@ class OfflineWhisperSpeechEngine(
   }
 
   companion object {
-    const val PROVIDER_ID = "offline-whisper"
     const val SMALL_PROVIDER_ID = "offline-whisper-small-q5_1-ae85e4a9"
     private const val WHISPER_RATE = 16_000
-    private const val MODELS_REL_DIR = "captions/models"
-    const val ASSET_MODELS_DIR = "captions/models"
-    const val MIN_VALID_MODEL_BYTES = 5_000_000L
-
-    val BUNDLED_MODEL_CANDIDATES: List<String> get() = WhisperModelPackageValidator.BUNDLED_MODEL_CANDIDATES
-
     private val SUPPORTED_LANGUAGES = setOf(
       "*", "auto",
       "en", "ur", "hi", "ar", "zh", "es", "fr", "de", "ja", "ko",

@@ -5203,12 +5203,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     )
   }
 
-  fun prewarmOfflineCaptions() {
-    viewModelScope.launch(Dispatchers.IO) {
-      runCatching { CaptionsGraph.get(getApplication()).prewarmOffline() }
-    }
-  }
-
   fun cancelAutoCaptions() {
     runCatching { CaptionsGraph.get(getApplication()).cancelActive() }
   }
@@ -5330,7 +5324,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     prefixSpeakerLabels: Boolean = false,
     builtInPreset: com.example.engine.captions.CaptionBuiltInPreset? = com.example.engine.captions.CaptionStyleCatalog.BUILT_IN_PRESETS.first(),
     installedTemplate: com.example.engine.text.registry.RegisteredTextTemplate? = null,
-    preferredProviderId: String? = null,
     onProgress: (Float, String) -> Unit = { _, _ -> }
   ): Result<AutoCaptionRunSummary> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
     val startedAtMs = android.os.SystemClock.elapsedRealtime()
@@ -5357,7 +5350,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           selectedClipIdOverride = currentSelectedId,
           pacing = pacing,
           translateToEnglish = translateDirectToEn,
-          preferredProviderId = preferredProviderId,
           onProgress = onProgress
         ).getOrThrow()
         rawClips = spkRes.clips
@@ -5371,7 +5363,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           selectedClipId = currentSelectedId,
           pacing = pacing,
           translateToEnglish = translateDirectToEn,
-          preferredProviderId = preferredProviderId,
           onProgress = onProgress
         ).getOrThrow()
       }
@@ -5576,7 +5567,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     selectedClipIdOverride: String? = null,
     pacing: com.example.engine.captions.CaptionPacingPreset = com.example.engine.captions.CaptionPacingPreset.STANDARD,
     translateToEnglish: Boolean = false,
-    preferredProviderId: String? = null,
     onProgress: (Float, String) -> Unit = { _, _ -> }
   ): Result<SpeakerCaptionResult> =
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
@@ -5592,6 +5582,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
         val langTag = com.ahstudio.captions.recognition.CaptionLanguages.tag(language)
         val graph = CaptionsGraph.get(getApplication())
+        onProgress(0f, "Preparing Whisper Small model...")
+        graph.awaitSmallReady()
 
         val clips = ArrayList<TextClip>()
         val ids = ArrayList<String?>()
@@ -5611,7 +5603,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             mediaUri = mediaUri,
             options = AutoCaptionOptions(
               languageTag = langTag,
-              preferredProviderId = preferredProviderId,
               segOptions = pacing.toSegmentationOptions(),
               detectSpeakers = true,
               translateToEnglish = translateToEnglish,

@@ -89,15 +89,10 @@ class LocalWhisperAccuracyBenchmarkTest {
     assertTrue(fixtures.size >= 10)
 
     data class Model(val name: String, val file: File)
-    val assetRoot = sequenceOf(File("app/src/main/assets/captions/models"), File("src/main/assets/captions/models"))
-      .first { it.isDirectory }
-    val models = listOf("ggml-tiny-q5_1.bin", "ggml-base-q5_1.bin", "ggml-small-q5_1.bin")
-      .map { n ->
-        // prefer the bundled asset; fall back to /tmp/models (provisioned benchmark copies)
-        File(assetRoot, n).takeIf { it.isFile } ?: File("/tmp/models/$n").takeIf { it.isFile }
-      }
-      .filterNotNull()
-      .map { Model(it.name.removePrefix("ggml-").removeSuffix(".bin"), it) }
+    val modelFile = System.getProperty("ah.whisper.model")?.let(::File)
+      ?: File("/tmp/models/ggml-small-q5_1.bin")
+    val models = listOf(modelFile).filter { it.isFile && it.length() == 190_085_487L }
+      .map { Model("small-q5_1", it) }
     assumeTrue("no GGML models staged", models.isNotEmpty())
 
     data class Cfg(val name: String, val beam: Int, val maxTokens: Int, val gain: Float)

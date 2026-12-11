@@ -133,7 +133,7 @@ class AIToolsService(private val context: Context? = null) {
               val elapsedSec = (android.os.SystemClock.elapsedRealtime() - transcribeStartMs) / 1000L
               onProgress(
                 segBaseFrac + segSpanFrac * (0.25f + 0.65f * state.progress),
-                "Transcribing with ${state.providerId} ($pct%) • ${elapsedSec}s"
+                state.stage.ifBlank { "Transcribing with Whisper Small ($pct%) • ${elapsedSec}s" }
               )
             }
             is CaptionGenerationState.Segmenting ->

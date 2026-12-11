@@ -5252,13 +5252,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     scheduleAutoCaptionsIndicatorDismiss(1_200L)
   }
 
-  /** Failure path: close the card without ever showing a false 100% (panel keeps its error message). */
+  /** Keep failures visible until dismissed, including when the originating panel is closed. */
   fun failAutoCaptionsIndicator(message: String? = null) {
+    autoCaptionsIndicatorDismissJob?.cancel()
     _autoCaptionsIndicator.value = _autoCaptionsIndicator.value.copy(
       phase = AutoCaptionsIndicatorPhase.FAILED,
-      stage = message ?: ""
+      stage = message?.takeIf { it.isNotBlank() } ?: "Could not generate captions. Please try again."
     )
-    scheduleAutoCaptionsIndicatorDismiss(500L)
+  }
+
+  fun dismissAutoCaptionsFailure() {
+    if (_autoCaptionsIndicator.value.phase == AutoCaptionsIndicatorPhase.FAILED) {
+      _autoCaptionsIndicator.value = AutoCaptionsIndicatorState()
+    }
   }
 
   /** Cancellation path: close the card, clean up the pending auto-dismiss timer. */
@@ -5620,7 +5626,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 if (transcribeStartMs == 0L) transcribeStartMs = android.os.SystemClock.elapsedRealtime()
                 val pct = (state.progress * 100).toInt()
                 val elapsedSec = (android.os.SystemClock.elapsedRealtime() - transcribeStartMs) / 1000L
-                val msg = "Transcribing with ${state.providerId} ($pct%) • ${elapsedSec}s"
+                val msg = state.stage.ifBlank { "Transcribing with Whisper Small ($pct%) • ${elapsedSec}s" }
                 _aiStatusMessage.value = "Captions Engine: $msg"
                 onProgress(segBase + segSpan * (0.2f + 0.6f * state.progress), msg)
               }

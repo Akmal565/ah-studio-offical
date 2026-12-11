@@ -235,6 +235,26 @@ class OfflineAutoCaptionsLogicTest {
   }
 
   @Test
+  fun chunkerPacksNearbySpeechWithoutDroppingRegionsOrLongSilences() {
+    val rate = 16_000
+    val samples = FloatArray(40 * rate)
+    val regions = listOf(
+      SpeechRegion(1_000_000L, 2_000_000L),
+      SpeechRegion(4_000_000L, 5_000_000L),
+      SpeechRegion(10_000_000L, 11_000_000L),
+      SpeechRegion(12_000_000L, 13_000_000L)
+    )
+    val slices = VadSpeechChunker.buildSlices(samples, rate, regions)
+    assertEquals(2, slices.size)
+    for (r in regions) {
+      val start = r.startMicros * rate / 1_000_000L
+      val end = r.endMicros * rate / 1_000_000L
+      assertTrue("speech region must remain in a slice", slices.any { it.startSample <= start && it.endSample >= end })
+    }
+    assertTrue("long silence remains outside slices", slices[0].endSample < slices[1].startSample)
+  }
+
+  @Test
   fun whisperResultParserDecodesMultilingualUtf8WordsAndOffsets() {
     val rawJson = """
       {

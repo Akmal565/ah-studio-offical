@@ -30,7 +30,7 @@ class RecognitionCache(private val cacheDir: File) {
     translateToEnglish: Boolean = false,
   ): String {
     val md = MessageDigest.getInstance("SHA-256")
-    md.update("asr-policy-2026-12-09:".toByteArray(Charsets.UTF_8))
+    md.update("asr-policy-small-packed-islands-v2:".toByteArray(Charsets.UTF_8))
     md.update(providerId.toByteArray(Charsets.UTF_8))
     md.update(byteArrayOf(0))
     md.update(uri.toString().toByteArray(Charsets.UTF_8))

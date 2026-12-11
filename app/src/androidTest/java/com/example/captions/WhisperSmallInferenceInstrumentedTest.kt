@@ -76,5 +76,12 @@ class WhisperSmallInferenceInstrumentedTest {
     assertTrue("English fixture produced no Latin speech output: $enOutput", enOutput.any { it in 'a'..'z' || it in 'A'..'Z' })
     assertTrue("Urdu fixture produced no Urdu-script output: $urOutput", urOutput.any { it.code in 0x0600..0x06ff })
     assertTrue("Mixed Urdu/English fixture produced no speech output", mixedOutput.isNotBlank())
+    val stages = mutableListOf<String>()
+    val automatic = engine.transcribePreloadedPcm(english, 16_000, emptyList(), RecognitionOptions(languageTag = "auto")) {
+      stages += it.stage
+    }
+    assertTrue("Auto-language stage must be reported", stages.any { it.contains("Detecting speech language") })
+    assertTrue("Inference section stage must be reported", stages.any { it.contains("Transcribing section") })
+    assertTrue("Auto-language inference produced no speech", automatic.utterances.isNotEmpty())
   }
 }

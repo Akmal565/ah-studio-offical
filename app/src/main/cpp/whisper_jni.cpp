@@ -401,24 +401,24 @@ Java_com_ahstudio_captions_recognition_providers_WhisperNativeBridge_nativeDetec
         pcm.resize(17600, 0.0f);
     }
 
-    whisper_full_params params = whisper_full_default_params(WHISPER_SAMPLING_GREEDY);
-    params.n_threads = std::clamp(static_cast<int>(num_threads), 1, 8);
-    params.detect_language = true;
-    params.language = "auto";
-    params.audio_ctx = 0; // Reset state->exp_n_audio_ctx cleanly before encoder run
-    params.print_progress = false;
-    params.print_realtime = false;
-    params.print_timestamps = false;
-    params.print_special = false;
-
-    // Ensure state->exp_n_audio_ctx is reset before whisper_lang_auto_detect_with_state runs.
-    if (whisper_pcm_to_mel(handle->ctx, pcm.data(), static_cast<int>(pcm.size()), params.n_threads) != 0) {
-        return env->NewStringUTF("en");
-    }
+    const int threads = std::clamp(static_cast<int>(num_threads), 1, 8);
+    handle->abort_requested.store(false, std::memory_order_relaxed);
+    CallbackBridge bridge;
+    bridge.handle = handle;
+    // Language detection uses a full encoder pass even for a short probe. Allow the same
+    // explicit cancellation as transcription and never replace a failed probe with English.
+    const int mel_result = whisper_pcm_to_mel(handle->ctx, pcm.data(), static_cast<int>(pcm.size()), threads);
     std::vector<float> probs(static_cast<size_t>(whisper_lang_max_id() + 1), 0.0f);
-    const int lang_id = whisper_lang_auto_detect(handle->ctx, 0, params.n_threads, probs.data());
-    const char * lang_str = (lang_id >= 0) ? whisper_lang_str(lang_id) : "en";
-    return env->NewStringUTF(lang_str != nullptr ? lang_str : "en");
+    const int lang_id = mel_result == 0 && !whisperAbortCallback(&bridge)
+        ? whisper_lang_auto_detect_abortable(handle->ctx, 0, threads, probs.data(), whisperAbortCallback, &bridge)
+        : -1;
+    const char * lang_str = lang_id >= 0 && !whisperAbortCallback(&bridge) ? whisper_lang_str(lang_id) : nullptr;
+    if (lang_str == nullptr) {
+        jclass error_class = env->FindClass("java/lang/IllegalStateException");
+        if (error_class != nullptr) env->ThrowNew(error_class, "Whisper language detection failed or was cancelled");
+        return nullptr;
+    }
+    return env->NewStringUTF(lang_str);
 }
 
 JNIEXPORT jstring JNICALL

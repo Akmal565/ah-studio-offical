@@ -377,6 +377,11 @@ extern "C" {
                                int   n_threads,
                              float * lang_probs);
 
+    // Local extension: allow a caller to interrupt the language-probe encoder/decoder.
+    WHISPER_API int whisper_lang_auto_detect_abortable(
+            struct whisper_context * ctx, int offset_ms, int n_threads, float * lang_probs,
+            ggml_abort_callback abort_callback, void * abort_callback_data);
+
     WHISPER_API int whisper_lang_auto_detect_with_state(
             struct whisper_context * ctx,
               struct whisper_state * state,

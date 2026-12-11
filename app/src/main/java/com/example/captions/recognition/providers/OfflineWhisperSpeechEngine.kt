@@ -17,14 +17,11 @@ import com.ahstudio.captions.recognition.RecognizedWord
 import com.ahstudio.captions.recognition.SpeechRecognitionResult
 import com.ahstudio.captions.recognition.SpeechSource
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -38,7 +35,7 @@ import kotlin.math.min
  * Multilingual model support does not guarantee language identification or transcript accuracy.
  * - VAD speech-island slicing with full encoder context and native beam decoding.
  * - Native single-pass `Any -> English` speech translation (`options.translateToEnglish = true`).
- * - Per-slice watchdog aborts pathological runs; progress comes only from real inference callbacks.
+ * - No short per-slice deadline: slow inference is not silently discarded. Progress is real.
  */
 class OfflineWhisperSpeechEngine(
   private val smallModelFile: File
@@ -243,19 +240,20 @@ class OfflineWhisperSpeechEngine(
     if (!isMultilingual && requestedTag !in setOf("auto", "en")) {
       throw CaptionEngineException.RecognitionFailed("Selected language requires a multilingual Whisper model.")
     }
-    // Per-slice safety budget: generous enough that slow-but-working
-    // devices always finish, finite enough that no run can ever spin for 10 minutes on a 10 s
-    // clip again.
-    val watchdogBaseMs = 90_000L
-    val watchdogPerSecondMs = 12_000L
-
     // Detect once from the longest island only when auto was selected.
     var fallbackAutoLang = "en"
     if (requestedTag == "auto" && isMultilingual) {
       val probeSlice = slices.maxByOrNull { it.lengthSamples } ?: slices.first()
       val probeEnd = min(probeSlice.endSample, probeSlice.startSample + WHISPER_RATE * 6)
       val probeSamples = pcm16k.copyOfRange(probeSlice.startSample, probeEnd)
-      val detected = WhisperNativeBridge.nativeDetectLanguage(ptr, probeSamples, numThreads).trim()
+      onProgress(RecognitionProgress(0f, 0, "Detecting speech language on device (may take minutes)…"))
+      val detected = try {
+        WhisperNativeBridge.nativeDetectLanguage(ptr, probeSamples, numThreads).trim()
+      } catch (e: Exception) {
+        currentCoroutineContext().ensureActive()
+        throw CaptionEngineException.RecognitionFailed("Language detection failed; choose the spoken language and retry.", e)
+      }
+      currentCoroutineContext().ensureActive()
       if (detected.isNotBlank() && detected != "auto") {
         fallbackAutoLang = detected
       }
@@ -267,16 +265,18 @@ class OfflineWhisperSpeechEngine(
     var lastSliceLang = fallbackAutoLang
 
     try {
-      for (slice in slices) {
+      for ((sliceIndex, slice) in slices.withIndex()) {
         currentCoroutineContext().ensureActive()
         val sliceSamples = pcm16k.copyOfRange(slice.startSample, slice.endSample)
         val baseSamplesDone = processedSpeechSamples
+        val sliceStage = "Transcribing section ${sliceIndex + 1}/${slices.size} on device (may take minutes)…"
+        onProgress(RecognitionProgress(baseSamplesDone.toFloat() / totalSpeechSamples, allUtterances.size, sliceStage))
 
         val callback = object : WhisperProgressCallback {
           override fun onProgress(percent: Int) {
             val chunkFrac = (percent.coerceIn(0, 100) / 100f) * slice.lengthSamples
             val overall = ((baseSamplesDone + chunkFrac) / totalSpeechSamples).coerceIn(0f, 1f)
-            onProgress(RecognitionProgress(overall, allUtterances.size))
+            onProgress(RecognitionProgress(overall, allUtterances.size, sliceStage))
           }
         }
 
@@ -290,19 +290,9 @@ class OfflineWhisperSpeechEngine(
           else -> fallbackAutoLang
         }
 
-        // The watchdog enforces a safety budget without inventing progress between JNI callbacks.
-        val sliceSeconds = slice.lengthSamples.toFloat() / WHISPER_RATE
-        val watchdogBudgetMs = watchdogBaseMs + (sliceSeconds * watchdogPerSecondMs).toLong()
-        val watchdogDone = java.util.concurrent.atomic.AtomicBoolean(false)
-        val watchdogAborted = java.util.concurrent.atomic.AtomicBoolean(false)
-        val watchdog = launch(start = CoroutineStart.UNDISPATCHED) {
-          delay(watchdogBudgetMs)
-          if (!watchdogDone.get()) {
-            watchdogAborted.set(true)
-            WhisperNativeBridge.nativeCancel(ptr)
-          }
-        }
-
+        // A full-context Small encoder/decoder may take minutes on low-end devices. Wall-clock
+        // deadlines based on audio length abort valid work; only an explicit cancellation or a
+        // real native error terminates this slice. Never commit a partially processed run.
         val rawJson = try {
           WhisperNativeBridge.nativeTranscribe(
             handlePtr = ptr,
@@ -314,16 +304,13 @@ class OfflineWhisperSpeechEngine(
             maxSegmentChars = options.maxSegmentChars,
             progressCallback = callback
           )
-        } finally {
-          watchdogDone.set(true)
-          watchdog.cancel()
-        }
-        if (watchdogAborted.get()) {
+        } catch (e: Exception) {
+          currentCoroutineContext().ensureActive()
           throw CaptionEngineException.RecognitionFailed(
-            "Offline recognition exceeded its ${"%d".format(watchdogBudgetMs / 1000)}s safety limit on this device. " +
-              "Free up RAM (close background apps) and retry — the engine aborts stuck runs instead of hanging."
+            "Whisper Small could not transcribe section ${sliceIndex + 1}/${slices.size}. No incomplete captions were saved. Try again after closing other apps.", e
           )
         }
+        currentCoroutineContext().ensureActive()
 
         val parsed = WhisperResultParser.parse(rawJson, chunkOffsetUs = slice.startOffsetUs)
         if (parsed.language.isNotBlank()) {
@@ -357,7 +344,8 @@ class OfflineWhisperSpeechEngine(
         onProgress(
           RecognitionProgress(
             fraction = (processedSpeechSamples.toFloat() / totalSpeechSamples).coerceIn(0f, 1f),
-            utterancesSoFar = allUtterances.size
+            utterancesSoFar = allUtterances.size,
+            stage = sliceStage
           )
         )
       }

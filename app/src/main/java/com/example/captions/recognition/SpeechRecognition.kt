@@ -51,7 +51,7 @@ sealed class SpeechSource {
 
 typealias AudioSource = SpeechSource
 
-data class RecognitionProgress(val fraction: Float, val utterancesSoFar: Int)
+data class RecognitionProgress(val fraction: Float, val utterancesSoFar: Int, val stage: String = "")
 
 interface SpeechRecognitionEngine {
     val id: String

@@ -6,11 +6,9 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Speech-island chunking planner for instant offline Whisper inference.
- *
- * Strips dead air / music-free silences and packs spoken islands into compact windows
- * (`<= 22s`) so `whisper_jni.cpp`'s dynamic `audio_ctx` runs 3x-6x faster on short clips
- * without ever slicing mid-word.
+ * Speech-island chunking planner for offline Whisper inference.
+ * Packs nearby islands into bounded windows so short pauses do not trigger an expensive
+ * full encoder pass per phrase. Long continuous spans split at low-energy valleys.
  */
 object VadSpeechChunker {
   private const val MERGE_GAP_US = 450_000L
@@ -60,10 +58,10 @@ object VadSpeechChunker {
     }
     if (rawSpans.isEmpty()) return emptyList()
 
-    // Group only nearly-contiguous speech islands (post-padding gap <= 125ms) up to 22s so genuine
-    // dead-air gaps (>= 500ms) remain stripped and distinct clauses/speakers stay cleanly separated;
-    // split continuous >24s monologues at their quietest valley.
-    val maxIslandBridgeSamples = sampleRateHz / 8
+    // Preserve the original samples (including short pauses) while reducing full-context encoder
+    // passes on naturally separated phrases. Long gaps still stay stripped; do not exceed 22s.
+    // Adjacent longer monologues split at their quietest valley instead of dropping audio.
+    val maxIslandBridgeSamples = sampleRateHz * 3
     val grouped = ArrayList<IntRange>()
     var curStart = -1
     var curEnd = -1

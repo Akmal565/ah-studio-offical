@@ -1806,7 +1806,7 @@ fun EditorScreen(
   // Box (after the Scaffold) so it floats above the whole editor screen without taking
   // part in the Scaffold's content layout.
   val autoCaptionsIndicatorState = viewModel.autoCaptionsIndicator.collectAsState().value
-  AutoCaptionsFloatingProgress(state = autoCaptionsIndicatorState)
+  AutoCaptionsFloatingProgress(state = autoCaptionsIndicatorState, onDismissFailure = viewModel::dismissAutoCaptionsFailure)
 
   // Export redesign: the 50%-height Export Settings bottom sheet (opened by the top-bar Export
   // button / the Export tool route) and the floating export progress overlay that takes over

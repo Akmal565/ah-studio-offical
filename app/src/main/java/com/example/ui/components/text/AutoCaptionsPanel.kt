@@ -776,8 +776,7 @@ fun AutoCaptionsPanel(
                   if (summary.clipCount > 0) activeSectionTab = 1
                 },
                 onFailure = { err ->
-                  // Close the floating indicator without any completion state; the panel
-                  // keeps showing the error as before.
+                  // Keep the failure visible in both the indicator and the panel.
                   viewModel.failAutoCaptionsIndicator(err.message ?: "Could not generate captions for this clip.")
                   statusMessage = null
                   errorMessage = err.message ?: "Could not generate captions for this clip."

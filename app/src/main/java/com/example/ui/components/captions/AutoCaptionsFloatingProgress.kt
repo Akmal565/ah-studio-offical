@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -35,6 +37,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -48,9 +51,7 @@ enum class AutoCaptionsIndicatorPhase { IDLE, GENERATING, COMPLETED, FAILED, CAN
  * One observable snapshot of the Auto Captions generation run.
  *
  * [progress] is the engine-reported fraction (0..1) — the pipeline's real stage progress, never
- * a fake or timer-driven value. [stage] is kept for diagnostics/tests; the floating card itself
- * intentionally shows only the ring and the percentage (the old panel's stage/percentage bar
- * was removed with this redesign).
+ * a fake or timer-driven value. [stage] describes actual work without inventing progress.
  */
 data class AutoCaptionsIndicatorState(
   val phase: AutoCaptionsIndicatorPhase = AutoCaptionsIndicatorPhase.IDLE,
@@ -73,18 +74,18 @@ private const val AUTO_CAPTIONS_PROGRESS_TAG = "AutoCaptionsProgress"
  *  - floating compact card in the app's Auto Captions palette, centered above the timeline so
  *    it neither resizes the editor layout nor blocks the bottom controls.
  *
- * Visibility is state-driven: only GENERATING and COMPLETED render. FAILED/CANCELLED close the
- * card immediately (the panel keeps its own error/cancel messages), so a false 100% can never
- * appear. Completed shows the engine-reported 100% briefly, then StudioViewModel auto-dismisses
- * the card without any user action.
+ * Failures remain visible until dismissed. Cancellation closes the card; completion briefly
+ * displays the real 100% and then dismisses automatically.
  */
 @Composable
 fun AutoCaptionsFloatingProgress(
   state: AutoCaptionsIndicatorState,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  onDismissFailure: () -> Unit = {}
 ) {
   if (state.phase != AutoCaptionsIndicatorPhase.GENERATING &&
-    state.phase != AutoCaptionsIndicatorPhase.COMPLETED
+    state.phase != AutoCaptionsIndicatorPhase.COMPLETED &&
+    state.phase != AutoCaptionsIndicatorPhase.FAILED
   ) return
 
   val appIcon = rememberAppIconBitmap()
@@ -166,11 +167,25 @@ fun AutoCaptionsFloatingProgress(
 
         // The actual percentage, directly underneath the circular indicator.
         Text(
-          text = "$percent%",
+          text = if (state.phase == AutoCaptionsIndicatorPhase.FAILED) "Caption generation failed" else "$percent%",
           color = Color.White,
           fontWeight = FontWeight.ExtraBold,
           fontSize = 22.sp
         )
+        if ((state.phase == AutoCaptionsIndicatorPhase.GENERATING || state.phase == AutoCaptionsIndicatorPhase.FAILED) && state.stage.isNotBlank()) {
+          Spacer(modifier = Modifier.height(6.dp))
+          Text(
+            text = state.stage,
+            modifier = Modifier.widthIn(max = 220.dp),
+            color = Color(0xFFCBD5E1),
+            textAlign = TextAlign.Center,
+            fontSize = 11.sp,
+            lineHeight = 15.sp
+          )
+        }
+        if (state.phase == AutoCaptionsIndicatorPhase.FAILED) {
+          TextButton(onClick = onDismissFailure) { Text("Close", color = Color.White) }
+        }
       }
     }
   }

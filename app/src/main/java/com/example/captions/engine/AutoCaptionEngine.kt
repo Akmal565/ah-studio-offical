@@ -41,7 +41,7 @@ import kotlin.math.min
 sealed class CaptionGenerationState {
     data object Idle : CaptionGenerationState()
     data class ExtractingAudio(val progress: Float) : CaptionGenerationState()
-    data class Transcribing(val progress: Float, val providerId: String) : CaptionGenerationState()
+    data class Transcribing(val progress: Float, val providerId: String, val stage: String = "") : CaptionGenerationState()
     data class Diarizing(val progress: Float) : CaptionGenerationState()
     data class Segmenting(val clipCount: Int) : CaptionGenerationState()
     data class Completed(val project: CaptionProject, val warnings: List<String>) : CaptionGenerationState()
@@ -258,7 +258,8 @@ data class RunDiagnostics(
                             onState(
                                 CaptionGenerationState.Transcribing(
                                     (baseProgress + p.fraction * spanProgress).coerceIn(0f, 1f),
-                                    engine.id
+                                    engine.id,
+                                    p.stage
                                 )
                             )
                         }
@@ -268,7 +269,8 @@ data class RunDiagnostics(
                             onState(
                                 CaptionGenerationState.Transcribing(
                                     (baseProgress + p.fraction * spanProgress).coerceIn(0f, 1f),
-                                    engine.id
+                                    engine.id,
+                                    p.stage
                                 )
                             )
                         }

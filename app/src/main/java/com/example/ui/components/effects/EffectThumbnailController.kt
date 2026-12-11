@@ -126,7 +126,12 @@ object EffectThumbnailController {
     }
   }
 
-  /** Drops the session state (source cache + pending/failed markers). Ready entries re-load from disk. */
+  /**
+   * Drops the session state (source cache + pending/failed markers). Ready entries re-load from
+   * disk. Test-facing API (EffectThumbnailControllerTest's @Before/@After isolation and its
+   * reset-contract test): production has no caller — session state is deliberately never wiped
+   * behind the user's back (thumbnails re-render through the cache-key/engine-version path).
+   */
   fun resetSession() {
     sourceCache = null
     inFlight.clear()

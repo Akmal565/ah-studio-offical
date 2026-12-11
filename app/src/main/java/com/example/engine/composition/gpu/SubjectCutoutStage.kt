@@ -753,6 +753,14 @@ class SubjectCutoutStage {
           // in the previous frame's mask would lag the subject by a frame for no flicker benefit.
           uploadMask(slot, pixels, bucket, blocking = true, keyUs = frameKeyUs)
           publishWork(clipId, slot)
+        } else if (bytes == null) {
+          // A GL readback error is NOT a model failure — without the distinction the latch
+          // reported reason=null and the panel showed an unexplained red chip.
+          SubjectMaskWorker.reportExternalFailure("Person-mask readback failed (GL error); retrying.")
+          Log.w(TAG, "Blocking mask readback failed for clip=$clipId (GL error)")
+          noteFailure()
+        } else if (SubjectMaskWorker.lastFailureWasEmptyFrame) {
+          consecutiveFailures.set(0)
         } else {
           noteFailure()
         }
@@ -920,15 +928,37 @@ class SubjectCutoutStage {
       // program 0 — the device tests measured the result as a 65 ms "no mask" or an empty
       // mask that silently no-opped every mask-based effect (export diff = 0.0).
       ensureGl()
+      // The analysis passes feed their quad from client memory, which is only legal on the
+      // default VAO — and the compositor calls this MID-PIPELINE, where a caller-bound VAO,
+      // blend or scissor state silently corrupted the readback: every mask request failed
+      // with a GL error and every subject-effect preset passed frames through with no
+      // explanation (apply() already sanitizes exactly like this).
+      GlEsCompat.bindVao(0)
+      GLES20.glBindBuffer(GLES20.GL_ARRAY_BUFFER, 0)
+      GLES20.glDisable(GLES20.GL_BLEND)
+      GLES20.glDisable(GLES20.GL_DEPTH_TEST)
+      GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+      // Feed the same playback bookkeeping apply() uses: the hold below must only cover frames
+      // that keep stepping forward, and the analysis cadence adapts to the measured interval.
+      observeFrameInterval(frameKeyUs)
+      notePlaybackStep(slot, frameKeyUs)
       // Deterministic (blocking) consumers wait a bounded time for the model probe instead of
       // failing three buckets in a row and latching the stage UNAVAILABLE during start-up.
       if (blocking && !SubjectMaskWorker.isAvailable) {
         SubjectMaskWorker.awaitProbeVerified(timeoutMs = 10_000L)
       }
       val bucket = maintainMask(slot, clipId, srcTex, analysisAspect, analysisRotation, frameKeyUs, blocking)
+      // PREVIEW verdict mirrors apply(): a fresh mask OR the playback-hold. During continuous
+      // playback a single segmentation worker cannot produce a mask for every 16/33 ms frame,
+      // so the freshness window lapses on most frames — without the hold, ensureMask answered
+      // false for whole stretches of playback and every committed body-mask preset (glowing
+      // double, hand drawn, electric border/burn, flash glassing) rendered NOTHING while the
+      // track existed. Background removal keeps its mask composited with exactly this policy.
       val fresh = if (blocking) slot.maskBucket == bucket else isFresh(slot, frameKeyUs)
-      publishRetouchMask(clipId, slot, fresh)
-      slot.hasMask && slot.maskTex != 0 && fresh
+      val held = !blocking && !fresh && slot.hasMask && slot.maskTex != 0 &&
+        MaskAnalysisCadence.inPlaybackContinuation(slot.lastStepAtNs, System.nanoTime())
+      publishRetouchMask(clipId, slot, fresh || held)
+      slot.hasMask && slot.maskTex != 0 && (fresh || held)
     } catch (t: Throwable) {
       Log.e(TAG, "Subject mask ensure failed; subject effects pass through this frame", t)
       false
@@ -984,7 +1014,12 @@ class SubjectCutoutStage {
     quad.draw(cAPos)
     buf!!.clear()
     GLES20.glReadPixels(0, 0, aw, ah, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buf)
-    if (GLES20.glGetError() != GLES20.GL_NO_ERROR) return null
+    val glErr = GLES20.glGetError()
+    if (glErr != GLES20.GL_NO_ERROR) {
+      // Name the actual status code: a bare null here was indistinguishable from a model failure.
+      Log.w(TAG, String.format("Mask readback failed: GL error 0x%x (%dx%d)", glErr, aw, ah))
+      return null
+    }
     val bytes = ByteArray(needed)
     buf.rewind()
     buf.get(bytes)
@@ -1001,7 +1036,18 @@ class SubjectCutoutStage {
     epoch: Int,
     frameKeyUs: Long
   ) {
-    val bytes = readBack(slot, srcTex, aspect) ?: return
+    val bytes = readBack(slot, srcTex, aspect)
+    if (bytes == null) {
+      // Silent-drop repair: the readback used to return with no log, no failure record and no
+      // inFlight flag — during PLAYBACK the next frame retried naturally, but a PAUSED preview
+      // had nothing left to trigger a retry, so the fresh mask never landed and the mask-based
+      // effect stayed invisible with zero explanation. Count the strike with a real reason so
+      // the latch (and its honest chip) can fire instead.
+      Log.w(TAG, "Async mask readback failed for clip=$clipId (GL error)")
+      SubjectMaskWorker.reportExternalFailure("Person-mask readback failed (GL error); retrying.")
+      noteFailure()
+      return
+    }
     val (aw, ah) = analysisSize(aspect)
     slot.inFlight.set(true)
     slot.lastRequestNs = System.nanoTime()
@@ -1034,6 +1080,19 @@ class SubjectCutoutStage {
           consecutiveFailures.set(0)
           slot.pending.set(SubjectMaskResult(pixels, bucket, epoch, motionUvPerUs, frameKeyUs))
           SubjectCutoutRegistry.onMaskReady?.invoke(clipId)
+          // A success proves the model WORKS: demote a stale UNAVAILABLE latch (a 3-strike from
+          // an earlier transient storm) so the panels' red chip matches reality. Without this
+          // the chip stayed red forever after one bad stretch — requestAsync refuses to publish
+          // WORKING while UNAVAILABLE is latched, and only a clip-key-set change or the manual
+          // Retry cleared it, even though masks had been rendering the whole time.
+          if (SubjectCutoutRegistry.status.value == CutoutStatus.UNAVAILABLE && SubjectMaskWorker.isAvailable) {
+            SubjectCutoutRegistry.setStatus(CutoutStatus.IDLE)
+          }
+        } else if (SubjectMaskWorker.lastFailureWasEmptyFrame) {
+          // "No person on this frame" is a CORRECT model verdict, not a failure: it must not
+          // accumulate toward the 3-strike UNAVAILABLE latch (the person can walk back into
+          // frame), and the UI reports the condition through the person-presence channel.
+          consecutiveFailures.set(0)
         } else {
           noteFailure()
         }
@@ -1061,6 +1120,10 @@ class SubjectCutoutStage {
   }
 
   private fun noteFailure() {
+    // While the startup probe is still Checking, analyse() returns null with "still
+    // initializing" — three preview frames (~100ms apart) used to latch UNAVAILABLE before
+    // the model had its first real chance. That state is not a failure: skip the strike.
+    if (SubjectMaskWorker.isProbeChecking) return
     if (consecutiveFailures.incrementAndGet() >= MAX_FAILURES) {
       // Report the real reason (model missing, timeout, decode failure) so the panel can tell the user
       // what to do instead of only greying the switch out.
@@ -1143,6 +1206,18 @@ class SubjectCutoutStage {
       w, h, 0,
       GLES20.GL_LUMINANCE, GLES20.GL_UNSIGNED_BYTE, data
     )
+    val uploadErr = GLES20.glGetError()
+    if (uploadErr != GLES20.GL_NO_ERROR) {
+      // A failed upload used to "install" anyway: hasMask/maskBucket were set, ensureMask then
+      // reported a usable mask texture that sampled nothing (every mask preset rendered the
+      // source frame unchanged). Report and refuse instead.
+      Log.w(TAG, String.format("Mask texture upload failed: GL error 0x%x (%dx%d)", uploadErr, w, h))
+      if (texOverride == 0) {
+        slot.hasMask = false
+        slot.maskBucket = Long.MIN_VALUE
+      }
+      return
+    }
     if (texOverride == 0) {
       slot.hasMask = true
       slot.maskBucket = bucket
@@ -1674,9 +1749,15 @@ class SubjectCutoutStage {
       /** 1 = keep (far from the key colour), 0 = remove (the background itself). */
       float keyConfidence(vec3 c) {
         float d = keyDistance(c);
-        float half = uKeySoftness * 0.225;
-        float lo = max(uKeyTolerance - half, 0.0);
-        float hi = min(uKeyTolerance + half, 1.0);
+        // NAMED softnessHalf, NOT `half`: `half` is a RESERVED word in GLSL ES, and every
+        // conformant driver (SwiftShader, Adreno, Mali) rejects the whole CUT_FS program at
+        // link/compile time. ensureGl() builds this shader first thing, so the exception
+        // killed ensureMask() AND apply() — the subject matte could never be produced and
+        // every body/subject preset (and background removal) silently passed frames through
+        // on devices whose GLSL compiler enforces the reserved-word list.
+        float softnessHalf = uKeySoftness * 0.225;
+        float lo = max(uKeyTolerance - softnessHalf, 0.0);
+        float hi = min(uKeyTolerance + softnessHalf, 1.0);
         // smoothstep(x, x, d) is undefined in GLSL ES, and a zero-width ramp is exactly what
         // softness 0 asks for: keep the ramp at least one texel wide so the cut stays well defined.
         return smoothstep(lo, max(hi, lo + 1e-4), d);

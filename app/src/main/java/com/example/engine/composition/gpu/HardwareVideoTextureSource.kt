@@ -41,8 +41,37 @@ class HardwareVideoTextureSource : SurfaceTexture.OnFrameAvailableListener {
     private const val DEFAULT_TIMEOUT_US = 2_000L
     /** Upper bound for a single decodeFrame() call (a seek can require decoding a whole GOP). */
     private const val DECODE_DEADLINE_MS = 12_000L
-    /** A decoder that has never produced a single picture is considered hung after this long. */
-    private const val FIRST_PICTURE_DEADLINE_MS = 4_000L
+
+    /**
+     * A decoder that has never produced a single picture is considered hung after this long.
+     *
+     * 4s used to look generous but was exactly the wrong bound: this call runs ON the GL thread
+     * during compositor activation, and the engine's activation watchdog (3s
+     * PRESENTATION_PROBE_MS) fired while the thread was still blocked — the teardown raced the
+     * live decode, the 500ms detach latch timed out, the codec release ran late and the leaked
+     * slots poisoned the next activation (the "first tap works, later taps draw nothing" loop).
+     *
+     * The bound is TIERED by attempt temperature. 1500ms for the first (COLD) attempt: this is
+     * the one attempt that pays the cold codec start — MediaCodec service bring-up, extractor
+     * open and the first picture of a 4K/HEVC/10-bit source can legitimately need 0.3-1.2s on
+     * mid-range hardware. A 800ms cold bound (a previous cut) failed EVERY compositor decode
+     * attempt on exactly those devices, the retry ladder blacklisted the clip as "undecodable",
+     * and the preview silently fell back to the plain player path — where NO GPU effect can
+     * ever draw: the reported "body preset added but the preview shows nothing" bug. Retries
+     * create a NEW codec instance, but by then the media stack is warm, so 800ms is plenty
+     * (see FIRST_PICTURE_RETRY_DEADLINE_MS). Both bounds stay inside the 2.4s retry window and
+     * the 3s PRESENTATION_PROBE_MS watchdog (PreviewDecodeRetryPolicy documents the contract).
+     */
+    private const val FIRST_PICTURE_DEADLINE_MS = 1_500L
+
+    /**
+     * Deadline for the WARM retry attempts: noteDecodeFailure releases the decoder, so every
+     * ladder retry re-opens a fresh codec on an already-running media stack (services up,
+     * extractor warm) - 800ms is plenty there. PreviewCompositor assigns this to a source
+     * created for attempt >= 2 so a slow COLD start gets the 1500ms budget while the ladder's
+     * worst case stays inside the 2.4s retry window and the 3s activation probe.
+     */
+    const val FIRST_PICTURE_RETRY_DEADLINE_MS = 800L
     /** How long to wait for a frame released to the Surface to arrive at the SurfaceTexture. */
     private const val FRAME_ARRIVAL_TIMEOUT_MS = 1_500L
     private const val JUMP_SEEK_THRESHOLD_US = 1_200_000L
@@ -52,6 +81,14 @@ class HardwareVideoTextureSource : SurfaceTexture.OnFrameAvailableListener {
 
   var oesTextureId: Int = 0
     private set
+
+  /**
+   * Attempt-aware first-picture bound, set by the compositor BEFORE the first decodeFrame.
+   * Null (a brand-new source, attempt 1) uses the cold [FIRST_PICTURE_DEADLINE_MS]; a source
+   * created for a ladder retry carries [FIRST_PICTURE_RETRY_DEADLINE_MS] instead. GL-thread
+   * read only (decodeFrame runs on the GL thread); set from decoderFor on the same thread.
+   */
+  var firstPictureDeadlineOverrideMs: Long? = null
   var surfaceTexture: SurfaceTexture? = null
     private set
   var decoderSurface: Surface? = null
@@ -422,7 +459,13 @@ class HardwareVideoTextureSource : SurfaceTexture.OnFrameAvailableListener {
 
     val info = MediaCodec.BufferInfo()
     val noPictureYet = deliveredFrames == 0L
-    val deadlineMs = if (noPictureYet) FIRST_PICTURE_DEADLINE_MS else DECODE_DEADLINE_MS
+    val deadlineMs = when {
+      !noPictureYet -> DECODE_DEADLINE_MS
+      // Attempt-aware cold/warm tier (see firstPictureDeadlineOverrideMs): attempt 1 gets the
+      // full cold budget, ladder retries (fresh codec, warm stack) get the tight bound so the
+      // compositor's retry ladder still finishes inside its 2.4s window / the engine's 3s probe.
+      else -> firstPictureDeadlineOverrideMs ?: FIRST_PICTURE_DEADLINE_MS
+    }
     val deadline = SystemClock.elapsedRealtime() + deadlineMs
     var rendered = false
 

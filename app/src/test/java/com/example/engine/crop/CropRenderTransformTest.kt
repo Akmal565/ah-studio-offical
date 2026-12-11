@@ -58,6 +58,34 @@ class CropRenderTransformTest {
   }
 
   @Test
+  fun offCenterCropTranslationTracksCropRotationAndMirror() {
+    val rotated = CropRenderTransformResolver.resolve(
+      crop = CropSettings(left = 0.2f, rotationDegrees = 45f),
+      baseHalfWidthPx = 500f,
+      baseHalfHeightPx = 300f,
+      currentHalfWidthPx = 500f,
+      currentHalfHeightPx = 300f,
+      targetHalfWidthPx = 500f,
+      targetHalfHeightPx = 300f
+    )!!
+    val expected = -100f * kotlin.math.sqrt(0.5f)
+    assertEquals(expected, rotated.translationX, 1e-3f)
+    assertEquals(expected, rotated.translationY, 1e-3f)
+
+    val mirrored = CropRenderTransformResolver.resolve(
+      crop = CropSettings(left = 0.2f, flipHorizontal = true),
+      baseHalfWidthPx = 500f,
+      baseHalfHeightPx = 300f,
+      currentHalfWidthPx = 500f,
+      currentHalfHeightPx = 300f,
+      targetHalfWidthPx = 500f,
+      targetHalfHeightPx = 300f
+    )!!
+    assertEquals("mirror must keep the selected source centre at the target centre", 100f, mirrored.translationX, 1e-3f)
+    assertEquals(0f, mirrored.translationY, 1e-3f)
+  }
+
+  @Test
   fun fitAndFillChooseOppositeCoverRulesForDifferentAspectRatios() {
     val crop = CropSettings(left = 0.25f, right = 0.25f, top = 0.25f, bottom = 0.25f)
     val fit = CropRenderTransformResolver.resolve(

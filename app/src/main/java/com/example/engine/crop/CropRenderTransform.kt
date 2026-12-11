@@ -60,14 +60,23 @@ object CropRenderTransformResolver {
     }.coerceIn(0.01f, 100f)
 
     // In normalized source-frame coordinates the window centre is (left-right, top-bottom)
-    // relative to the frame centre. Move the transformed picture in the opposite direction so
-    // that the selected window centre lands at the target-frame centre.
-    val centerOffsetX = settings.left - settings.right
-    val centerOffsetY = settings.top - settings.bottom
+    // relative to the frame centre. Transform that offset by the crop-only mirror and rotation,
+    // then move the picture in the opposite direction so the selected window centre stays pinned
+    // to the target centre. Omitting this step made off-centre crops drift when the crop ruler or
+    // crop-only flips were used.
+    val centerOffsetX = currentHalfWidthPx * (settings.left - settings.right)
+    val centerOffsetY = currentHalfHeightPx * (settings.top - settings.bottom)
+    val flipX = if (settings.flipHorizontal) -1f else 1f
+    val flipY = if (settings.flipVertical) -1f else 1f
+    val radians = Math.toRadians(settings.rotationDegrees.toDouble())
+    val c = cos(radians).toFloat()
+    val s = sin(radians).toFloat()
+    val transformedCenterX = zoom * (c * flipX * centerOffsetX - s * flipY * centerOffsetY)
+    val transformedCenterY = zoom * (s * flipX * centerOffsetX + c * flipY * centerOffsetY)
     return CropRenderTransform(
       zoom = zoom,
-      translationX = -currentHalfWidthPx * centerOffsetX * zoom,
-      translationY = -currentHalfHeightPx * centerOffsetY * zoom,
+      translationX = -transformedCenterX,
+      translationY = -transformedCenterY,
       rotationDegrees = settings.rotationDegrees,
       flipHorizontal = settings.flipHorizontal,
       flipVertical = settings.flipVertical

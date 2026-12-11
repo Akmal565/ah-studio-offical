@@ -272,8 +272,16 @@ class BodyWarpStage {
 
   private companion object {
     const val TAG = "BodyWarpStage"
-    /** Reuse only a nearby frame's matte; cut/seek transitions safely disable the warp. */
-    const val MASK_REUSE_TOLERANCE_US = 50_000L
+    /**
+     * Reuse a nearby frame's matte; cut/seek transitions safely disable the warp. The window
+     * matches MaskAnalysisCadence's preview hold (180-400 ms): during continuous playback the
+     * single segmentation worker installs a new matte every 33-250 ms, so a 50 ms window made
+     * the warp miss its matte on most played frames and pass through silently ("body reshape
+     * committed, nothing deforms") even though the mask pipeline was healthy. get() always
+     * picks the CLOSEST entry within the window, so scrubbing still snaps to the nearest matte
+     * or honestly disables the warp on a far jump.
+     */
+    const val MASK_REUSE_TOLERANCE_US = 350_000L
     /** Per-clip smoothed torso radius entries kept before eviction (see apply()). */
     const val MAX_SMOOTHED_TORSO_ENTRIES = 32
     /** Skip this many ms after a failed frame before trying again (preview only). */

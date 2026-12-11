@@ -405,9 +405,43 @@ fun EffectsLibraryPanel(
             val id = clipId ?: return@clickable
             val result = engine.commit(id, category, draft, draftIntensity, draftColor)
             result.onSuccess { message ->
-              toast(context, message)
+              // Honest commit: a body MASK preset commits even when the person model is
+              // currently unavailable (the effect exports once segmentation works) — but the
+              // toast must say so instead of claiming a visual result that cannot exist yet.
+              val committedBodyMask = category == MasterEffectCategory.BODY &&
+                draft?.maskMode != null && (
+                  com.example.engine.ai.cutout.SubjectMaskWorker.availability.value
+                    is com.example.engine.ai.cutout.SegmentationAvailability.Unavailable ||
+                  SubjectCutoutRegistry.status.value == CutoutStatus.UNAVAILABLE
+                  )
+              // A hidden EFFECT lane silently disables EVERY committed effect in preview AND
+              // export (TimelineEvaluator drops activeEffects) while the commit itself
+              // "succeeds" — the committed card stays selected with zero indication why
+              // nothing renders. Say it at the moment the user commits.
+              val effectLaneHidden = timeline.trackSettings[
+                com.example.domain.model.TrackType.EFFECT
+              ]?.isHidden == true
+              val warning = buildList {
+                if (committedBodyMask) add("the person mask is unavailable right now, so the " +
+                  "preview stays unchanged until segmentation works")
+                if (effectLaneHidden) add("the Effects lane is HIDDEN in the Layers drawer, so " +
+                  "the effect renders nowhere until you unhide it")
+              }
+              if (warning.isNotEmpty()) {
+                toast(context, "$message — but ${warning.joinToString(" and ")}.")
+              } else {
+                toast(context, message)
+              }
               when (category) {
-                MasterEffectCategory.BODY -> viewModel.cancelBodyDraft()
+                MasterEffectCategory.BODY -> {
+                  viewModel.cancelBodyDraft()
+                  // The tap preview plays exactly the committed window and pauses at its
+                  // half-open END, so the playhead sat outside the effect: pressing play
+                  // showed the raw clip and the commit looked like a no-op. Land the
+                  // playhead on the window start so the committed preset is what the user
+                  // sees first.
+                  viewModel.revealCommittedBodyEffect(id)
+                }
                 MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
                 else -> Unit
               }
@@ -671,7 +705,30 @@ private fun CategoryStatusBlock(
         modifier = modifier
       )
     }
-    MasterEffectCategory.BODY -> Unit // everything BODY says is per-selection → overlay
+    MasterEffectCategory.BODY -> {
+      // Constant-height honesty: the 3-second committed window is the ONE thing a body preset
+      // does that the user must know up front — scrubbing past it renders the clip without the
+      // effect BY DESIGN, and without this line that read exactly like "track added, nothing
+      // shows". Safe inline: it never toggles while the panel is open.
+      // The RESOLVED TARGET is the second honesty line: BODY silently falls back to the first
+      // video clip when the selection is not a video, so with overlays/photo clips selected the
+      // effect could land on an unrelated clip and read as "nothing happened". Naming the
+      // target makes the fallback visible.
+      Column(modifier = modifier) {
+        Text(
+          "Body effects render on the first 3 seconds of the selected clip.",
+          fontSize = 10.sp,
+          color = TextSecondary
+        )
+        val bodyTarget = viewModel.getSelectedVideoClip()?.takeIf { it.isVideo }
+          ?: viewModel.timelineEngine.timeline.value.videoClips.firstOrNull { it.isVideo }
+        Text(
+          "Applies to: ${bodyTarget?.name ?: "no video clip on the timeline"}",
+          fontSize = 10.sp,
+          color = TextSecondary
+        )
+      }
+    }
   }
 }
 
@@ -1144,19 +1201,10 @@ private fun iconFor(definition: MasterEffectDefinition): ImageVector = when (def
   "photo_stamp" -> Icons.Default.Approval
   "photo_manga" -> Icons.Default.MenuBook
   "photo_double_exposure" -> Icons.Default.Layers
-  "body_slim", "body_athletic", "body_long_legs", "body_proportions", "body_contour" -> Icons.Default.Accessibility
-  "body_neon_outline" -> Icons.Default.Timeline
-  "body_glow" -> Icons.Default.Flare
-  "body_silhouette" -> Icons.Default.Person
-  "body_pixelate" -> Icons.Default.GridOn
-  "body_blur" -> Icons.Default.BlurOn
-  "body_spotlight" -> Icons.Default.Highlight
-  "body_skeleton" -> Icons.Default.AccessibilityNew
-  "body_neon_skeleton" -> Icons.Default.Bolt
-  "body_pose_trail" -> Icons.Default.Timeline
-  "body_particle_trail" -> Icons.Default.AutoAwesome
   // The ACTIVE Body Effects set (thumbnails render instead of these glyphs — icons stay as
-  // the honest fallback if a drawable is ever missing).
+  // the honest fallback if a drawable is ever missing). The removed legacy body preset ids
+  // (body_slim / body_silhouette / body_neon_outline / ...) have no icon branches: they are
+  // gone from MasterEffectRegistry, so their ids can never reach this function again.
   "body_glowing_double" -> Icons.Default.AutoAwesome
   "body_flame_eyes" -> Icons.Default.Whatshot
   "body_butterfly_dreams" -> Icons.Default.FilterVintage

@@ -65,6 +65,16 @@ class PreviewCompositor(
     /** Gate rate: redraw at most once per display frame even for 30 fps sources. */
     private const val GATE_FPS = 60
     private const val STATS_EVERY_FRAMES = 120
+
+    /**
+     * How long a clip stays blacklisted as undecodable before the compositor probes it again.
+     * The blacklist exists so a genuinely broken source does not re-run the full retry ladder
+     * every frame, but it must NOT be session-permanent: the most common blacklist cause is a
+     * one-off cold-decode miss, and by the time the user taps the next preset the media stack
+     * is warm. 10s is several user interactions long — long enough that a truly broken source
+     * does not thrash the ladder per frame, short enough that the NEXT preset tap works.
+     */
+    const val UNDECODABLE_REPROBE_MS = 10_000L
   }
 
   data class Stats(
@@ -99,7 +109,17 @@ class PreviewCompositor(
   // Last resolved source for each retained slot, including failed opens. A relink/reshow
   // must not inherit a previous source's retry count or blacklist. GL thread only.
   private val decoderUris = HashMap<String, String>()
-  private val undecodable = HashSet<String>()
+  /**
+   * GL-thread only: clips blacklisted after the retry ladder ran out, keyed by the
+   * elapsedRealtime stamp of the blacklist decision. The expiry converts the old permanent,
+   * session-long blacklist into a bounded one: a clip that failed its COLD decode once (slow
+   * codec bring-up, contended slots) used to stay undecodable for the whole session — every
+   * later effect tap re-failed instantly and the preview silently stayed on the plain player
+   * path (where no GPU effect can draw) even though the now-warm stack could decode the clip
+   * in tens of ms. After [UNDECODABLE_REPROBE_MS] the entry is dropped and the clip decodes
+   * fresh; a new user draft selection re-probes immediately (see [reprobeUndecodable]).
+   */
+  private val undecodable = HashMap<String, Long>()
   /** GL-thread only: consecutive failed attempts per clip (count to firstFailureAt elapsedRealtime). */
   private val decodeFailures = HashMap<String, Pair<Int, Long>>()
   /** GL-thread only: at most one pending re-pump pulse for a paused preview after a retryable failure. */
@@ -284,7 +304,7 @@ class PreviewCompositor(
     PreviewLayerPlanner.evictions(decoders.keys.toList(), keep).forEach(::releaseDecoder)
     decoderUris.keys.retainAll(keep)
     decodeFailures.keys.retainAll(keep)
-    undecodable.retainAll(keep)
+    undecodable.keys.retainAll(keep)
     val chromaBackgroundFrame = decodeChromaBackgroundFrame(chromaSettings, chromaBackgroundClip, pos)
     val cutoutBackgroundFrame = decodeCutoutBackgroundFrame(cutoutParams, cutoutBackgroundClip, pos)
 
@@ -483,6 +503,34 @@ class PreviewCompositor(
     return frame.copy(activeEffects = kept + draftEffect)
   }
 
+  /** GL-thread only: true while [id] is inside its bounded blacklist window (see [undecodable]). */
+  private fun isBlacklisted(id: String): Boolean {
+    val blacklistedAt = undecodable[id] ?: return false
+    if (SystemClock.elapsedRealtime() - blacklistedAt < PreviewCompositor.UNDECODABLE_REPROBE_MS) return true
+    // Blacklist expired: the media stack had time to settle, give the clip a fresh decode.
+    Log.i(TAG, "Undecodable blacklist for $id expired after ${PreviewCompositor.UNDECODABLE_REPROBE_MS}ms - re-probing")
+    undecodable.remove(id)
+    decodeFailures.remove(id)
+    return false
+  }
+
+  /**
+   * Drops every undecodable blacklist entry immediately. Called when a NEW user draft
+   * selection starts: the user's explicit action is the strongest signal that the clip should
+   * be tried again NOW, not after the passive 10s expiry — without this, a clip blacklisted
+   * during a cold start kept every effect tap instantly falling back to the player path for
+   * the remaining window, with no UI hint at all.
+   */
+  fun reprobeUndecodable() {
+    glHandler.post {
+      if (undecodable.isEmpty()) return@post
+      Log.i(TAG, "New user draft selection: re-probing ${undecodable.size} previously undecodable clip(s)")
+      undecodable.clear()
+      decodeFailures.clear()
+      gate.invalidate()
+    }
+  }
+
   private fun decoderFor(clip: VideoClip, isMain: Boolean = false): HardwareVideoTextureSource? {
     val uri = resolveUri(clip)
     if (decoderUris.put(clip.id, uri) != uri) {
@@ -490,10 +538,18 @@ class PreviewCompositor(
       decodeFailures.remove(clip.id)
       undecodable.remove(clip.id)
     }
-    if (clip.id in undecodable) return null
+    if (isBlacklisted(clip.id)) return null
     decoders[clip.id]?.let { return it }
     if (decoders.size >= PreviewLayerPlanner.MAX_VIDEO_DECODERS) return null
     val source = HardwareVideoTextureSource()
+    // Attempt-aware first-picture deadline (see HardwareVideoTextureSource): attempt 1 pays
+    // the COLD media stack (1500ms); a ladder retry re-opens a fresh codec on a warm stack
+    // (800ms). The old fixed 800ms cold bound failed every attempt on slow-decode devices and
+    // blacklisted the clip — the preview silently stayed on the player path where no GPU
+    // effect can draw.
+    if ((decodeFailures[clip.id]?.first ?: 0) > 0) {
+      source.firstPictureDeadlineOverrideMs = HardwareVideoTextureSource.FIRST_PICTURE_RETRY_DEADLINE_MS
+    }
     val ok = source.initialize(context, clip.copy(uri = uri), glHandler = glHandler, decoderHandler = callbackHandler)
     if (!ok) {
       source.release()
@@ -506,7 +562,7 @@ class PreviewCompositor(
 
   /** Opens one upcoming decoder per frame and decodes its first picture, so the cut is instant. */
   private fun prerollNext(tl: Timeline, keep: List<String>) {
-    val id = keep.firstOrNull { it !in decoders && it !in undecodable } ?: return
+    val id = keep.firstOrNull { it !in decoders && !isBlacklisted(it) } ?: return
     val clip = tl.videoClips.firstOrNull { it.id == id } ?: tl.overlayClips.firstOrNull { it.id == id } ?: return
     val source = decoderFor(clip, isMain = tl.videoClips.any { it.id == id }) ?: return
     try {
@@ -549,8 +605,9 @@ class PreviewCompositor(
       return
     }
     if (id !in undecodable) {
-      Log.w(TAG, "Clip $id declared undecodable after $attempts attempts ($stage)")
-      undecodable.add(id)
+      Log.w(TAG, "Clip $id declared undecodable after $attempts attempts ($stage) - " +
+        "re-probe in ${PreviewCompositor.UNDECODABLE_REPROBE_MS}ms")
+      undecodable[id] = now
     }
     decodeFailures.remove(id)
     if (isMain) onMainLayerUndecodable(id)

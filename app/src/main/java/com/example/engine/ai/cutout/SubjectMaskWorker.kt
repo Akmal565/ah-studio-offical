@@ -236,6 +236,44 @@ object SubjectMaskWorker {
   var lastFailure: String? = null
     private set
 
+  /**
+   * True when the last analyse() verdict was "no person detected on this frame" — a CORRECT
+   * model result, not a failure. Consumers (SubjectCutoutStage) use it to keep such verdicts
+   * out of the 3-strike UNAVAILABLE latch: the person can walk back into the frame, and the
+   * UI reports the condition through the person-presence channel instead of a red chip.
+   */
+  @Volatile
+  var lastFailureWasEmptyFrame: Boolean = false
+    private set
+
+  /**
+   * True while the startup probe is still verifying a model. analyse() returns null with
+   * "still initializing" in this window; three preview frames (~100ms apart) used to latch
+   * UNAVAILABLE before the model had its first real chance — consumers skip strike counting
+   * while this is true.
+   */
+  val isProbeChecking: Boolean get() = _availability.value is SegmentationAvailability.Checking
+
+  /**
+   * A mask mean-confidence below this (~1/255) is treated as "no person on this frame": the
+   * model answered with an essentially all-zero foreground. A REAL subject occupying even 3%
+   * of the frame at 60% confidence has a mean of ~0.018 — two orders of magnitude above the
+   * guard — so the threshold can never swallow a genuine detection. Without this guard the
+   * all-zero mask decoded "successfully", the mask stage legitimately drew nothing, and the
+   * panel kept showing the preset as selected with NO indication why (the reported
+   * "body effect added but nothing shows" symptom class).
+   */
+  const val EMPTY_MASK_MEAN_CONFIDENCE = 0.004f
+
+  /**
+   * Records a failure observed OUTSIDE the worker (e.g. the GL mask readback in
+   * SubjectCutoutStage) so the panel's red chip states the real reason instead of a stale one.
+   */
+  fun reportExternalFailure(reason: String) {
+    lastFailure = reason
+    lastFailureWasEmptyFrame = false
+  }
+
   private val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
     Thread(r, "subject-cutout").apply {
       isDaemon = true
@@ -606,7 +644,14 @@ object SubjectMaskWorker {
    * @return mask in the texture's own orientation (rows bottom-up), or null if segmentation failed
    */
   fun analyse(rgba: ByteArray, w: Int, h: Int, rotationDeg: Int): SubjectMaskPixels? {
-    if (w <= 0 || h <= 0 || rgba.size < w * h * 4) return null
+    if (w <= 0 || h <= 0 || rgba.size < w * h * 4) {
+      // A silent null here used to look identical to a model failure (3 of them latched
+      // UNAVAILABLE with reason=null): record the real reason so the chip and the logs differ.
+      Log.w(TAG, "analyse() rejected the readback buffer: w=$w h=$h bytes=${rgba.size} (need ${maxOf(0, w) * maxOf(0, h) * 4})")
+      lastFailure = "The person-mask frame buffer was invalid (size mismatch)."
+      lastFailureWasEmptyFrame = false
+      return null
+    }
     if (!isAvailable) {
       // First mask request also kicks the probe — it runs on this same single-thread executor,
       // so the NEXT frame benefits even when this one must pass through honestly.
@@ -631,7 +676,15 @@ object SubjectMaskWorker {
       val n = rw * rh
       val confidence = segmentUpright(bitmap, n)
       if (confidence == null) {
+        // Name the engines so a device report says WHICH model failed (probe verified one of
+        // them on a synthetic square input; per-frame inference can still fail here).
+        Log.w(
+          TAG,
+          "analyse: no usable mask (subjectClient=${segmenter != null}, subjectMissing=$subjectModelMissing, " +
+            "selfieClient=${selfieSegmenter != null}, workerFailure=${lastFailure ?: "none"})"
+        )
         lastFailure = "Person segmentation returned no usable mask for this frame."
+        lastFailureWasEmptyFrame = false
         return null
       }
       // ML Kit hands back the confidence mask as a buffer of floats (one per pixel); MaskDecoding reads
@@ -639,14 +692,40 @@ object SubjectMaskWorker {
       val topDown = MaskDecoding.confidenceToBytes(confidence, n)
       if (topDown == null) {
         lastFailure = "The segmentation model returned no usable mask for this frame."
+        lastFailureWasEmptyFrame = false
+        return null
+      }
+      // Empty-frame verdict: an essentially all-zero foreground is the model CORRECTLY
+      // reporting that no person is visible. Surface it as a distinct condition (never a
+      // red-chip model failure) instead of "successfully" producing a mask that renders
+      // nothing with zero explanation.
+      val mean = MaskDecoding.meanConfidence(topDown)
+      if (mean < EMPTY_MASK_MEAN_CONFIDENCE) {
+        // One measured line: an all-zero answer from an "Available" model was invisible —
+        // no latch, no strike, no log — and looked identical to the pipeline silently doing
+        // nothing (the "preset committed, nothing renders" report class).
+        Log.i(
+          TAG,
+          String.format(
+            "analyse: empty mask verdict %dx%d rot=%d mean=%.5f (< %.3f) — the model correctly reports no person on this frame",
+            w, h, rot, mean, EMPTY_MASK_MEAN_CONFIDENCE
+          )
+        )
+        lastFailure = "No person detected on this frame."
+        lastFailureWasEmptyFrame = true
         return null
       }
       lastFailure = null
+      lastFailureWasEmptyFrame = false
       // Undo the analysis rotation, then convert to GL (bottom-up) row order.
       val back = MaskGeometry.rotateCw(topDown, rw, rh, (360 - rot) % 360)
       return SubjectMaskPixels(w, h, MaskGeometry.flipRows(back, w, h))
     } catch (t: Throwable) {
       Log.w(TAG, "Subject segmentation failed", t)
+      // Record the REAL reason: the stage's 3-strike latch reports lastFailure to the panel's
+      // red chip — a swallowed exception here left the chip describing a stale/absent reason.
+      lastFailure = t.message ?: t.javaClass.simpleName
+      lastFailureWasEmptyFrame = false
       return null
     } finally {
       bitmap?.recycle()

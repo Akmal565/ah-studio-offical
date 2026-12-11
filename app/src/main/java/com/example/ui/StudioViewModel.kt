@@ -3542,6 +3542,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           // invisible until the user plays or seeks.
           playbackEngine.repaintPausedPreview()
         }
+        // Fresh pose evidence while the compositor is OFF (exhausted retry budget, transient
+        // activation miss) used to loop into a no-op repaint; give the engine one bounded
+        // recovery attempt so the data is actually consumed.
+        playbackEngine.onFreshTrackingDataForPreview()
       }
     }
     clipBodyTracker = tracker
@@ -3684,6 +3688,26 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       engine.notifyDraftEffectChanged()
     }
     clipId?.let { runCatching { engineController.invalidateClip(it) } }
+  }
+
+  /**
+   * Lands the playhead back INSIDE the clip-relative window a committed body effect occupies.
+   *
+   * Body presets commit a window at the clip's start ([EffectsEngine.commitClipEffect] clamps it
+   * to the first [com.example.engine.effects.master.EffectsEngine.BODY_EFFECT_MAX_DURATION_MS]),
+   * while the tap preview plays exactly that window and then pauses at its (half-open) end. The
+   * user taps the checkmark at the window's end, presses play, and everything past that instant
+   * is the uneffected clip — the reported "track added, but the playback preview shows nothing".
+   * Seeking to the window start makes the committed effect the first thing the user sees. A user
+   * -owned playback (manual play/scrub in flight) is never hijacked.
+   */
+  fun revealCommittedBodyEffect(clipId: String) {
+    val clip = mediaClip(clipId) ?: targetClipForEffects() ?: return
+    if (timelineEngine.isPlaying.value || timelineEngine.isScrubbing.value) return
+    val total = timelineEngine.timeline.value.totalDurationMs
+    val target = clip.timelineStartMs.coerceIn(0L, (total - 1L).coerceAtLeast(0L))
+    if (timelineEngine.currentPositionMs.value == target) return
+    timelineEngine.seekTo(target)
   }
 
   // --- CapCut-style tap preview (Video / Photo GPU effects) -----------------------------------
@@ -3870,6 +3894,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           // requestRender or the freshly landed mask is first shown on the NEXT user interaction.
           playbackEngine.repaintPausedPreview()
         }
+        // Fresh mask evidence while the compositor is OFF (exhausted retry budget, transient
+        // activation miss) used to loop into a no-op repaint; give the engine one bounded
+        // recovery attempt so the data is actually consumed.
+        playbackEngine.onFreshTrackingDataForPreview()
       }
     }
   }
@@ -3898,7 +3926,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
    * nothing until the user happened to touch a reshape preset.
    */
   private fun hydrateBodyPoseEffects(timeline: com.example.domain.model.Timeline) {
-    val hasPoseEffect = timeline.effectClips.any {
+    // Legacy Body presets were REMOVED from the catalog; their stale segments used to surface
+    // on the Effect lane from OLD PROJECTS and render nothing (maskModeForType/poseOverlayForType
+    // return null for them), and the only sweep ran inside commitClipEffect — i.e. only when the
+    // user committed a new body preset on that same clip. A loaded project must never show an
+    // unrenderable body segment: sweep the removed types at hydration, before any state reads.
+    timeline.effectClips
+      .filter { com.example.engine.effects.master.MasterEffectRegistry.isRemovedBodyType(it.effectType) }
+      .forEach { runCatching { timelineEngine.deleteEffectClip(it.id) } }
+    val liveEffectClips = timeline.effectClips.filterNot {
+      com.example.engine.effects.master.MasterEffectRegistry.isRemovedBodyType(it.effectType)
+    }
+    repairDesyncedEffectWindows(liveEffectClips, timeline)
+    val hasPoseEffect = liveEffectClips.any {
       com.example.engine.effects.master.MasterEffectRegistry.poseOverlayForType(it.effectType) != null
     }
     if (hasPoseEffect) ensureBodySource()
@@ -3911,6 +3951,54 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       com.example.engine.effects.master.MasterEffectRegistry.maskModeForType(it.effectType) != null
     }
     if (hasMaskEffect) installBodyMaskReadyHook()
+  }
+
+  /**
+   * Repairs clip-based effect segments whose stored window no longer overlaps the target
+   * clip's CURRENT bounds. Effects are independently movable timeline segments, but their
+   * rendering requires the playhead to be inside BOTH the segment window and the visible
+   * target clip (TimelineEvaluator): after the host clip was moved/trimmed/split, a stale
+   * window evaluates nowhere while [EffectsEngine.committedDefinition] still reports the
+   * preset as committed — "preset selected, success toast, nothing renders", the exact
+   * reported symptom, with no UI hint. This pass runs on every timeline update (project
+   * load, undo/redo, clip edits) and converges: a repaired window overlaps, so no write
+   * repeats. Windows that still overlap are deliberate user placements and stay untouched.
+   */
+  private fun repairDesyncedEffectWindows(
+    effectClips: List<com.example.domain.model.EffectClip>,
+    timeline: com.example.domain.model.Timeline,
+  ) {
+    if (effectClips.none { it.targetClipId != null }) return
+    val clipsById = (timeline.videoClips + timeline.overlayClips).associateBy { it.id }
+    var repaired = 0
+    for (effect in effectClips) {
+      val clipId = effect.targetClipId ?: continue
+      val clip = clipsById[clipId] ?: continue
+      val clipStartMs = clip.timelineStartMs
+      val clipEndMs = clipStartMs + clip.durationMs
+      val windowEndMs = effect.timelineStartMs + effect.durationMs
+      if (effect.timelineStartMs < clipEndMs && windowEndMs > clipStartMs) continue
+      val isBodyEffect =
+        com.example.engine.effects.master.MasterEffectRegistry.maskModeForType(effect.effectType) != null ||
+        com.example.engine.effects.master.MasterEffectRegistry.poseOverlayForType(effect.effectType) != null
+      val durationMs = if (isBodyEffect) {
+        minOf(
+          com.example.engine.effects.master.EffectsEngine.BODY_EFFECT_MAX_DURATION_MS,
+          clip.durationMs
+        ).coerceAtLeast(0L)
+      } else {
+        clip.durationMs
+      }
+      runCatching {
+        timelineEngine.updateEffectClip(
+          effect.copy(timelineStartMs = clipStartMs, durationMs = durationMs)
+        )
+        repaired++
+      }
+    }
+    if (repaired > 0) {
+      android.util.Log.w("StudioViewModel", "Repaired $repaired effect window(s) that no longer overlapped their target clip")
+    }
   }
 
   /** Rebuilds slider state from the timeline after project load / undo / redo. */

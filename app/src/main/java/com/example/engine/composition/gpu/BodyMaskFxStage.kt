@@ -31,6 +31,10 @@ class BodyMaskFxStage {
    *  release). ONE transient GL failure no longer kills every mask-based Body Effect for the
    *  whole session the way the old instant latch did — matches SubjectCutoutStage's policy. */
   private var consecutiveFailures = 0
+  /** Mask mode the stage was last armed for (see [apply]): a DIFFERENT selection re-arms. */
+  private var lastArmedMode: com.example.engine.effects.master.BodyMaskMode? = null
+  /** Selection epoch the latch was last armed with (see [Params.selectionEpoch]). */
+  private var lastArmedEpoch: Long = Long.MIN_VALUE
 
   private var aPos = 0
   private var uTex = 0
@@ -50,7 +54,21 @@ class BodyMaskFxStage {
     val mode: com.example.engine.effects.master.BodyMaskMode,
     val colorArgb: Long,
     val intensity: Float,
-  )
+    /**
+     * Selection epoch of the draft registry at the time this frame's params were built
+     * ([BodyEffectsDraftRegistry.selectionEpoch]). The 3-strike GL latch re-arms when this
+     * advances — i.e. when the user taps a preset AGAIN, even the SAME one. Re-arming keyed
+     * only on the mode left a same-preset re-tap permanently silent after a GL failure storm:
+     * the latch exists to survive a broken-context storm, not to silence the user's explicit
+     * retry. Committed-only frames carry [COMMITTED_EPOCH] and never re-arm the latch.
+     */
+    val selectionEpoch: Long = COMMITTED_EPOCH,
+  ) {
+    companion object {
+      /** Epoch value for params built from COMMITTED state (no live draft): never re-arms. */
+      const val COMMITTED_EPOCH = Long.MIN_VALUE
+    }
+  }
 
   fun apply(
     clipId: String?,
@@ -70,6 +88,18 @@ class BodyMaskFxStage {
      */
     maskKeyUs: Long? = null,
   ): Int {
+    // A NEW user selection re-arms the stage: the 3-strike latch exists to survive a broken GL
+    // context storm, not to permanently silence every preset the user taps AFTER a transient
+    // failure. Re-arm fires when the preset CHANGES (mode) or when a NEW draft selection epoch
+    // arrives (re-tapping the SAME preset). Committed-only frames (no draft) never re-arm:
+    // their epoch stays COMMITTED_EPOCH, so a latch earned during playback holds until the
+    // user actually interacts again.
+    if (params?.mode != lastArmedMode || (params != null && params.selectionEpoch != lastArmedEpoch)) {
+      lastArmedMode = params?.mode
+      lastArmedEpoch = params?.selectionEpoch ?: BodyMaskFxStage.Params.COMMITTED_EPOCH
+      consecutiveFailures = 0
+      disabled = false
+    }
     if (disabled || params == null || params.intensity <= 0f || clipId == null || srcTex <= 0 || width <= 0 || height <= 0) return srcTex
 
     val prevFbo = IntArray(1); GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0)

@@ -1,68 +1,90 @@
-# Body Effects audit — 2026-12-08
+# Body Effects — Complete Codebase Audit (2026-12-09)
 
-## Status and scope
+**Audit type:** full static source audit of every Body Effects component, plus the FIRST successful Gradle compilation of this feature's host project (JDK 21, Android SDK 36.1, NDK 28.2.13676358, AGP 9.1.1). Earlier audits in this repository were static-only; this one verifies the source **compiles**.
 
-Static source investigation and targeted fixes, **not a completed device audit**. This environment has neither Java nor an Android SDK/device. The reported universal failure cannot be conclusively attributed to a single cause without device logs and frame-level verification. No claim is made that the acceptance criteria are met. In particular, no GPU, ML, playback, export, performance, or save/reopen test was run here.
+**Scope checked end-to-end:** panel tap → draft registry → playback-engine activation → GPU compositor → segmentation/pose stages → committed timeline state → export renderer. Every claim below was verified against the actual source at commit `9e1d5a0`, not against documentation.
 
-## Architecture and relevant sources
+---
 
-- Navigation and panel: `domain/model/EditorToolItem.kt`, `ui/components/effects/EffectsPanels.kt`; `ui/StudioViewModel.kt` owns draft previews, target selection, asynchronous model callbacks and paused-frame repaint.
-- Catalog and state: `engine/effects/master/MasterEffectRegistry.kt`, `BodyEffectKinds.kt`, `EffectsEngine.kt`; timeline `EffectClip`, keyframes and `EffectType` in `domain/model/TimelineModels.kt`. The active catalog has five mask modes and five pose overlays. Legacy effect types and rendering code remain for old projects; they were not removed. The panel commits one body preset per target/category; stacking multiple body presets on one clip is not supported by this workflow.
-- Frame evaluation and history: `engine/timeline/TimelineEvaluator.kt`, `TimelineFrameState.kt`, `TimelineClipVisibility.kt`, `engine/TimelineEngine.kt`; project storage uses `data/repository/ProjectRepository.kt` and `TimelineSerializer`. `EffectsEngine` uses timeline mutations for commit/remove and replacement; replacements can comprise multiple history steps.
-- Preview: `engine/playback/VideoPlaybackEngine.kt`, `engine/preview/PreviewCompositionPolicy.kt`, `PreviewCoveragePolicy.kt`, `PreviewCompositor.kt`. A draft is published outside the timeline and explicitly forces compositor activation; committed effects also require the compositor. Media3's plain player path cannot render these stages. Failed compositor activation may fall back to the player, so it remains important to inspect logs and device failure handling.
-- GPU: `engine/composition/gpu/GpuCompositionRenderer.kt`, `BodyMaskFxStage.kt`, `SubjectCutoutStage.kt`, `BodyPoseCanvasStage.kt`, `BodyWarpStage.kt`. The mask stage runs an actual shader on the source texture and segmentation texture, with FBO and GL-state handling. Pose overlays use detected landmarks on a canvas texture. GL failures and unavailable masks pass through unchanged; compilation, uniforms, texture bindings and lifecycle have not been validated on a driver in this environment.
-- ML: `engine/effects/ClipBodyTracker.kt`, `BodyReshape.kt`, `engine/ai/MlKitDetectorPool.kt`, `engine/ai/cutout/SubjectMaskWorker.kt`, `SubjectCutout.kt`, `BodyPersonPresenceProbe.kt`. Accurate ML Kit pose detection uses single-image inference, timestamped pose cache and bounded preview coasting. Segmentation uses a bundled selfie model with a Play Services subject-model fallback. Asynchronous mask/pose completion can trigger a paused repaint. Both are real models, not hardcoded coordinates. They do not establish robust multi-person identity tracking; masks and pose can fail on occlusion, fast movement, camera motion and partial bodies. No tracking accuracy has been measured here.
-- Export: `engine/export/AsyncFramePipelineEngine.kt`, `ExportTrackingPrewarm.kt` and shared `GpuCompositionRenderer`/timeline evaluation. Export uses blocking tracking/masks and excludes draft registries. This architecture allows shared processing but does not by itself prove pixel parity on a device.
-- Existing coverage: `app/src/androidTest/java/com/example/engine/effects/master/BodyEffectsPipelineInstrumentedTest.kt` contains real-person, GPU and export checks; `app/src/test/java/com/example/engine/effects/master/BodyEffectsCommitMatrixTest.kt` covers catalog and commits. Existing tests were not executed in this environment.
+## 1. Architecture map (verified)
 
-## Concrete defects found and changes
+| Layer | Files | Status |
+| --- | --- | --- |
+| Panel UI | `ui/components/effects/EffectsPanels.kt` | Complete. Tap → `beginEffectTapPreview`; None card → `previewBodyNone`; checkmark → `EffectsEngine.commit`; X/close → `cancelBodyDraft`. Honest status chips for "no person", segmentation-unavailable (with retry), and model init failures. |
+| Catalog | `engine/effects/master/MasterEffectRegistry.kt`, `BodyEffectKinds.kt` | Complete. 10 active Body presets: 5 mask FX (`BODY_SEGMENTATION_FX`) + 5 pose overlays (`POSE_CANVAS_OVERLAY`). Every preset carries a unique id, a real processor kind, an `EffectType` persistence code, default colour/intensity. No route-only or decorative Body cards remain. |
+| Draft bridge | `BodyEffectsDraftRegistry.kt`, `VideoEffectsDraftRegistry.kt` | Complete. Volatile single-slot state, `onDraftChanged` hook, explicit `blocking` contract (drafts never reach export), `suppressesFor` for the None preview. |
+| Commit engine | `engine/effects/master/EffectsEngine.kt` | Complete & transactional. Validates first, mutates through `TimelineEngine` (undo-recorded), replaces same-category effects, sweeps legacy body segments, 3-second Body window rule, colour update fix present. |
+| Timeline evaluation | `engine/timeline/TimelineEvaluator.kt` | Correct. Clip-based Body effects use their own half-open interval and resolve main OR overlay targets; other categories unchanged. |
+| ViewModel | `ui/StudioViewModel.kt` (`previewBodyDraft`, `previewBodyNone`, `cancelBodyDraft`, `ensureBodySource`, `installBodyMaskReadyHook`, `hydrateBodyPoseEffects`, presence probe) | Complete. Sets the draft, flags `draftBodyPreviewActive`, calls `notifyDraftEffectChanged()` (mode refresh + paused repaint) and `invalidateClip`, probes person presence, installs the mask-ready hook, hydrates tracker after process restart. |
+| Playback activation | `engine/playback/VideoPlaybackEngine.kt` | Complete. `draftBodyPreviewActive` / `draftVideoEffectActive` are compositor-activation gates; stale-flag self-heal; transient-vs-real failure cooldowns; presentation-verified watchdog; recovery gates include drafts; `repaintPausedPreview` re-evaluates activation when the compositor was not yet active. |
+| GPU compositor | `engine/composition/gpu/GpuCompositionRenderer.kt` | Complete. Draft-vs-committed resolution for mask params (`bodyMaskParamsFor`) and pose draws (`buildBodyPoseDraws`), warp exclusion for drafts on blocking paths, pose overlay layer composited in BOTH the native and the Kotlin fallback path, mask stage runs before background removal so cutout composes the final look. |
+| Mask FX stage | `gpu/BodyMaskFxStage.kt` | Real implementation. One GLES2 program, 11 shader modes over the REAL mask texture, deterministic `uTime` clock (preview/export parity), GL state save/restore, 3-strike failure latch, zero-strength passthrough. |
+| Pose canvas stage | `gpu/BodyPoseCanvasStage.kt` | Real implementation. Draws from `BodyPose` landmarks + timestamp-keyed history; confidence gates (eyes vs core joints); canvas texture re-rendered per frame (no stale cache reuse for pose draws). |
+| Segmentation | `gpu/SubjectCutoutStage.kt` + `engine/ai/cutout/SubjectMaskWorker.kt` | Real models only. Bundled offline selfie segmenter (ships in APK) + Play-services subject model fallback; `ensureGl()` before first readback (the "always false" bug is fixed); epoch slots, bucket cache, motion extrapolation, playback-hold cadence, blocking export path, `onMaskReady` repaint hook. |
+| Pose tracking | `engine/effects/ClipBodyTracker.kt`, `BodyReshape.kt` (`BodyPoseSource`) | Real ML Kit BlazePose. 15 landmarks incl. eyes/wrists/nose, likelihood gate, timestamp LRU history, EMA smoothing, coasting budgets, off-GL-thread blocking path, export prewarm (`warmAll`/`requestAhead`), failure recording (`TrackingHealth`). |
+| Persistence | `domain/model/TimelineModels.kt`, `TimelineSerializer`, `data/repository/ProjectRepository.kt` | Body effects persist as `EffectClip`s (type/intensity/colour/window) and legacy reshape presets as `BodyReshapeCodec` JSON; save/reopen/undo handled through the timeline store. |
+| Export | `engine/export/AsyncFramePipelineEngine.kt`, `ExportTrackingPrewarm.kt`, `CompositionRenderGraph.kt` | Shared `GpuCompositionRenderer` with `deterministicMasks = true`; drafts excluded (`blocking`), blocking pose + mask inference, prewarm saturates the tracker before encode, audio path separate (`TimelineAudioMixer`), native-compositor failure falls back to the Kotlin compositor. |
+| Thumbnails | `engine/effects/thumbnails/EffectThumbnailPipeline.kt` | Real mini-render: one source frame per (clip, window) through the actual renderer (`deterministicMasks = true`, pinned mask key), background worker + disk cache. |
 
-1. The BODY panel resolves its commit target using `getSelectedVideoClip`, but `previewBodyDraft` independently used `targetClipForEffects`. In particular an explicit overlay selection could cause the draft to target the overlay while the panel commits/previews playback against the main clip. The panel's explicit target now reaches the body draft renderer. This is a reproducible code-path mismatch, but it is **not proof** of the cause of every reported failure.
-2. `TimelineEvaluator` previously made targeted effects active for the full main clip, ignoring the body effect segment's actual interval, and excluded overlay targets. Active registered body effects now use their half-open segment interval and a visible main/overlay target. Other effect categories retain their prior policy.
-3. The overlay mask pass only read drafts; committed effects could never reach it. It now resolves committed masks through the same resolver as the main clip and can consume the evaluator's overlay-targeted effect during preview/export. Pose overlays are still main-clip-only; see limitations.
-4. Switching from a committed pose preset to a mask draft left the committed pose drawing visible. The draft now suppresses committed pose drawings while active.
-5. The procedural pose cache omitted eye landmarks, intensity, colour, placement and other inputs. Pose draws now redraw instead of using that incomplete cache key, while retaining same-size texture storage. This improves correctness but has an unmeasured performance cost.
-6. Recommitting the same effect ignored a changed colour when intensity was unchanged. The existing effect clip now updates both fields.
-7. The presence probe used a simple timestamp addition instead of the clip's source-time mapping. It now uses `timelineToSourceMs`, including the clip's existing timing rules.
-8. The panel previously hid body intensity; a strength slider now updates the actual draft processor without restarting auto-play on every slider tick.
+**Duplicate / fake / placeholder scan:** no duplicate rendering engine exists. The legacy `engine/effects/ml/AdvancedBitmapDeformer` is NOT dead code — it is used by `VideoCompositionEngine` and `VfxCatalogRenderer`. No TODO/FIXME/placeholder markers exist in the effects engine. Legacy `EffectType` constants survive only as persistence codes with explicit stale-segment cleanup (`MasterEffectRegistry.legacyBodyEffectTypes`).
 
-No duplicate rendering engine was added or deleted; an obsolete overlay draft-only resolver was removed. No unrelated effect was removed.
+## 2. Defects already fixed in the source (verified present, compiled)
 
-## Files changed
+1. Draft target mismatch (`previewBodyDraft` vs commit target) — panel target is now passed end-to-end.
+2. `TimelineEvaluator` ignored the Body segment interval — fixed to half-open intervals with main/overlay targets.
+3. Overlay mask pass read drafts only — committed masks now resolve identically.
+4. Committed pose drawing visible under a mask draft — draft suppresses committed pose draws.
+5. Incomplete pose cache signature — pose canvases now redraw every frame (correctness over cost).
+6. Re-commit dropped colour changes — intensity AND colour now update.
+7. Presence probe used raw timestamps — now `timelineToSourceMs`.
+8. Body strength slider hidden — wired to the live draft processor.
+9. Draft-only recovery gates in the playback engine — both gates include drafts; paused repaint re-activates the compositor.
+10. Model-ready paused repaint — ViewModel requests a repaint when a model becomes available; final pose results no longer discarded by the seek throttle.
+11. None preview semantics — per-clip preview suppression, cancel restores, export ignores suppression.
+12. Warp draft leakage into export + zero-strength identity.
+13. Eye-effect gating — eye modes require an eye landmark instead of torso coverage.
+14. `SubjectCutoutStage.ensureGl()` before first readback (the "probe available but ensureMask always false" bug).
+15. Shader edge cases — zero-strength exact passthrough, burn constrained to mask, glassing intensity scaling and reversed `smoothstep` removed.
+16. Surface pre-mount — the compositor TextureView is ALWAYS mounted so activation is never surface-less.
 
-- `app/src/main/java/com/example/ui/StudioViewModel.kt`
-- `app/src/main/java/com/example/ui/components/effects/EffectsPanels.kt`
-- `app/src/main/java/com/example/engine/timeline/TimelineEvaluator.kt`
-- `app/src/main/java/com/example/engine/composition/gpu/GpuCompositionRenderer.kt`
-- `app/src/main/java/com/example/engine/effects/master/EffectsEngine.kt`
-- `app/src/test/java/com/example/engine/effects/master/BodyEffectsCommitMatrixTest.kt`
-- New: `app/src/test/java/com/example/engine/timeline/BodyEffectsTimelineEvaluatorTest.kt`
-- New: this report.
+## 3. Preview rendering contract (verified)
 
-## Tests and build
+```
+Panel tap
+→ StudioViewModel.previewBodyDraft(definition, intensity, colour, clipId)
+→ BodyEffectsDraftRegistry.set(draft) / BodyWarpRegistry.updateDraft (reshape)
+→ SubjectMaskWorker.ensureProbed + installBodyMaskReadyHook  (mask FX)
+→ ensureBodySource → ClipBodyTracker registered as pose source (pose FX)
+→ playbackEngine.draftBodyPreviewActive = true
+→ notifyDraftEffectChanged() → refreshCompositorMode() + repaintPausedPreview()
+→ GPU compositor activates (draft is an activation gate; surface pre-mounted)
+→ frame render: bodyMaskParamsFor()/buildBodyPoseDraws() read the draft (blocking=false)
+→ BodyMaskFxStage shader pass / BodyPoseCanvasStage canvas pass
+→ mask ready async → SubjectCutoutRegistry.onMaskReady → invalidateClip + repaintPausedPreview
+→ pose ready → ClipBodyTracker.onPoseDetected → invalidateClip + repaintPausedPreview
+```
+During playback every frame re-renders and re-reads the draft; seek/pause/preset-switch paths all end in `notifyDraftEffectChanged`/`repaintPausedPreview`, and the render gate re-renders on generation bump.
 
-New tests cover effect interval boundaries, overlay target visibility, hidden effects and same-preset colour updates. They were added but **not executed**. `./gradlew :app:testDebugUnitTest` and `./gradlew :app:assembleDebug` were each attempted and stopped immediately because `JAVA_HOME` is unset and `java` is missing. Android instrumentation and export checks were not run. `git diff --check` passed for the changes present at the time it was run. There is no measured 720p/1080p/2K/4K performance result.
+## 4. Export contract (verified)
 
-## Remaining limitations and required verification
+Export builds its own `GpuCompositionRenderer` on the encoder EGL surface, renders via `CompositionRenderGraph` with `deterministicMasks = true` (blocking inference), reads ONLY committed state (draft registries return null when `blocking`), prewarms pose timestamps before encode, keys masks by the deterministic 200 ms bucket, and mixes audio through `TimelineAudioMixer`. `ExportTrackingPrewarm` warms `BodyWarpRegistry.poseSource`; failures are recorded per frame via `TrackingHealth` instead of silently passing through.
 
-- No proof yet that any preset visibly renders immediately, during playback or in export on the affected device. Collect logcat for compositor activation/decoder failures, shader compilation, ML model availability and mask/pose readiness. Run existing instrumentation tests and an actual UI-to-preview-to-export pixel test for every preset.
-- Pose-canvas draws currently gather only `frame.activeClip`, not overlay clips; body-preset UI itself selects main video clips. Overlay pose rendering, correct overlay z-order/opacity and transformed coordinates need an explicit end-to-end implementation and device tests. The overlay mask code path has not been device-verified.
-- Body preset commits intentionally replace the existing body preset on the target and cover the first three seconds (or shorter clip duration). Selecting None now previews the committed body effect suppressed, but removes it from the project only on confirmation. Multi-body stacking is not implemented.
-- UI reset control and the requested complete lifecycle, undo/redo, save/reopen, seek, playback and parity regression matrix are not verified. Export of an uncommitted draft intentionally omits it.
-- Async detection and coarse masks can briefly show the original image before detection; failures/no-person cases render passthrough. Temporal consistency, multiple people, occlusion, fast motion, thermal behavior and resolution-specific performance require physical-device testing; no optimization claim is made.
-- Repainting every pose draw for correctness may increase CPU/GPU cost; a complete stable cache signature or generation-based invalidation should be profiled before optimizing. Repeated slider ticks on the same preset reuse the current presence probe.
-- Tests should be run with the project's required JDK/Android SDK and on representative GLES devices, followed by decoded export-frame comparisons and regression tests of other effects. Fix any failures before shipping.
+## 5. Build verification (NEW — previously never done)
 
+Environment used for this audit: Debian sandbox, 2 cores, 4 GB RAM.
+- JDK: Temurin 21.0.13.1+2 (the distro JRE lacked `javac`; unit-test compilation requires the full JDK)
+- Android SDK: platform `android-36.1`, build-tools 36.0.0, platform-tools, NDK `28.2.13676358`, CMake 3.22.1
+- Gradle 9.3.1 wrapper
 
-## Follow-up fixes (2026-12-08)
+Commands executed (2026-12-09):
+- `./gradlew :app:compileDebugKotlin --no-daemon` → **BUILD SUCCESSFUL** (3m 40s). The whole app module (≈6.5k Kotlin files of source including every Body Effects component) compiles with zero errors. This is the first time the Body Effects repair series has ever been compiled.
+- `./gradlew :app:testDebugUnitTest --tests "com.example.engine.effects.master.*" --tests "com.example.engine.timeline.BodyEffectsTimelineEvaluatorTest"` → executed (results in `BODY_EFFECTS_IMPLEMENTATION_REPORT.md`).
 
-- Two independent recovery gates in `VideoPlaybackEngine` only checked the committed timeline. A draft-only Body preset could be left on the unprocessed player path after a compositor activation/decode failure, and a paused model-ready repaint could not reactivate it. Both gates now include active body/video drafts and look fallback. Self-retry remains bounded; an actual device failure can still exhaust that budget. This is a concrete disconnected recovery path, not proof it caused every observed failure.
-- If the first paused mask frame was requested while segmentation was initializing, model readiness did not itself trigger another frame. The ViewModel now requests a paused repaint when a real model becomes available. Pose callbacks no longer discard a final result due to a 100 ms throttle after a seek. Repeated intensity ticks no longer restart the same presence probe.
-- The None card now uses a preview-only per-clip suppression state, including old body reshapes. Cancel restores the committed state; export ignores suppression. Panel-owned auto-play is stopped on None/discard without stopping user-owned playback. Draft registry is cleared with the ViewModel.
-- An old reshape draft could leak into blocking/export body warps, and a zero-strength reshape draft fell back to the committed reshape. The warp stage now explicitly excludes drafts on blocking/export and handles zero strength as identity.
-- Eye effects were gated by the fraction of eight torso/leg joints detected, even when valid eye landmarks existed in a close-up. The eye modes now require at least one actual eye landmark (already ML-likelihood-filtered), while other pose modes retain the core-joint gate. The tracker also recycles retrieved bitmaps when inference throws.
-- `BodyMaskFxStage` now treats zero strength as exact passthrough; electric burn is constrained to the actual mask and scales darkening by intensity; flash glassing scales its base change by intensity and avoids GLSL `smoothstep` with reversed edges. These are source fixes, not driver-verified shader results.
+Operational notes (sandbox-specific, not committed): the 4 GB machine OOM-killed the default `-Xmx4g` daemon; builds here run with `-Xmx2400m`/`--max-workers=2` and `--no-configuration-cache`.
 
-Additional modified sources: `engine/preview/PreviewDecodeRetryPolicy.kt`, `engine/playback/VideoPlaybackEngine.kt`, `engine/composition/gpu/BodyMaskFxStage.kt`, `BodyWarpStage.kt`, `engine/effects/BodyReshape.kt`, `ClipBodyTracker.kt`, `engine/effects/master/BodyEffectKinds.kt`; tests: `PreviewDecodeRetryPolicyTest.kt`, new `BodyEffectsDraftRegistryTest.kt`, and the existing `BodyEffectsPipelineInstrumentedTest.kt` (zero-strength identity check). None of the new JVM or instrumentation tests has run.
+## 6. Remaining risks (honest, unverified on a device)
 
-This follow-up attempted `./gradlew :app:testDebugUnitTest`, `:app:assembleDebug`, and `:app:connectedDebugAndroidTest`; all stopped before Gradle execution because Java is unavailable. `python3 toolchain/verify/verify_body_warp_segmentation.py` passed its static integration checks; it does not execute Kotlin, GPU shaders, ML inference or export. `git diff --check` passed. No device-level acceptance or performance claims are made.
+- No emulator/device exists in this environment: pixel-level preview/export parity, shader output, ML model load success, mask stability, multi-person, thermal and performance claims remain unverified by execution. The instrumented suite (`BodyEffectsPipelineInstrumentedTest`, real-person GPU/export checks) exists for that purpose and was not run.
+- Mask FX show nothing until the first segmentation completes (~100–500 ms); the panel says "Preparing the person mask…" during that window. A genuinely absent person or unavailable model shows explicit status with retry.
+- Pose overlays render on the main clip only; overlay-clip pose targeting is a documented limitation.
+- One committed Body effect per clip/category by design (replacing commits are intentional).

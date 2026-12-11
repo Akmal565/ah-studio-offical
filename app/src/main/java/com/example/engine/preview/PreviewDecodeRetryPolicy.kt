@@ -39,9 +39,14 @@ object PreviewDecodeRetryPolicy {
    *
    * 6.5s used to be safe but unacceptable: the whole window is a FROZEN preview, and the
    * reported device behaviour is exactly that ("Play stays active but the video is frozen").
-   * 4 attempts inside 2.4s still absorbs the codec-contention + cold-decode scenarios (each
-   * attempt's own decode deadline is well below 600ms on supported devices) while cutting the
-   * worst-case frozen window to a third.
+   * 4 attempts inside 2.4s still absorbs the codec-contention + cold-decode scenarios — the
+   * first-picture deadline is TIERED
+   * ([com.example.engine.composition.gpu.HardwareVideoTextureSource]): 1500ms for the one COLD
+   * attempt (attempt 1, paying codec bring-up) and 800ms for the warm ladder retries. The cold
+   * bound must stay shorter than this window + the engine's PRESENTATION_PROBE_MS, or the
+   * watchdog tears down a compositor that is mid-retry: worst case is 1500ms + one 120ms pulse
+   * + 800ms = ~2.4s, i.e. the window cuts the ladder after the warm retry and the probe keeps
+   * its full margin. Fast codec-error attempts (fail in ms) still get all 4 tries.
    */
   const val RETRY_WINDOW_MS = 2_400L
 

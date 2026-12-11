@@ -97,10 +97,15 @@ object ExportTrackingPrewarm {
         com.example.engine.retouch.state.RetouchStateCodec.requiresFaceTracking(clip.retouchJson) ||
         com.example.engine.retouch.state.RetouchStateCodec.requiresBodyTracking(clip.retouchJson) ||
         // Pose-based Body Effects (skeleton / neon skeleton / trails / particles) draw the
-        // tracked landmarks per exported frame, so their clips need a warmed track too.
+        // tracked landmarks per exported frame, and MASK-based Body Effects (glowing double /
+        // hand drawn / electric border / electric burn / flash glassing) pay the segmentation
+        // latency on the render loop for the FIRST bucket of each clip — both need the
+        // tracking/segmentation subsystems warmed before the encoder starts.
         timeline.effectClips.any {
-          it.targetClipId == clip.id &&
-            com.example.engine.effects.master.MasterEffectRegistry.poseOverlayForType(it.effectType) != null
+          it.targetClipId == clip.id && (
+            com.example.engine.effects.master.MasterEffectRegistry.poseOverlayForType(it.effectType) != null ||
+              com.example.engine.effects.master.MasterEffectRegistry.maskModeForType(it.effectType) != null
+            )
         }
     }
 

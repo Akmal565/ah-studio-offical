@@ -198,11 +198,6 @@ object EffectThumbnailPipeline {
     }
   }
 
-  /** Removes every cached thumbnail of [presetId] (only that preset re-renders next time). */
-  fun invalidatePreset(context: Context, presetId: String) {
-    Store.invalidate(context.applicationContext, presetId)
-  }
-
   /** Test seam: the production cache-load path, including the blank-entry self-heal guard. */
   internal fun loadCachedForTest(context: Context, key: String): RenderedThumb? =
     Store.load(context.applicationContext, key)
@@ -643,7 +638,14 @@ object EffectThumbnailPipeline {
               } else emptyList(),
               nowUs = t * 1000L,
               placement = placement,
-              confidenceGate = 0.35f,
+              // Gate parity with the preview: the compositor resolves the per-kind gate through
+              // BodyPoseOverlaySpec.confidenceGate (eyes need an eye landmark, torso overlays
+              // need both shoulders, cropped framings get the 0.25 fallback). A fixed 0.35 here
+              // made eye presets draw in the gallery under a gate the preview never applied —
+              // and a null production gate (no credible anchor) must skip the draw, not fall
+              // back to a looser fixed threshold.
+              confidenceGate = com.example.engine.effects.master.BodyPoseOverlaySpec
+                .confidenceGate(definition.poseOverlay, pose) ?: return null,
             )
             BodyPoseCanvasStage().render(canvas, listOf(draw), TILE_W, TILE_H)
           }
@@ -868,16 +870,6 @@ object EffectThumbnailPipeline {
       } catch (t: Throwable) {
         Log.w(TAG, "Thumbnail encode failed: ${t.message}")
         null
-      }
-    }
-
-    fun invalidate(context: Context, presetId: String) {
-      val root = root(context)
-      root.listFiles()?.forEach { entry ->
-        val meta = File(entry, "meta.txt")
-        if (meta.exists() && meta.readText().lineFirst("preset") == presetId) {
-          entry.deleteRecursively()
-        }
       }
     }
 

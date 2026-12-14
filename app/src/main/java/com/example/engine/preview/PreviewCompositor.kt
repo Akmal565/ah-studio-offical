@@ -137,6 +137,9 @@ class PreviewCompositor(
   private val imageDims = ConcurrentHashMap<String, Pair<Int, Int>>()
   /** uri -> elapsedRealtime of the last FAILED decode; a cooldown keeps the retry off a hot spin. */
   private val imageRetryAt = ConcurrentHashMap<String, Long>()
+  /** Last usable frame for the selected chroma background; keeps transient/EOS decode misses opaque. */
+  private var lastChromaBackgroundKey: String? = null
+  private var lastChromaBackgroundFrame: ChromaBackgroundFrame? = null
   private var frameCallback: Choreographer.FrameCallback? = null
   private var renderedFrames = 0L
   private var statsWindowNs = 0L
@@ -287,7 +290,8 @@ class PreviewCompositor(
     // layer, at the source time the loop position maps to, so a paused preview and the export see the same
     // background picture.
     val chromaSettings = ChromaKeyResolver.settingsFor(evaluated.activeClip, tl.chromaKey)
-    val chromaBackgroundClip = evaluated.activeClip?.let { ChromaKeyResolver.backgroundClip(chromaSettings) }
+    val foregroundClip = evaluated.activeClip
+    val chromaBackgroundClip = foregroundClip?.let { ChromaKeyResolver.backgroundClip(chromaSettings, it) }
     // A background video is drawn instead of the keyed pixels, so it ranks first in the decoder budget:
     // without it the frame would lose the background the user picked. The budget itself stays at the
     // decoder-manager limit - adding a fifth concurrent hardware decoder is what breaks playback.
@@ -305,7 +309,23 @@ class PreviewCompositor(
     decoderUris.keys.retainAll(keep)
     decodeFailures.keys.retainAll(keep)
     undecodable.keys.retainAll(keep)
-    val chromaBackgroundFrame = decodeChromaBackgroundFrame(chromaSettings, chromaBackgroundClip, pos)
+    val backgroundKey = ChromaKeyResolver.backgroundCacheKey(chromaSettings, foregroundClip)
+    if (backgroundKey != lastChromaBackgroundKey) {
+      lastChromaBackgroundKey = backgroundKey
+      lastChromaBackgroundFrame = null
+    }
+    val decodedChromaBackground = if (chromaBackgroundClip != null) {
+      decodeChromaBackgroundFrame(chromaSettings, chromaBackgroundClip, pos, foregroundClip)
+    } else null
+    if (decodedChromaBackground != null) lastChromaBackgroundFrame = decodedChromaBackground
+    val chromaBackgroundFrame = decodedChromaBackground ?: lastChromaBackgroundFrame
+    // Never submit a keyed frame with a missing replacement background. On a clip/background switch,
+    // the cache was deliberately cleared above; keep the previous fully composed surface visible until
+    // the new image/video has a usable frame instead of flashing transparency or encoder-style black.
+    if (ChromaKeyResolver.usesBackgroundMedia(chromaSettings) && chromaBackgroundFrame == null) {
+      scheduleRetryPulse()
+      return false
+    }
     val cutoutBackgroundFrame = decodeCutoutBackgroundFrame(cutoutParams, cutoutBackgroundClip, pos)
 
     for (uri in plan.imageUris) requestImage(uri)
@@ -381,7 +401,8 @@ class PreviewCompositor(
   private fun decodeChromaBackgroundFrame(
     settings: com.example.domain.model.ChromaKeySettings,
     backgroundClip: VideoClip?,
-    posMs: Long
+    posMs: Long,
+    foregroundClip: VideoClip?
   ): ChromaBackgroundFrame? {
     if (backgroundClip == null) return null
     if (!backgroundClip.isVideo) {
@@ -404,7 +425,7 @@ class PreviewCompositor(
     }
     val source = decoderFor(backgroundClip) ?: return null
     val loopMs = source.durationUs / 1000L
-    val sourceMs = ChromaKeyResolver.backgroundSourceMs(settings, posMs, loopMs)
+    val sourceMs = ChromaKeyResolver.backgroundSourceMs(settings, posMs, loopMs, foregroundClip)
     return try {
       if (!source.decodeFrame(sourceMs * 1000L, cancelDecode)) {
         null

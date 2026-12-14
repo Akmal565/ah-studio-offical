@@ -79,6 +79,30 @@ class ChromaKeyResolverTest {
   }
 
   @Test
+  fun chromaBackgroundSpanTracksForegroundDurationAndStart() {
+    val image = ChromaKeySettings(enabled = true, backgroundType = "Image", backgroundUri = "file:///bg.jpg")
+    val video = ChromaKeySettings(enabled = true, backgroundType = "Video", backgroundUri = "file:///bg.mp4")
+    for (durationMs in listOf(30_000L, 60_000L, 300_000L)) {
+      val foreground = clip("foreground").copy(timelineStartMs = 12_500L, durationMs = durationMs)
+      for (settings in listOf(image, video)) {
+        val background = ChromaKeyResolver.backgroundClip(settings, foreground)!!
+        assertEquals(durationMs, background.durationMs)
+        assertEquals(foreground.timelineStartMs, background.timelineStartMs)
+      }
+    }
+    // Video playback follows the foreground-relative clock, including when the clip starts later.
+    assertEquals(
+      500L,
+      ChromaKeyResolver.backgroundSourceMs(
+        video,
+        17_000L,
+        4_000L,
+        clip("foreground").copy(timelineStartMs = 12_500L, durationMs = 30_000L)
+      )
+    )
+  }
+
+  @Test
   fun backgroundVideoLoopsOverItsOwnDurationWhenKnown() {
     val video = ChromaKeySettings(enabled = true, backgroundType = "Video", backgroundUri = "file:///bg.mp4")
     // Known duration (4s): the background loops instead of playing once and freezing.

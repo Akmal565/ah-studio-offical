@@ -1985,6 +1985,8 @@ class AsyncFramePipelineEngine(private val context: Context) {
           // only a log line: silent, per-frame visual corruption with no failure signal.
           var cutoutBgVideoDecodedOnce = false
           var cutoutBgVideoFailures = 0
+          var chromaBgLastGood: ChromaBackgroundFrame? = null
+          var chromaBgLastGoodKey: String? = null
           var cutoutBgLastGood: ChromaBackgroundFrame? = null
           val cutoutBgMaxColdFailures = 30
 
@@ -2046,12 +2048,19 @@ class AsyncFramePipelineEngine(private val context: Context) {
             // and any failure there silently keyed the subject over transparency, which the encoder
             // flattens onto black - the "background disappears after export" defect.
             val frameChroma = ChromaKeyResolver.settingsFor(frame.activeClip, timeline.chromaKey)
-            val chromaBgClip = frame.activeClip?.let { ChromaKeyResolver.backgroundClip(frameChroma) }
+            val chromaBgClip = frame.activeClip?.let { ChromaKeyResolver.backgroundClip(frameChroma, it) }
+            val chromaBgKey = ChromaKeyResolver.backgroundCacheKey(frameChroma, frame.activeClip)
+            if (chromaBgKey != chromaBgLastGoodKey) {
+              chromaBgLastGoodKey = chromaBgKey
+              chromaBgLastGood = null
+              chromaBgVideoDecodedOnce = false
+              chromaBgVideoFailures = 0
+            }
             var chromaBackgroundFrame: ChromaBackgroundFrame? = null
             if (chromaBgClip != null && chromaBgClip.isVideo) {
               neededClipIds.add(chromaBgClip.id)
               val loopMs = (decoders[chromaBgClip.id]?.durationUs ?: 0L) / 1000L
-              val chromaSrcMs = ChromaKeyResolver.backgroundSourceMs(frameChroma, timelinePosMs, loopMs)
+              val chromaSrcMs = ChromaKeyResolver.backgroundSourceMs(frameChroma, timelinePosMs, loopMs, frame.activeClip)
               val bgDec = decodeClipFrame(chromaBgClip, chromaSrcMs, neededClipIds, pinnedClipIds)
               if (bgDec != null) {
                 chromaBackgroundFrame = ChromaBackgroundFrame(
@@ -2062,14 +2071,18 @@ class AsyncFramePipelineEngine(private val context: Context) {
                   height = bgDec.effectiveHeight,
                   rotationDegrees = bgDec.rotationDegrees
                 )
+                chromaBgLastGood = chromaBackgroundFrame
                 chromaBgVideoDecodedOnce = true
                 chromaBgVideoFailures = 0
               } else {
                 chromaBgVideoFailures++
+                // Retain an actual last-good source frame as well as relying on the renderer's
+                // prepared-texture fallback. This covers decode EOS and transient misses identically.
+                chromaBackgroundFrame = chromaBgLastGood
                 Log.w(
                   tag,
                   "Chroma-key background video could not be decoded at ${chromaSrcMs}ms " +
-                    "(failure $chromaBgVideoFailures); the renderer holds the last decoded background frame"
+                    "(failure $chromaBgVideoFailures); retaining the last decoded background frame"
                 )
                 if (!chromaBgVideoDecodedOnce && chromaBgVideoFailures >= chromaBgMaxColdFailures) {
                   throw ExportPipelineException(
@@ -2107,6 +2120,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
                   width = dims.first,
                   height = dims.second
                 )
+                chromaBgLastGood = chromaBackgroundFrame
               } else {
                 throw ExportPipelineException(
                   "The chroma-key background image could not be loaded for export ($uri). " +

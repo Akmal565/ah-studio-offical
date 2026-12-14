@@ -62,18 +62,33 @@ object ChromaKeyResolver {
    * A stand-in clip for the background media. It is never added to the timeline; it only gives the frame
    * planner, the decoders and the export pre-loader one common description of "this picture, at this time".
    */
-  fun backgroundClip(settings: ChromaKeySettings?): VideoClip? {
+  /** Stable cache identity: changing foreground clips, media type, or URI invalidates stale video frames. */
+  fun backgroundCacheKey(settings: ChromaKeySettings?, foregroundClip: VideoClip?): String? {
+    if (foregroundClip == null || !usesBackgroundMedia(settings)) return null
+    val s = settings!!
+    val uri = s.backgroundUri?.trim().orEmpty()
+    if (uri.isEmpty()) return null
+    return "${foregroundClip.id}|${s.backgroundType}|$uri"
+  }
+
+  fun backgroundClip(settings: ChromaKeySettings?, foregroundClip: VideoClip? = null): VideoClip? {
     if (!usesBackgroundMedia(settings)) return null
     val uri = settings!!.backgroundUri!!.trim()
     if (uri.isEmpty()) return null
     val isVideo = settings.backgroundType == BACKGROUND_VIDEO
-    val duration = if (isVideo) BACKGROUND_VIDEO_LOOP_MS else 1L
+    // This is a render-only source, not a timeline item. Give it the keyed clip's exact active span so
+    // preview/export never inherit the 3s default used for newly-added still-image timeline clips.
+    // The decoder samples it directly from the foreground playhead, so length changes take effect
+    // immediately without persisting a second, potentially stale duration value.
+    val duration = foregroundClip?.durationMs?.coerceAtLeast(1L)
+      ?: if (isVideo) BACKGROUND_VIDEO_LOOP_MS else 1L
+    val start = foregroundClip?.timelineStartMs ?: 0L
     return VideoClip(
       id = BACKGROUND_CLIP_ID,
       uri = uri,
       name = "Chroma Background",
       isVideo = isVideo,
-      timelineStartMs = 0L,
+      timelineStartMs = start,
       durationMs = duration,
       sourceStartMs = 0L,
       sourceEndMs = duration,
@@ -93,11 +108,14 @@ object ChromaKeyResolver {
   fun backgroundSourceMs(
     settings: ChromaKeySettings?,
     timelinePosMs: Long,
-    loopMs: Long = BACKGROUND_VIDEO_LOOP_MS
+    loopMs: Long = BACKGROUND_VIDEO_LOOP_MS,
+    foregroundClip: VideoClip? = null
   ): Long {
     if (!usesBackgroundMedia(settings)) return 0L
     val loop = if (loopMs > 0L) loopMs else BACKGROUND_VIDEO_LOOP_MS
-    val pos = timelinePosMs.coerceAtLeast(0L)
+    // Time is relative to the keyed clip, not the project origin. This keeps a background video
+    // synchronized when its foreground starts later on the timeline or is trimmed/moved.
+    val pos = (timelinePosMs - (foregroundClip?.timelineStartMs ?: 0L)).coerceAtLeast(0L)
     return pos % loop
   }
 

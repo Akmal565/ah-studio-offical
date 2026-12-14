@@ -20,7 +20,8 @@ class AutoCaptionsApkModelInstrumentedTest {
     val modelFiles = context.assets.list("captions/models")?.toList().orEmpty()
     assertTrue("Caption model weights should not be bundled: $modelFiles",
       modelFiles.none { it.endsWith(".bin", ignoreCase = true) || it.endsWith(".ggml", ignoreCase = true) })
-    val providers = CaptionsGraph.get(context).registry.providers()
-    assertEquals(listOf(OfflineWhisperSpeechEngine.SMALL_PROVIDER_ID), providers.map { it.id })
+    val graph = CaptionsGraph.get(context)
+    val providers = graph.registry.providers()
+    assertEquals(listOf(graph.smallWhisper.id), providers.map { it.id })
   }
 }

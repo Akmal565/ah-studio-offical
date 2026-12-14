@@ -402,7 +402,7 @@ class OfflineAutoCaptionsLogicTest {
     assertEquals("Assalam", out.words[0].word)
     assertEquals(0L, out.words[0].startMs)
     assertEquals(400L, out.words[0].durationMs)
-    assertEquals("Hai", out.words[5].word)
+    assertEquals("hai", out.words[5].word)
     assertEquals(2000L, out.words[5].startMs)
 
     val hindiRoman = OfflineCaptionTranslator.toRomanUrdu("नमस्ते दोस्तों कैसे हो")

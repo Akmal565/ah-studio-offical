@@ -7,6 +7,7 @@ import com.ahstudio.captions.audio.LinearResampler
 import com.ahstudio.captions.audio.SpeechRegion
 import com.ahstudio.captions.core.errors.CaptionEngineException
 import com.ahstudio.captions.core.language.LanguageTag
+import com.ahstudio.captions.model.WhisperModelVariant
 import com.ahstudio.captions.recognition.CaptionLanguages
 import com.ahstudio.captions.recognition.PcmSpeechRecognitionEngine
 import com.ahstudio.captions.recognition.ProviderAvailability
@@ -16,6 +17,7 @@ import com.ahstudio.captions.recognition.RecognizedUtterance
 import com.ahstudio.captions.recognition.RecognizedWord
 import com.ahstudio.captions.recognition.SpeechRecognitionResult
 import com.ahstudio.captions.recognition.SpeechSource
+import com.ahstudio.captions.recognition.WhisperLoopDetector
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -35,16 +37,27 @@ import kotlin.math.min
  * Multilingual model support does not guarantee language identification or transcript accuracy.
  * - VAD speech-island slicing with full encoder context and native beam decoding.
  * - Native single-pass `Any -> English` speech translation (`options.translateToEnglish = true`).
+ * - Degenerate repetition loops trigger one sampling re-decode of that slice (recovery decode),
+ *   mirroring the web prototype's flagged loop retry.
  * - No short per-slice deadline: slow inference is not silently discarded. Progress is real.
  */
-class OfflineWhisperSpeechEngine(
-  private val smallModelFile: File
-) : PcmSpeechRecognitionEngine {
+class OfflineWhisperSpeechEngine : PcmSpeechRecognitionEngine {
 
-  override val id: String = SMALL_PROVIDER_ID
+  /** Model attached by [com.ahstudio.captions.model.WhisperSmallModelManager] after on-disk verification. */
+  private data class AttachedModel(val variant: WhisperModelVariant, val file: File)
+
+  @Volatile private var attached: AttachedModel? = null
   @Volatile private var smallValidated = false
   override val supportsEnglishTranslation: Boolean = true
   override val isOffline: Boolean = true
+
+  /**
+   * Provider identity derived from the attached model's quantization and checksum prefix, so
+   * recognition-cache keys are isolated per model variant automatically.
+   */
+  override val id: String
+    get() = attached?.let { "offline-whisper-small-${it.variant.quantTag}-${it.variant.sha256.take(8)}" }
+      ?: UNATTACHED_PROVIDER_ID
 
   private val initMutex = Mutex()
   // Protects cancellation from racing a native handle free.
@@ -52,9 +65,6 @@ class OfflineWhisperSpeechEngine(
 
   @Volatile
   private var handlePtr: Long = 0L
-
-  private val _isPrewarmed = MutableStateFlow(false)
-  val isPrewarmed: StateFlow<Boolean> get() = _isPrewarmed
 
   private val _availability = MutableStateFlow(computeAvailability())
   override val availability: StateFlow<ProviderAvailability> get() = _availability
@@ -76,16 +86,32 @@ class OfflineWhisperSpeechEngine(
 
   override suspend fun prewarm(): Boolean = smallValidated && handlePtr != 0L
 
+  /**
+   * Registers the verified model file this engine must load. Called by the model manager before
+   * [initializeVerifiedSmall]; replaces any previous attachment and resets validation state.
+   */
+  internal fun attachModel(variant: WhisperModelVariant, file: File) {
+    synchronized(pointerLock) {
+      attached = AttachedModel(variant, file)
+      smallValidated = false
+    }
+    refreshAvailability()
+  }
+
   /** Only called after repository checksum verification. A real native inference must succeed
    * before this provider becomes selectable. Silence need not yield a transcript. */
   internal suspend fun initializeVerifiedSmall() = withContext(Dispatchers.IO) {
+    val attachedNow = attached
+    check(attachedNow != null) { "No verified model attached; attach a catalogue variant before initialization." }
     val ptr = ensureHandleLoaded()
     check(ptr != 0L) { "Whisper Small could not be loaded on this device." }
     try {
       currentCoroutineContext().ensureActive()
       check(WhisperNativeBridge.nativeIsMultilingual(ptr)) { "Whisper Small model is not multilingual." }
       currentCoroutineContext().ensureActive()
-      val json = WhisperNativeBridge.nativeTranscribeEx(ptr, FloatArray(17_600), 2, "en", false, false, 0, 1, 1, null)
+      val json = WhisperNativeBridge.nativeTranscribeEx(
+        ptr, FloatArray(17_600), 2, "en", false, false, 0, 1, 1, TEMPERATURE_STRICT, null
+      )
       val parsed = org.json.JSONObject(json)
       check(parsed.has("language") && parsed.optJSONArray("segments") != null) { "Whisper Small inference returned an invalid result." }
       currentCoroutineContext().ensureActive()
@@ -98,7 +124,6 @@ class OfflineWhisperSpeechEngine(
           synchronized(pointerLock) {
             if (handlePtr == ptr) {
               handlePtr = 0L
-              _isPrewarmed.value = false
               WhisperNativeBridge.nativeFree(ptr)
             }
           }
@@ -123,10 +148,10 @@ class OfflineWhisperSpeechEngine(
 
   private suspend fun ensureHandleLoaded(): Long = initMutex.withLock {
     if (handlePtr != 0L) return@withLock handlePtr
-    if (!smallModelFile.isFile || !WhisperNativeBridge.ensureLoaded()) return@withLock 0L
-    val newPtr = WhisperNativeBridge.nativeInitFromFile(smallModelFile.absolutePath)
+    val attachedNow = attached
+    if (attachedNow == null || !attachedNow.file.isFile || !WhisperNativeBridge.ensureLoaded()) return@withLock 0L
+    val newPtr = WhisperNativeBridge.nativeInitFromFile(attachedNow.file.absolutePath)
     synchronized(pointerLock) { handlePtr = newPtr }
-    _isPrewarmed.value = newPtr != 0L
     _availability.value = if (newPtr != 0L) ProviderAvailability.Processing
       else ProviderAvailability.Failed("Failed to initialize Whisper Small on this device.")
     newPtr
@@ -263,6 +288,7 @@ class OfflineWhisperSpeechEngine(
     var processedSpeechSamples = 0
     val langSampleWeights = HashMap<String, Int>()
     var lastSliceLang = fallbackAutoLang
+    var loopRetriedWindows = 0
 
     try {
       for ((sliceIndex, slice) in slices.withIndex()) {
@@ -312,7 +338,42 @@ class OfflineWhisperSpeechEngine(
         }
         currentCoroutineContext().ensureActive()
 
-        val parsed = WhisperResultParser.parse(rawJson, chunkOffsetUs = slice.startOffsetUs)
+        var parsed = WhisperResultParser.parse(rawJson, chunkOffsetUs = slice.startOffsetUs)
+
+        // Degenerate decoder loop guard (port of the prototype's flagged retry): re-decode the
+        // slice once with fixed-temperature sampling, which breaks repetition lock-in. The
+        // retried text is only adopted when the recovery decode actually produced content.
+        if (WhisperLoopDetector.looksLooped(parsed.segments.joinToString(" ") { it.text })) {
+          loopRetriedWindows++
+          val retryStage = "Repetition detected in section ${sliceIndex + 1}/${slices.size}; re-decoding with sampling recovery…"
+          onProgress(RecognitionProgress(baseSamplesDone.toFloat() / totalSpeechSamples, allUtterances.size, retryStage))
+          val retryJson = try {
+            WhisperNativeBridge.nativeTranscribeEx(
+              handlePtr = ptr,
+              samples = sliceSamples,
+              numThreads = numThreads,
+              language = sliceLangArg,
+              translate = options.translateToEnglish,
+              wordTimestamps = options.wordTimestamps,
+              maxSegmentChars = options.maxSegmentChars,
+              beamSize = 2,
+              maxTokens = 0,
+              temperature = LOOP_RECOVERY_TEMPERATURE,
+              progressCallback = callback
+            )
+          } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            throw CaptionEngineException.RecognitionFailed(
+              "Whisper Small could not re-decode section ${sliceIndex + 1}/${slices.size}. No incomplete captions were saved.", e
+            )
+          }
+          currentCoroutineContext().ensureActive()
+          val retryParsed = WhisperResultParser.parse(retryJson, chunkOffsetUs = slice.startOffsetUs)
+          if (retryParsed.segments.isNotEmpty()) {
+            parsed = retryParsed
+          }
+        }
+
         if (parsed.language.isNotBlank()) {
           lastSliceLang = parsed.language
           if (parsed.segments.isNotEmpty()) {
@@ -361,7 +422,8 @@ class OfflineWhisperSpeechEngine(
     SpeechRecognitionResult(
       providerId = id,
       languageTag = if (options.translateToEnglish) "en" else finalLanguage,
-      utterances = allUtterances
+      utterances = allUtterances,
+      loopRetriedWindows = loopRetriedWindows
     )
   }
 
@@ -375,7 +437,12 @@ class OfflineWhisperSpeechEngine(
   }
 
   companion object {
-    const val SMALL_PROVIDER_ID = "offline-whisper-small-q5_1-ae85e4a9"
+    /** Identity before the manager attaches a verified model file. Never a selectable state. */
+    const val UNATTACHED_PROVIDER_ID = "offline-whisper-small-unattached"
+    /** Fixed sampling temperature for the loop-recovery re-decode (breaks repetition lock-in). */
+    const val LOOP_RECOVERY_TEMPERATURE = 0.6
+    /** Strict decoding used by the initialization self-inference gate. */
+    const val TEMPERATURE_STRICT = 0.0
     private const val WHISPER_RATE = 16_000
     private val SUPPORTED_LANGUAGES = setOf(
       "*", "auto",

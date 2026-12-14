@@ -123,6 +123,7 @@ class LocalWhisperAccuracyBenchmarkTest {
               handlePtr = ptr, samples = feed, numThreads = threads,
               language = fx.lang, translate = false, wordTimestamps = true,
               maxSegmentChars = 0, beamSize = cfg.beam, maxTokens = cfg.maxTokens,
+              temperature = 0.0,
               progressCallback = null
             )
             val infMs = (System.currentTimeMillis() - t0).toDouble()

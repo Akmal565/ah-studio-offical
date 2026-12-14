@@ -203,22 +203,21 @@ class AIToolsService(private val context: Context? = null) {
   /**
    * Maps a caption (file-relative start + duration) onto the project timeline through the
    * owning clip. Returns null when the caption lies outside the clip's placed window.
-   * Project position = clipStart + (fileMs - sourceStart) / speed, i.e. trims and offsets
-   * of the source clip are respected.
+   *
+   * Delegates to the single canonical core in [TimelineCaptionPlanner.mapFileSpanToTimeline];
+   * the mapping logic itself lives in exactly one place.
    */
   internal fun mapToProjectWindow(startMs: Long, durationMs: Long, window: MediaWindow?): Pair<Long, Long>? {
     if (window == null) return startMs to durationMs
-    val speed = if (window.speed > 0.05f) window.speed else 1f
-    val clipEndProject = window.clipStartMs + window.durationMs.coerceAtLeast(0L)
-    val sourceStart = window.sourceStartMs.coerceAtLeast(0L)
-    val sourceEnd = maxOf(window.sourceEndMs, sourceStart + 1L)
-    val projectStart = window.clipStartMs + ((startMs - sourceStart).toDouble() / speed).toLong()
-    val projectEnd = window.clipStartMs + ((minOf(startMs + durationMs, sourceEnd) - sourceStart).toDouble() / speed).toLong()
-    if (projectEnd - projectStart < 300L || projectEnd <= window.clipStartMs || projectStart >= clipEndProject) return null
-    val clampedStart = projectStart.coerceIn(window.clipStartMs, (clipEndProject - 300L).coerceAtLeast(window.clipStartMs))
-    val clampedEnd = projectEnd.coerceAtMost(clipEndProject)
-    if (clampedEnd - clampedStart < 300L) return null
-    return clampedStart to (clampedEnd - clampedStart)
+    return TimelineCaptionPlanner.mapFileSpanToTimeline(
+      startMs,
+      durationMs,
+      clipStartMs = window.clipStartMs,
+      sourceStartMs = window.sourceStartMs,
+      sourceEndMs = window.sourceEndMs,
+      clipDurationMs = window.durationMs,
+      speed = window.speed
+    )
   }
 
   /**
@@ -282,23 +281,26 @@ class AIToolsService(private val context: Context? = null) {
 
   /**
    * Exports subtitles as standard SRT format.
+   *
+   * Single-source-of-truth formatting lives in `SubtitleExporter` (the Auto Captions panel uses
+   * the same writer); this adapter converts timeline [TextClip]s into [SubtitleCue]s so both
+   * export paths share one implementation instead of two diverging SRT writers.
    */
   fun exportSrt(captions: List<TextClip>): String {
-    val sb = StringBuilder()
-    captions.sortedBy { it.timelineStartMs }.forEachIndexed { index, clip ->
-      sb.append("${index + 1}\n")
-      sb.append("${formatSrtTime(clip.timelineStartMs)} --> ${formatSrtTime(clip.timelineStartMs + clip.durationMs)}\n")
-      sb.append("${clip.text}\n\n")
-    }
-    return sb.toString()
-  }
-
-  private fun formatSrtTime(ms: Long): String {
-    val hours = ms / 3600000
-    val minutes = (ms % 3600000) / 60000
-    val seconds = (ms % 60000) / 1000
-    val millis = ms % 1000
-    return String.format("%02d:%02d:%02d,%03d", hours, minutes, seconds, millis)
+    val cues = captions
+      .asSequence()
+      .filter { it.text.isNotBlank() }
+      .sortedBy { it.timelineStartMs }
+      .mapIndexed { index, clip ->
+        com.ahstudio.captions.subtitle.SubtitleCue(
+          index = index + 1,
+          startUs = clip.timelineStartMs * 1_000L,
+          endUs = (clip.timelineStartMs + clip.durationMs).coerceAtLeast(clip.timelineStartMs) * 1_000L,
+          lines = clip.text.lines().map { it.trim() }.filter { it.isNotBlank() }
+        )
+      }
+      .toList()
+    return com.ahstudio.captions.subtitle.SubtitleExporter.export(cues, null, com.ahstudio.captions.subtitle.SubtitleFormat.SRT)
   }
 }
 

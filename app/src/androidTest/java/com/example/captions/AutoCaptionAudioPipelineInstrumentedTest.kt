@@ -607,7 +607,7 @@ class AutoCaptionAudioPipelineInstrumentedTest {
       speechRegions = emptyList(),
       options = RecognitionOptions(languageTag = "auto", wordTimestamps = true, sampleRateHz = 16_000),
     ) { }
-    assertEquals(com.ahstudio.captions.recognition.providers.OfflineWhisperSpeechEngine.SMALL_PROVIDER_ID, result.providerId)
+    assertEquals(graph.smallWhisper.id, result.providerId)
     assertTrue(result.languageTag.isNotBlank())
   }
 

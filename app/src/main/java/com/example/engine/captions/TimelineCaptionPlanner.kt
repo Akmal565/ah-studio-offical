@@ -431,32 +431,54 @@ object TimelineCaptionPlanner {
    * Maps a file-relative caption `[fileStartMs, fileStartMs + fileDurationMs)` onto project
    * timeline coordinates through [segment], respecting trim (`sourceStartMs..sourceEndMs`),
    * timeline placement (`timelineStartMs`), and playback `speed`.
+   *
+   * Single canonical implementation of caption -> timeline mapping: both offline pipelines
+   * (AIToolsService and the speaker path in StudioViewModel) resolve through this core, so the
+   * previously duplicated copies (300 ms vs 200 ms minimum-span rules) cannot drift apart.
    */
   fun mapFileSpanToTimeline(
     fileStartMs: Long,
     fileDurationMs: Long,
-    segment: PlannedAudioSegment
+    clipStartMs: Long,
+    sourceStartMs: Long,
+    sourceEndMs: Long,
+    clipDurationMs: Long,
+    speed: Float,
   ): Pair<Long, Long>? {
-    val speed = if (segment.speed > 0.05f) segment.speed else 1f
-    val clipEndProject = segment.timelineStartMs + segment.durationMs.coerceAtLeast(0L)
-    val sourceStart = segment.sourceStartMs.coerceAtLeast(0L)
-    val sourceEnd = (segment.sourceEndUs / 1000L).coerceAtLeast(sourceStart + 1L)
+    val safeSpeed = if (speed > 0.05f) speed else 1f
+    val clipEndProject = clipStartMs + clipDurationMs.coerceAtLeast(0L)
+    val sourceStart = sourceStartMs.coerceAtLeast(0L)
+    val sourceEnd = sourceEndMs.coerceAtLeast(sourceStart + 1L)
+    val projectStart = clipStartMs + ((fileStartMs - sourceStart).toDouble() / safeSpeed).toLong()
+    val projectEnd = clipStartMs +
+      ((min(fileStartMs + fileDurationMs, sourceEnd) - sourceStart).toDouble() / safeSpeed).toLong()
 
-    val projectStart = segment.timelineStartMs + ((fileStartMs - sourceStart).toDouble() / speed).toLong()
-    val projectEnd = segment.timelineStartMs +
-      ((min(fileStartMs + fileDurationMs, sourceEnd) - sourceStart).toDouble() / speed).toLong()
-
-    if (projectEnd - projectStart < 200L || projectEnd <= segment.timelineStartMs || projectStart >= clipEndProject) {
+    if (projectEnd - projectStart < 300L || projectEnd <= clipStartMs || projectStart >= clipEndProject) {
       return null
     }
     val clampedStart = projectStart.coerceIn(
-      segment.timelineStartMs,
-      (clipEndProject - 200L).coerceAtLeast(segment.timelineStartMs)
+      clipStartMs,
+      (clipEndProject - 300L).coerceAtLeast(clipStartMs)
     )
     val clampedEnd = projectEnd.coerceAtMost(clipEndProject)
-    if (clampedEnd - clampedStart < 200L) return null
+    if (clampedEnd - clampedStart < 300L) return null
     return clampedStart to (clampedEnd - clampedStart)
   }
+
+  /** Segment-aware overload used by verification tests and the offline pipelines. */
+  fun mapFileSpanToTimeline(
+    fileStartMs: Long,
+    fileDurationMs: Long,
+    segment: PlannedAudioSegment
+  ): Pair<Long, Long>? = mapFileSpanToTimeline(
+    fileStartMs,
+    fileDurationMs,
+    clipStartMs = segment.timelineStartMs,
+    sourceStartMs = segment.sourceStartMs,
+    sourceEndMs = segment.sourceEndUs / 1000L,
+    clipDurationMs = segment.durationMs,
+    speed = segment.speed
+  )
 
   /**
    * Resolves slight overlaps across consecutive caption clips so captions on a single track

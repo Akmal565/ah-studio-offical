@@ -691,7 +691,9 @@ class AutoCaptionsTenPointVerificationTest {
     )
 
     val romanClip = OfflineCaptionTranslator.toRomanUrduClips(listOf(nastaliqClip)).single()
-    assertEquals("Zindagi main kamyabi mehnat se milti hai", romanClip.text)
+    // "زندگی میں" is the locative postposition, so the ported context rule (from the web
+    // prototype's roman.ts) yields "mein", not the pronoun "main". Karaoke words agree.
+    assertEquals("Zindagi mein kamyabi mehnat se milti hai", romanClip.text)
     assertEquals("sans-serif", romanClip.fontFamily)
     assertEquals(nastaliqClip.words.size, romanClip.words.size)
     for (i in nastaliqClip.words.indices) {
@@ -818,9 +820,11 @@ class AutoCaptionsTenPointVerificationTest {
     val gradleSrc = resolveRepoFile("app/build.gradle.kts").readText()
     assertFalse("Build must not fetch or require a bundled Whisper model", gradleSrc.contains("FetchWhisperModelTask"))
     assertFalse(gradleSrc.contains("VerifyReleaseWhisperModelTask"))
-    val managerSrc = resolveRepoFile("app/src/main/java/com/example/captions/model/WhisperSmallModelManager.kt").readText()
-    assertTrue(managerSrc.contains("ggml-small-q5_1.bin"))
-    assertTrue(managerSrc.contains("ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"))
+    val catalogSrc = resolveRepoFile("app/src/main/java/com/example/captions/model/WhisperModelVariants.kt").readText()
+    assertTrue("Catalogue must pin the official whisper.cpp Q5_1 quantization",
+      catalogSrc.contains("ggml-small-q5_1.bin"))
+    assertTrue("Catalogue must pin the official Q5_1 SHA-256 checksum",
+      catalogSrc.contains("ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"))
     val englishOnlyHeader = ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN)
       .putInt(0x67676d6c).putInt(51_864).array()
     val parsed = WhisperModelPackageValidator.parseGgmlHeader(englishOnlyHeader)!!

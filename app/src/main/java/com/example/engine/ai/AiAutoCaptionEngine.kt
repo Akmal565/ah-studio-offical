@@ -16,13 +16,6 @@ enum class CaptionLanguage(val displayName: String, val code: String, val isRtl:
   SPANISH("Spanish (Español)", "es", false)
 }
 
-data class TranscribedSegment(
-  val startMs: Long,
-  val endMs: Long,
-  val text: String,
-  val confidence: Float = 0.95f
-)
-
 /**
  * Auto-captions use the verified Whisper Small model through native `whisper.cpp`.
  * Initial model installation requires network access.

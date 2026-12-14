@@ -41,6 +41,8 @@ data class SpeechRecognitionResult(
     val providerId: String,
     val languageTag: String,
     val utterances: List<RecognizedUtterance>,
+    /** Slices whose degenerate repetition loop needed the sampling recovery re-decode. */
+    val loopRetriedWindows: Int = 0,
 ) {
     val hasMeasuredWordTimings: Boolean get() = utterances.all { it.words != null }
 }

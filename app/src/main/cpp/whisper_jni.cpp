@@ -434,6 +434,7 @@ Java_com_ahstudio_captions_recognition_providers_WhisperNativeBridge_nativeTrans
         jint max_segment_chars,
         jint beam_size,
         jint max_tokens_limit,
+        jdouble temperature,
         jobject progress_callback) {
     if (handle_ptr == 0L || samples_java == nullptr) {
         jclass error_class = env->FindClass("java/lang/IllegalStateException");
@@ -514,9 +515,16 @@ Java_com_ahstudio_captions_recognition_providers_WhisperNativeBridge_nativeTrans
     params.print_special = false;
     params.suppress_blank = true;
     params.suppress_non_speech_tokens = true;
-    // Keep the upstream fallback ladder and no-speech threshold as the baseline.
-    params.temperature = 0.0f;
-    params.temperature_inc = 0.2f;
+    // Keep the upstream fallback ladder and no-speech threshold as the baseline. A temperature
+    // > 0 (loop-recovery re-decode) pins fixed-temperature sampling instead of the ladder,
+    // which breaks degenerate repetition lock-in for that slice only.
+    if (temperature > 0.0) {
+        params.temperature = static_cast<float>(std::min(1.0, std::max(0.0, static_cast<double>(temperature))));
+        params.temperature_inc = 0.0f;
+    } else {
+        params.temperature = 0.0f;
+        params.temperature_inc = 0.2f;
+    }
     params.no_speech_thold = 0.6f;
     params.entropy_thold = 2.4f;
     // 96 (legacy) silently TRUNCATED dense speech slices: a 20s island needs far more than 96
@@ -702,7 +710,7 @@ Java_com_ahstudio_captions_recognition_providers_WhisperNativeBridge_nativeTrans
     return Java_com_ahstudio_captions_recognition_providers_WhisperNativeBridge_nativeTranscribeEx(
             env, clazz, handle_ptr, samples_java, num_threads, language_java, translate,
             word_timestamps, max_segment_chars, /*beam_size=*/5, /*max_tokens_limit=*/0,
-            progress_callback);
+            /*temperature=*/0.0, progress_callback);
 }
 
 } // extern "C"

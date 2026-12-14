@@ -88,6 +88,8 @@ data class RunDiagnostics(
     val isSilent: Boolean = false,
     /** Container audio codec reported by the extractor probe, e.g. `audio/mp4a-latm`. */
     val sourceMimeType: String? = null,
+    /** Speech slices that needed the sampling recovery re-decode to break a repetition loop. */
+    val loopRetriedWindows: Int = 0,
 )
 
     private val _lastRunDiagnostics = MutableStateFlow<RunDiagnostics?>(null)
@@ -518,6 +520,10 @@ data class RunDiagnostics(
             runWarnings += "Audio is silent (peak ${"%.5f".format(quality.peak)}): the clip's audio track decoded " +
                 "${"%.1f".format(quality.durationUs / 1_000_000f)}s but contains no audible signal — captions may be empty."
         }
+        if (result.loopRetriedWindows > 0) {
+            runWarnings += "${result.loopRetriedWindows} section(s) repeated the same words, so they were re-decoded " +
+                "with sampling recovery; review those captions before publishing."
+        }
 
         val project = CaptionProject(
             id = UUID.randomUUID().toString(),
@@ -542,6 +548,7 @@ data class RunDiagnostics(
             rms = quality.rms,
             isSilent = quality.isSilent,
             sourceMimeType = info.mimeType,
+            loopRetriedWindows = result.loopRetriedWindows,
         )
 
         onState(CaptionGenerationState.Completed(project, runWarnings))

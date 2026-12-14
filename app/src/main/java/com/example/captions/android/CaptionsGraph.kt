@@ -25,9 +25,9 @@ object CaptionsGraph {
 class CaptionsGraphHolder(context: Context) {
     val extractor = AndroidAudioExtractor(context)
     val cache = RecognitionCache(File(context.filesDir, "rec_cache"))
-    private val smallFile = File(context.noBackupFilesDir, "captions/models/${WhisperSmallModelManager.MODEL_FILE_NAME}")
-    val smallWhisper = OfflineWhisperSpeechEngine(smallFile)
-    val smallModelManager = WhisperSmallModelManager(context, smallWhisper, smallFile)
+    private val modelDir = File(context.noBackupFilesDir, "captions/models")
+    val smallWhisper = OfflineWhisperSpeechEngine()
+    val smallModelManager = WhisperSmallModelManager(context, smallWhisper, modelDir)
     // There is no recognition fallback: every caption entry point uses verified Whisper Small.
     val registry = SpeechRecognitionProviderRegistry(listOf(smallWhisper))
     val diarizer = MfccDiarizationEngine()

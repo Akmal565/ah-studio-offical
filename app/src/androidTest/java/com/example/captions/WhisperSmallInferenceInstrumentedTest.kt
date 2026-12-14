@@ -2,7 +2,7 @@ package com.example.captions
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.ahstudio.captions.model.WhisperSmallModelManager
+import com.ahstudio.captions.model.WhisperModelCatalog
 import com.ahstudio.captions.android.CaptionsGraph
 import com.ahstudio.captions.recognition.RecognitionOptions
 import com.ahstudio.captions.recognition.providers.WhisperModelPackageValidator
@@ -38,27 +38,38 @@ class WhisperSmallInferenceInstrumentedTest {
 
   @Test fun verifiedSmallRunsEnglishUrduAndMixedAudio() = runBlocking {
     val target = InstrumentationRegistry.getInstrumentation().targetContext
-    val file = File(target.noBackupFilesDir, "captions/models/${WhisperSmallModelManager.MODEL_FILE_NAME}")
+    val modelDir = File(target.noBackupFilesDir, "captions/models")
+    // Any catalogue variant counts: the manager downloads the light default on fresh installs.
+    val staged = WhisperModelCatalog.ALL.firstOrNull { File(modelDir, it.fileName).isFile }
     // CI may provision the same pinned weights in external app storage. This does not test the
     // production downloader; it enables a real JNI/manager test without depending on the CDN.
-    val fixture = target.getExternalFilesDir(null)?.let { File(it, "models/${WhisperSmallModelManager.MODEL_FILE_NAME}") }
-    assumeTrue("Install Whisper Small or provision the real Small fixture before running this device test", file.isFile || fixture?.isFile == true)
-    if (!file.isFile) {
+    val fixtureVariant = WhisperModelCatalog.ALL.firstOrNull { v ->
+      target.getExternalFilesDir(null)?.let { File(it, "models/${v.fileName}").isFile } == true
+    }
+    assumeTrue(
+      "Install Whisper Small or provision a real Small fixture before running this device test",
+      staged != null || fixtureVariant != null
+    )
+    if (staged == null && fixtureVariant != null) {
+      val fixture = File(target.getExternalFilesDir(null), "models/${fixtureVariant.fileName}")
       val fixtureCheck = WhisperModelPackageValidator.verifyProductionModelFile(
-        fixture!!, WhisperSmallModelManager.MODEL_BYTES, WhisperSmallModelManager.MODEL_SHA256
+        fixture, fixtureVariant.bytes, fixtureVariant.sha256
       )
-      assertTrue("Provisioned fixture must match the pinned Small model", fixtureCheck.isValidWhisperSmallQ51)
-      check(file.parentFile?.let { it.isDirectory || it.mkdirs() } == true)
-      val partial = File(file.parentFile, file.name + ".test-part")
+      assertTrue("Provisioned fixture must match its pinned catalogue entry", fixtureCheck.isValidProductionMultilingualModel)
+      check(modelDir.isDirectory || modelDir.mkdirs())
+      val partial = File(modelDir, fixtureVariant.fileName + ".test-part")
       try {
         fixture.copyTo(partial, overwrite = true)
-        check(partial.renameTo(file)) { "Could not install test fixture" }
+        check(partial.renameTo(File(modelDir, fixtureVariant.fileName))) { "Could not install test fixture" }
       } finally { partial.delete() }
     }
     val verification = WhisperModelPackageValidator.verifyProductionModelFile(
-      file, WhisperSmallModelManager.MODEL_BYTES, WhisperSmallModelManager.MODEL_SHA256
+      File(modelDir, (staged ?: fixtureVariant!!).fileName),
+      (staged ?: fixtureVariant!!).bytes,
+      (staged ?: fixtureVariant!!).sha256
     )
-    assertTrue("Device Small model must have the pinned SHA-256 and multilingual header", verification.isValidWhisperSmallQ51)
+    assertTrue("Device Small model must have the pinned SHA-256 and multilingual header",
+      WhisperModelPackageValidator.isValidWhisperSmallVariant(verification, (staged ?: fixtureVariant!!).quantTag))
     val graph = CaptionsGraph.get(target)
     graph.awaitSmallReady() // Manager verifies, loads and runs real native silence inference before READY.
     val engine = graph.smallWhisper

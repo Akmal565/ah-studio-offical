@@ -48,14 +48,18 @@ object OfflineCaptionTranslator {
 
   /**
    * Converts a batch of [TextClip]s into Roman Urdu completely offline, preserving exact
-   * per-word [com.example.domain.model.WordTiming] start/duration spans.
+   * per-word [com.example.domain.model.WordTiming] start/duration spans. Each word is
+   * transliterated with the same neighbour context the full text uses, so the clip text and
+   * its karaoke words always agree (e.g. `main` vs `mein` is decided from identical evidence).
    */
   fun toRomanUrduClips(clips: List<TextClip>): List<TextClip> {
     return clips.map { clip ->
-      val convertedText = toRomanUrdu(clip.text)
-      val convertedWords = clip.words.map { w ->
-        w.copy(word = toRomanUrdu(w.word))
+      val convertedWords = clip.words.mapIndexed { i, w ->
+        val prevNorm = neighbourNorm(clip.words.getOrNull(i - 1)?.word)
+        val nextNorm = neighbourNorm(clip.words.getOrNull(i + 1)?.word)
+        w.copy(word = toRomanUrdu(w.word, prevNorm, nextNorm, sentenceStart = i == 0))
       }
+      val convertedText = toRomanUrdu(clip.text)
       clip.copy(
         text = convertedText,
         words = convertedWords,
@@ -72,11 +76,25 @@ object OfflineCaptionTranslator {
     }
   }
 
+  private fun neighbourNorm(word: String?): String? {
+    if (word == null) return null
+    val core = word.trim()
+    if (!containsArabicOrUrduScript(core)) return null
+    return stripDiacritics(core)
+  }
+
   /**
    * Converts Nastaliq/Naskh Urdu (`اردو`) or Devanagari Hindi (`हिन्दी`) text into natural
-   * Pakistani Roman Urdu. Leaves existing Latin words untouched.
+   * Pakistani Roman Urdu. Leaves existing Latin words untouched. Neighbour context (when
+   * available) disambiguates the `میں` pronoun (`main`) from the locative postposition
+   * (`mein`) — the same deterministic rule the web prototype ships in `roman.ts`.
    */
-  fun toRomanUrdu(input: String): String {
+  fun toRomanUrdu(
+    input: String,
+    prevNeighbourNorm: String? = null,
+    nextNeighbourNorm: String? = null,
+    sentenceStart: Boolean = true,
+  ): String {
     if (input.isBlank()) return input
     var working = input
     for ((phrase, replacement) in MULTI_WORD_IDIOMS) {
@@ -86,14 +104,25 @@ object OfflineCaptionTranslator {
     }
 
     val tokens = tokenizePreservingSpaces(working)
+    // Normalized Urdu cores of every NON-whitespace token drive the shared `main/mein`
+    // context rule. tokenizePreservingSpaces keeps whitespace runs as tokens, so neighbour
+    // lookups must skip them, or every mid-sentence word would see a null neighbour.
+    val wordIndices = ArrayList<Int>(tokens.size)
+    for ((i, tok) in tokens.withIndex()) {
+      if (!tok.all { it.isWhitespace() }) wordIndices += i
+    }
+    val norms = wordIndices.map { i -> neighbourNorm(tokens[i]) ?: "" }
     val sb = StringBuilder(working.length + 16)
-    var capitalizeNext = true
-    for (tok in tokens) {
+    var capitalizeNext = sentenceStart
+    for ((i, tok) in tokens.withIndex()) {
       if (tok.all { it.isWhitespace() }) {
         sb.append(tok)
         continue
       }
-      val converted = transliterateWordWithPunctuation(tok, capitalizeNext)
+      val wordPos = java.util.Collections.binarySearch(wordIndices, i)
+      val prevNorm = norms.getOrNull(wordPos - 1)?.takeIf { it.isNotEmpty() } ?: prevNeighbourNorm
+      val nextNorm = norms.getOrNull(wordPos + 1)?.takeIf { it.isNotEmpty() } ?: nextNeighbourNorm
+      val converted = transliterateWordWithPunctuation(tok, capitalizeNext, prevNorm, nextNorm)
       sb.append(converted)
       val lastChar = converted.lastOrNull()
       if (lastChar == '.' || lastChar == '!' || lastChar == '?' || lastChar == '\n') {
@@ -122,7 +151,12 @@ object OfflineCaptionTranslator {
     return result
   }
 
-  private fun transliterateWordWithPunctuation(rawToken: String, capitalize: Boolean): String {
+  private fun transliterateWordWithPunctuation(
+    rawToken: String,
+    capitalize: Boolean,
+    prevNeighbourNorm: String? = null,
+    nextNeighbourNorm: String? = null,
+  ): String {
     // Normalize Urdu/Arabic/Hindi punctuation first
     val punctNormalized = StringBuilder(rawToken.length)
     for (ch in rawToken) {
@@ -149,6 +183,13 @@ object OfflineCaptionTranslator {
 
     val strippedCore = stripDiacritics(core)
     val romanCore = when {
+      // The `میں` pronoun/postposition split follows the prototype's deterministic context
+      // rule: sentence start, a preceding connective, or a following verb/particle form
+      // yields `main`; after a noun inside a phrase it is the locative `mein`.
+      strippedCore == "میں" &&
+        (prevNeighbourNorm == null || MEIN_PREV_PRONOUN_CONTEXT.contains(prevNeighbourNorm)) -> "main"
+      strippedCore == "میں" && MEIN_NEXT_PRONOUN_CONTEXT.contains(nextNeighbourNorm) -> "main"
+      strippedCore == "میں" -> "mein"
       URDU_LEXICON.containsKey(strippedCore) -> URDU_LEXICON.getValue(strippedCore)
       HINDI_LEXICON.containsKey(core) -> HINDI_LEXICON.getValue(core)
       containsArabicOrUrduScript(strippedCore) -> transliterateUrduPhonetic(strippedCore)
@@ -303,6 +344,18 @@ object OfflineCaptionTranslator {
     if (s.length <= 2) return s
     return s.replace("aaa", "aa").replace("iii", "ii").replace("ooo", "oo")
   }
+
+  /**
+   * Context sets for the `میں` pronoun (`main`) vs locative postposition (`mein`) rule,
+   * ported from the web prototype's `roman.ts` (PREV_PRONOUN_CONTEXT / NEXT_PRONOUN_CONTEXT).
+   * Keys are plain Urdu words; lookups use the same [stripDiacritics] normalization.
+   */
+  private val MEIN_PREV_PRONOUN_CONTEXT: Set<String> = setOf(
+    "اور", "تو", "کہ", "جب", "اگر", "لیکن", "پھر", "آج", "کل", "اب", "ابھی", "مگر", "کیونکہ", "تب", "جی", "ہاں", "نہیں"
+  )
+  private val MEIN_NEXT_PRONOUN_CONTEXT: Set<String> = setOf(
+    "ہوں", "نے", "گا", "گی", "تھا", "تھی", "کل", "آج", "نہیں", "بھی", "کبھی", "ابھی", "اب", "پھر", "تو", "کو", "جا", "کر", "آ", "کہتا", "کہتی", "کرتا", "کرتی", "جاتا", "جاتی", "دیکھ", "چاہتا", "چاہتی", "کیا", "سمجھ", "سن", "رہا", "رہی", "سکتا", "سکتی", "چل", "لے", "دے"
+  )
 
   private val MULTI_WORD_IDIOMS = listOf(
     "السلام علیکم" to "Assalam o Alaikum",
@@ -517,7 +570,29 @@ object OfflineCaptionTranslator {
     "درست" to "durust",
     "مکمل" to "mukammal",
     "فوری" to "fauri",
-    "بغیر" to "baghair"
+    "بغیر" to "baghair",
+    // Present-progressive and future forms the phonetic path renders awkwardly
+    // (رہا without context would surface as "rha"; کروں as "kron").
+    "رہا" to "raha",
+    "رہی" to "rahi",
+    "رہے" to "rahe",
+    "رہو" to "raho",
+    "کروں" to "karoon",
+    "کرو" to "karo",
+    "کرے" to "kare",
+    // Pakistani place names: proper nouns keep their standard English spellings.
+    "لاہور" to "Lahore",
+    "کراچی" to "Karachi",
+    "اسلام آباد" to "Islamabad",
+    "پشاور" to "Peshawar",
+    "ملتان" to "Multan",
+    "فیصل آباد" to "Faisalabad",
+    "راولپنڈی" to "Rawalpindi",
+    "کوئٹہ" to "Quetta",
+    "پاکستان" to "Pakistan",
+    "پنجاب" to "Punjab",
+    "سندھ" to "Sindh",
+    "بلوچستان" to "Balochistan"
   )
 
   private val HINDI_LEXICON: Map<String, String> = mapOf(

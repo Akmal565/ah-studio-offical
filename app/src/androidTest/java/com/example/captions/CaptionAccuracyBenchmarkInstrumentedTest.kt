@@ -194,6 +194,7 @@ class CaptionAccuracyBenchmarkInstrumentedTest {
               maxSegmentChars = 0,
               beamSize = config.beamSize,
               maxTokens = config.maxTokens,
+              temperature = 0.0,
               progressCallback = null
             )
             val infMs = (System.currentTimeMillis() - t0).toDouble()

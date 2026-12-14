@@ -92,8 +92,10 @@ object WhisperNativeBridge {
    * alternative decoding configurations on the SAME model and audio:
    * - [beamSize] > 1 selects whisper.cpp beam search with that width; 1 = legacy greedy.
    * - [maxTokens] caps decoded tokens per slice; 0 = no limit (the production default).
-   * All quality guards (entropy / logprob / no-speech thresholds, temperature fallback,
-   * script filters, artifact filters) stay active in both modes.
+   * - [temperature] > 0 pins fixed-temperature sampling for that slice (used by the loop
+   *   recovery re-decode); 0.0 keeps the production fallback ladder (0.0 -> +0.2 steps).
+   * All quality guards (entropy / logprob / no-speech thresholds, script filters, artifact
+   * filters) stay active in every mode.
    */
   @JvmStatic
   external fun nativeTranscribeEx(
@@ -106,6 +108,7 @@ object WhisperNativeBridge {
     maxSegmentChars: Int,
     beamSize: Int,
     maxTokens: Int,
+    temperature: Double,
     progressCallback: WhisperProgressCallback?
   ): String
 }
@@ -384,8 +387,12 @@ object WhisperModelPackageValidator {
   const val EXPECTED_MULTILINGUAL_VOCAB_SIZE = 51_865
   // GGML stores quantization version * 1000 + file type; whisper.cpp decodes it likewise.
   const val Q5_1_FTYPE = 9
+  const val Q4_0_FTYPE = 2
   const val GGML_QUANT_VERSION_FACTOR = 1000
   const val GGML_MAGIC_LE = 0x67676d6c
+
+  /** Quantization tags accepted for the production multilingual Whisper Small model. */
+  private val SUPPORTED_QUANT_FTYPES = mapOf("q4_0" to Q4_0_FTYPE, "q5_1" to Q5_1_FTYPE)
 
   data class GgmlWhisperHeader(
     val magic: Int,
@@ -424,10 +431,22 @@ object WhisperModelPackageValidator {
 
     /** SHA/size are checked independently; never accept another model merely on its header. */
     val isValidWhisperSmallQ51: Boolean
-      get() = isValidProductionMultilingualModel && header != null &&
-        header.nAudioLayer == 12 && header.nTextLayer == 12 &&
-        header.ftype % GGML_QUANT_VERSION_FACTOR == Q5_1_FTYPE &&
-        header.ftype / GGML_QUANT_VERSION_FACTOR in 1..2
+      get() = isValidWhisperSmallVariant(this, "q5_1")
+  }
+
+  /**
+   * Variant-aware acceptance: size/SHA match the pinned [quantTag] entry (checked independently
+   * by the caller), the GGML header decodes, the model is the multilingual Whisper Small
+   * architecture (12 audio + 12 text layers) and the quantization type matches the catalogue
+   * tag exactly.
+   */
+  fun isValidWhisperSmallVariant(verification: ModelFileVerification, quantTag: String): Boolean {
+    val expectedFtype = SUPPORTED_QUANT_FTYPES[quantTag] ?: return false
+    val header = verification.header ?: return false
+    return verification.isValidProductionMultilingualModel &&
+      header.nAudioLayer == 12 && header.nTextLayer == 12 &&
+      header.ftype % GGML_QUANT_VERSION_FACTOR == expectedFtype &&
+      header.ftype / GGML_QUANT_VERSION_FACTOR in 1..2
   }
 
   fun computeSha256Hex(stream: java.io.InputStream): String {

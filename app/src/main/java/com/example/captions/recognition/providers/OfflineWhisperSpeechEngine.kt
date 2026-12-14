@@ -99,18 +99,24 @@ class OfflineWhisperSpeechEngine : PcmSpeechRecognitionEngine {
   }
 
   /** Only called after repository checksum verification. A real native inference must succeed
-   * before this provider becomes selectable. Silence need not yield a transcript. */
-  internal suspend fun initializeVerifiedSmall() = withContext(Dispatchers.IO) {
+   * before this provider becomes selectable. Silence need not yield a transcript.
+   * [onStep] reports the model-load sub-phases so the install screen shows real work instead of
+   * a silent multi-second wait between "downloaded" and "ready". */
+  internal suspend fun initializeVerifiedSmall(onStep: (String) -> Unit = {}) = withContext(Dispatchers.IO) {
     val attachedNow = attached
     check(attachedNow != null) { "No verified model attached; attach a catalogue variant before initialization." }
+    onStep("Loading Whisper Small model into memory…")
     val ptr = ensureHandleLoaded()
     check(ptr != 0L) { "Whisper Small could not be loaded on this device." }
     try {
       currentCoroutineContext().ensureActive()
       check(WhisperNativeBridge.nativeIsMultilingual(ptr)) { "Whisper Small model is not multilingual." }
       currentCoroutineContext().ensureActive()
+      onStep("Warming up on-device inference…")
+      // Warmup inference on the real thread budget (the fixed 2-thread call left the gate
+      // noticeably slower than production runs on big.LITTLE devices).
       val json = WhisperNativeBridge.nativeTranscribeEx(
-        ptr, FloatArray(17_600), 2, "en", false, false, 0, 1, 1, TEMPERATURE_STRICT, null
+        ptr, FloatArray(17_600), optimalWhisperThreads(), "en", false, false, 0, 1, 1, TEMPERATURE_STRICT, null
       )
       val parsed = org.json.JSONObject(json)
       check(parsed.has("language") && parsed.optJSONArray("segments") != null) { "Whisper Small inference returned an invalid result." }

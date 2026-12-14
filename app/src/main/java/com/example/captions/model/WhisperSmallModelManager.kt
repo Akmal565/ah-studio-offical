@@ -104,7 +104,14 @@ class WhisperSmallModelManager(
           publish(State(phase = Phase.CHECKING, downloaded = 0, total = variant.bytes,
             message = "Preparing ${variant.displayName}…"))
           val checker: (File) -> Boolean = { file ->
-            publish(_state.value.copy(phase = Phase.VERIFYING, bytesPerSecond = 0.0))
+            publish(
+              State(
+                phase = Phase.VERIFYING,
+                downloaded = file.length().coerceAtMost(variant.bytes),
+                total = variant.bytes,
+                message = "Verifying model integrity (SHA-256)…"
+              )
+            )
             verifyVariant(file, variant)
           }
           val partial = File(modelDir, variant.fileName + ".part")
@@ -141,8 +148,19 @@ class WhisperSmallModelManager(
         }
 
         currentCoroutineContext().ensureActive()
-        publish(State(Phase.INITIALIZING, variant.bytes, variant.bytes, message = "Loading model and checking native inference…"))
-        engine.initializeVerifiedSmall()
+        publish(
+          State(
+            Phase.INITIALIZING,
+            variant.bytes,
+            variant.bytes,
+            message = "Loading Whisper Small model…"
+          )
+        )
+        engine.initializeVerifiedSmall { step ->
+          // Sub-phase updates (memory load -> warmup inference) keep the install screen honest
+          // during the multi-second native init; the panel already renders state.message.
+          publish(_state.value.copy(phase = Phase.INITIALIZING, message = step))
+        }
         currentCoroutineContext().ensureActive()
         publish(State(Phase.READY, variant.bytes, variant.bytes, message = "${variant.displayName} is ready."))
       } catch (e: CancellationException) {

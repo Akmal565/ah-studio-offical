@@ -29,12 +29,21 @@ import com.ahstudio.captions.speaker.SingleSpeakerDiarizationEngine
 import com.ahstudio.captions.speaker.SpeakerDiarizationEngine
 import com.ahstudio.captions.timing.CaptionTimingEngine
 import com.ahstudio.captions.transcript.TranscriptEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.max
 import kotlin.math.min
 
@@ -43,7 +52,8 @@ sealed class CaptionGenerationState {
     data class ExtractingAudio(val progress: Float) : CaptionGenerationState()
     data class Transcribing(val progress: Float, val providerId: String, val stage: String = "") : CaptionGenerationState()
     data class Diarizing(val progress: Float) : CaptionGenerationState()
-    data class Segmenting(val clipCount: Int) : CaptionGenerationState()
+    /** [progress] carries the unified journey fraction so UI layers can pass it through 1:1. */
+    data class Segmenting(val clipCount: Int, val progress: Float = CaptionProgressRail.SEGMENT_END - 0.02f) : CaptionGenerationState()
     data class Completed(val project: CaptionProject, val warnings: List<String>) : CaptionGenerationState()
     data class Failed(val error: Throwable) : CaptionGenerationState()
 }
@@ -64,6 +74,7 @@ class AutoCaptionEngine(
     private val extractor: com.ahstudio.captions.audio.AudioExtractor,
     private val diarizer: SpeakerDiarizationEngine,
     private val cache: com.ahstudio.captions.cache.RecognitionCache? = null,
+    private val railFactory: () -> CaptionProgressRail = { CaptionProgressRail() },
 ) {
 
     /**
@@ -94,12 +105,56 @@ data class RunDiagnostics(
 
     private val _lastRunDiagnostics = MutableStateFlow<RunDiagnostics?>(null)
     val lastRunDiagnostics: StateFlow<RunDiagnostics?> get() = _lastRunDiagnostics
+    /**
+     * Runs one caption journey behind a single monotonic [CaptionProgressRail]. The rail is the
+     * ONLY thing UI layers should render: it receives the real pipeline events below and turns
+     * them into a smooth, ordered 0→1 climb (no phase teleports, no multi-minute dead stalls).
+     * A ticker coroutine forwards the rail's smoothed value even when the native inference thread
+     * is silent for minutes, bounded by each phase's real ceiling.
+     */
     suspend fun generate(
         mediaUri: android.net.Uri,
         options: AutoCaptionOptions,
         onState: (CaptionGenerationState) -> Unit,
     ): CaptionProject {
-        onState(CaptionGenerationState.ExtractingAudio(0f))
+        val rail = railFactory()
+        val phaseFactory = AtomicReference<((Float, String) -> CaptionGenerationState)?>()
+        val railActive = AtomicBoolean(true)
+        val railSink: (Float, String) -> Unit = { fraction, stage ->
+            if (railActive.get()) {
+                phaseFactory.get()?.let { rebuild -> onState(rebuild(fraction, stage)) }
+            }
+        }
+        // The ticker is intentionally DETACHED from the caller's coroutine: generate() must finish
+        // synchronously when the pipeline itself never suspends (the unit-test harness contract),
+        // and a coroutineScope child would keep it waiting for the poll loop. The active flag plus
+        // cancel() stop the loop right after the run ends, so no stale emission can escape.
+        val tickerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        tickerScope.launch {
+            while (railActive.get()) {
+                rail.poll(railSink)
+                delay(RAIL_POLL_INTERVAL_MS)
+            }
+        }
+        try {
+            return runGeneration(mediaUri, options, onState, rail, phaseFactory)
+        } finally {
+            railActive.set(false)
+            tickerScope.cancel()
+        }
+    }
+
+    private suspend fun runGeneration(
+        mediaUri: android.net.Uri,
+        options: AutoCaptionOptions,
+        onState: (CaptionGenerationState) -> Unit,
+        rail: CaptionProgressRail,
+        phaseFactory: AtomicReference<((Float, String) -> CaptionGenerationState)?>,
+    ): CaptionProject {
+        phaseFactory.set { fraction, _ -> CaptionGenerationState.ExtractingAudio(fraction) }
+        rail.emitReal(0f, "Extracting clip audio…", CaptionProgressRail.EXTRACTION_END) { f, s ->
+            onState(CaptionGenerationState.ExtractingAudio(f))
+        }
 
         // Provider selection + live availability check come FIRST so unavailable engines fail fast.
         val engine = registry.select(options.preferredProviderId, options.languageTag)
@@ -202,6 +257,12 @@ data class RunDiagnostics(
             val allGlobalRegions = ArrayList<SpeechRegion>()
             var epochCount = 0
             var windowDecodedSamples = 0L
+            // Real decode position denominator for the whole requested window (all epochs).
+            val decodeTotalSamples = if (windowDurationUs > 0L) {
+                (windowDurationUs * targetRate) / 1_000_000L
+            } else {
+                0L
+            }
 
             suspend fun flushEpoch(splitSamples: Int, isFinalEpoch: Boolean) {
                 if (splitSamples <= 0) return
@@ -248,7 +309,17 @@ data class RunDiagnostics(
                     val spanProgress = if (windowDurationUs > 0L) {
                         (epochDurUs.toFloat() / windowDurationUs.toFloat()).coerceIn(0.01f, 1f)
                     } else 1f
-                    onState(CaptionGenerationState.Transcribing(baseProgress, engine.id))
+                    // Transcription occupies one continuous band of the unified journey; the
+                    // epoch's own span maps inside it so multi-epoch runs climb in order.
+                    phaseFactory.set { fraction, stage ->
+                        CaptionGenerationState.Transcribing(fraction, engine.id, stage)
+                    }
+                    val bandCeiling = CaptionProgressRail.transcribeBand(baseProgress + spanProgress)
+                    rail.emitReal(
+                        CaptionProgressRail.transcribeBand(baseProgress),
+                        "Preparing transcription…",
+                        bandCeiling,
+                    ) { f, s -> onState(CaptionGenerationState.Transcribing(f, engine.id, s)) }
 
                     val epochRes = if (engine is PcmSpeechRecognitionEngine) {
                         engine.transcribePreloadedPcm(
@@ -257,24 +328,20 @@ data class RunDiagnostics(
                             speechRegions = inEpochRegions,
                             options = recOpts,
                         ) { p ->
-                            onState(
-                                CaptionGenerationState.Transcribing(
-                                    (baseProgress + p.fraction * spanProgress).coerceIn(0f, 1f),
-                                    engine.id,
-                                    p.stage
-                                )
-                            )
+                            rail.emitReal(
+                                CaptionProgressRail.transcribeBand(baseProgress + p.fraction * spanProgress),
+                                p.stage,
+                                bandCeiling,
+                            ) { f, s -> onState(CaptionGenerationState.Transcribing(f, engine.id, s)) }
                         }
                     } else {
                         val singleChunkFlow = flowOf(AudioChunk(slice, 0L, targetRate))
                         engine.transcribe(SpeechSource.Pcm(targetRate, singleChunkFlow), recOpts) { p ->
-                            onState(
-                                CaptionGenerationState.Transcribing(
-                                    (baseProgress + p.fraction * spanProgress).coerceIn(0f, 1f),
-                                    engine.id,
-                                    p.stage
-                                )
-                            )
+                            rail.emitReal(
+                                CaptionProgressRail.transcribeBand(baseProgress + p.fraction * spanProgress),
+                                p.stage,
+                                bandCeiling,
+                            ) { f, s -> onState(CaptionGenerationState.Transcribing(f, engine.id, s)) }
                         }
                     }
                     if (epochRes.languageTag.isNotBlank() && epochRes.languageTag != "auto") {
@@ -372,24 +439,35 @@ data class RunDiagnostics(
                         windowDecodedSamples += subLen
                         offset += subLen
 
-                        if (windowDurationUs > 0L && epochCount == 0) {
+                        if (decodeTotalSamples > 0L) {
+                            // Reported for EVERY epoch (the old epochCount==0 gate left the bar
+                            // dead during the decode of epoch 2+ between transcriptions).
                             val decodedUs = (windowDecodedSamples * 1_000_000L) / targetRate
-                            onState(
-                                CaptionGenerationState.ExtractingAudio(
-                                    (decodedUs.toFloat() / windowDurationUs.toFloat()).coerceIn(0f, 1f)
-                                )
-                            )
+                            val decodeFrac = (decodedUs.toFloat() / windowDurationUs.toFloat()).coerceIn(0f, 0.99f)
+                            rail.emitReal(
+                                CaptionProgressRail.EXTRACTION_END * decodeFrac,
+                                "Decoding clip audio…",
+                                CaptionProgressRail.EXTRACTION_END,
+                            ) { f, _ -> onState(CaptionGenerationState.ExtractingAudio(f)) }
                         }
                     }
                 }
 
                 if (epochLen > 0) {
-                    if (epochCount == 0) {
-                        onState(CaptionGenerationState.ExtractingAudio(1f))
-                    }
+                    rail.emitReal(
+                        CaptionProgressRail.EXTRACTION_END,
+                        "Decoding clip audio…",
+                        CaptionProgressRail.EXTRACTION_END,
+                        boundary = true,
+                    ) { f, _ -> onState(CaptionGenerationState.ExtractingAudio(f)) }
                     flushEpoch(epochLen, isFinalEpoch = true)
                 } else {
-                    onState(CaptionGenerationState.ExtractingAudio(1f))
+                    rail.emitReal(
+                        CaptionProgressRail.EXTRACTION_END,
+                        "Decoding clip audio…",
+                        CaptionProgressRail.EXTRACTION_END,
+                        boundary = true,
+                    ) { f, _ -> onState(CaptionGenerationState.ExtractingAudio(f)) }
                 }
                 totalDecodedSamples += windowDecodedSamples
                 return windowDecodedSamples > 0L
@@ -411,7 +489,10 @@ data class RunDiagnostics(
                 // to be restricted to startUs > 0, which left the common full-clip case (start = 0)
                 // completing "successfully" with zero decoded audio and zero words.
                 usedFullWindowFallback = true
-                onState(CaptionGenerationState.ExtractingAudio(0f))
+                phaseFactory.set { fraction, _ -> CaptionGenerationState.ExtractingAudio(fraction) }
+                rail.restart(CaptionProgressRail.EXTRACTION_END, "Re-extracting full clip audio…") { f, _ ->
+                    onState(CaptionGenerationState.ExtractingAudio(f))
+                }
                 try {
                     decodeWindowIntoEpochs(0L, Long.MAX_VALUE)
                 } catch (e: CaptionEngineException.AudioExtraction) {
@@ -454,7 +535,12 @@ data class RunDiagnostics(
                 languageTag = finalLang,
                 utterances = streamedUtterances,
             )
-            onState(CaptionGenerationState.Transcribing(1f, engine.id))
+            rail.emitReal(
+                CaptionProgressRail.TRANSCRIBE_END,
+                "Transcription complete",
+                CaptionProgressRail.TRANSCRIBE_END,
+                boundary = true,
+            ) { f, s -> onState(CaptionGenerationState.Transcribing(f, engine.id, s)) }
             cache?.put(
                 uri = mediaUri,
                 languageTag = options.languageTag,
@@ -472,18 +558,29 @@ data class RunDiagnostics(
         val (taggedWords, speakers) = if (!options.detectSpeakers || allWords.isEmpty()) {
             SingleSpeakerDiarizationEngine().assignSpeakers(allWords, null)
         } else {
-            onState(CaptionGenerationState.Diarizing(0.2f))
+            phaseFactory.set { fraction, _ -> CaptionGenerationState.Diarizing(fraction) }
+            rail.emitReal(0.945f, "Detecting speakers…", CaptionProgressRail.DIARIZE_END, boundary = true) { f, _ ->
+                onState(CaptionGenerationState.Diarizing(f))
+            }
             val diarized = if (diarizer is MfccDiarizationEngine) {
                 diarizer.assignSpeakersFromEmbeddings(allWords, regionEmbeddings)
             } else {
                 val singleChunkFlow = flowOf(AudioChunk(singleEpochPcm, 0L, 16_000))
                 diarizer.assignSpeakers(allWords, SpeechSource.Pcm(16_000, singleChunkFlow))
             }
-            onState(CaptionGenerationState.Diarizing(1f))
+            rail.emitReal(
+                CaptionProgressRail.DIARIZE_END,
+                "Speakers detected",
+                CaptionProgressRail.DIARIZE_END,
+                boundary = true,
+            ) { f, _ -> onState(CaptionGenerationState.Diarizing(f)) }
             diarized
         }
 
-        onState(CaptionGenerationState.Segmenting(taggedWords.size))
+        phaseFactory.set { fraction, _ -> CaptionGenerationState.Segmenting(taggedWords.size, fraction) }
+        rail.emitReal(0.975f, "Formatting captions…", CaptionProgressRail.SEGMENT_END, boundary = true) { f, _ ->
+            onState(CaptionGenerationState.Segmenting(taggedWords.size, f))
+        }
         val trackId = "track_" + UUID.randomUUID().toString().take(6)
         // Only emit silence regions when real speech islands were analyzed; never mark the whole
         // timeline silent on an empty/cached buffer (fixes premature every-word splitting).
@@ -587,5 +684,8 @@ data class RunDiagnostics(
     companion object {
         /** Requested windows shorter than this are treated as stale trim metadata and retried as the full media window. */
         const val MIN_AUDIO_WINDOW_US = 250_000L
+
+        /** Ticker cadence for the progress rail; 4 emissions/s bounds recomposition churn. */
+        const val RAIL_POLL_INTERVAL_MS = 250L
     }
 }

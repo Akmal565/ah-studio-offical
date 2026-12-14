@@ -126,18 +126,18 @@ class AIToolsService(private val context: Context? = null) {
         ) { state ->
           when (state) {
             is CaptionGenerationState.ExtractingAudio ->
-              onProgress(segBaseFrac + segSpanFrac * 0.25f * state.progress, "Extracting clip audio...")
+              onProgress(segBaseFrac + segSpanFrac * state.progress, "Extracting clip audio...")
             is CaptionGenerationState.Transcribing -> {
               if (transcribeStartMs == 0L) transcribeStartMs = android.os.SystemClock.elapsedRealtime()
               val pct = (state.progress * 100).toInt()
               val elapsedSec = (android.os.SystemClock.elapsedRealtime() - transcribeStartMs) / 1000L
               onProgress(
-                segBaseFrac + segSpanFrac * (0.25f + 0.65f * state.progress),
+                segBaseFrac + segSpanFrac * state.progress,
                 state.stage.ifBlank { "Transcribing with Whisper Small ($pct%) • ${elapsedSec}s" }
               )
             }
             is CaptionGenerationState.Segmenting ->
-              onProgress(segBaseFrac + segSpanFrac * 0.95f, "Formatting captions...")
+              onProgress(segBaseFrac + segSpanFrac * state.progress, "Formatting captions...")
             else -> Unit
           }
         }

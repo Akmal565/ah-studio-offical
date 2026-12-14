@@ -5620,7 +5620,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
               is CaptionGenerationState.ExtractingAudio -> {
                 val msg = "Extracting clip audio..."
                 _aiStatusMessage.value = "Captions Engine: $msg"
-                onProgress(segBase + segSpan * 0.2f * state.progress, msg)
+                onProgress(segBase + segSpan * state.progress, msg)
               }
               is CaptionGenerationState.Transcribing -> {
                 if (transcribeStartMs == 0L) transcribeStartMs = android.os.SystemClock.elapsedRealtime()
@@ -5628,17 +5628,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 val elapsedSec = (android.os.SystemClock.elapsedRealtime() - transcribeStartMs) / 1000L
                 val msg = state.stage.ifBlank { "Transcribing with Whisper Small ($pct%) • ${elapsedSec}s" }
                 _aiStatusMessage.value = "Captions Engine: $msg"
-                onProgress(segBase + segSpan * (0.2f + 0.6f * state.progress), msg)
+                onProgress(segBase + segSpan * state.progress, msg)
               }
               is CaptionGenerationState.Diarizing -> {
                 val msg = "Detecting speakers offline..."
                 _aiStatusMessage.value = "Captions Engine: $msg"
-                onProgress(segBase + segSpan * 0.88f, msg)
+                onProgress(segBase + segSpan * state.progress, msg)
               }
               is CaptionGenerationState.Segmenting -> {
                 val msg = "Formatting ${state.clipCount} words..."
                 _aiStatusMessage.value = "Captions Engine: $msg"
-                onProgress(segBase + segSpan * 0.95f, msg)
+                onProgress(segBase + segSpan * state.progress, msg)
               }
               else -> Unit
             }

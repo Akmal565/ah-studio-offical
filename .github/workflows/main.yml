@@ -260,6 +260,17 @@ jobs:
           done
           exit 1
 
+      # Never publish an APK that is corrupt, unsigned, misaligned, test-only, or missing
+      # supported phone ABIs. This validates build output, not the user's downloaded copy.
+      - name: Verify release APK integrity and signature
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          test -n "$BUILD_TOOLS"
+          python3 -m unittest discover -s toolchain/verify -p 'test_verify_release_apk.py' -v
+          python3 toolchain/verify/verify_release_apk.py app/build/outputs/apk/release/app-release.apk "$BUILD_TOOLS"
+          sha256sum app/build/outputs/apk/release/app-release.apk
+
       # Keeps the reason of a future failure in the log instead of only in the Gradle console.
       - name: Gradle diagnostics on failure
         if: failure()
@@ -280,7 +291,7 @@ jobs:
       # so every link must come from $GITHUB_REPOSITORY, never a hard-coded owner):
       #   https://github.com/akmaladeem565/Ah-Studio-Official-3/releases/latest
       # `--clobber` replaces the previous assets, so storage stays bounded to
-      # exactly 3 files (release APK + debug APK + release AAB).
+      # the two APKs, AAB and the release APK's SHA-256 checksum.
       - name: Publish APK/AAB to GitHub Releases (quota-free delivery)
         if: success() && github.ref == 'refs/heads/main'
         env:
@@ -311,11 +322,6 @@ jobs:
             echo "Could not create release $TAG"
             exit 1
           fi
-          # Keep the notes current on an existing release too (asset names, source SHA),
-          # so the release page always matches what is actually attached.
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
-            --title "Ah Studio — Latest Builds" \
-            --notes "Automated CI builds from main (source: $GITHUB_SHA). Assets are replaced on every green run. Download **AhStudio-release.apk** to side-load the current build (same R8-minified code path as the Play bundle)." >/dev/null 2>&1 || true
           # The `local#asset-name` upload syntax silently degrades to the local basename
           # on older gh CLI versions (observed on the runner: every build landed as
           # app-release.apk while the notes told users to look for AhStudio-release.apk).
@@ -325,12 +331,18 @@ jobs:
           cp "app/build/outputs/apk/release/app-release.apk" /tmp/AhStudio-release.apk
           cp "app/build/outputs/apk/debug/app-debug.apk" /tmp/AhStudio-debug.apk
           cp "app/build/outputs/bundle/release/app-release.aab" /tmp/AhStudio-release.aab
+          (cd /tmp && sha256sum AhStudio-release.apk > AhStudio-release.apk.sha256)
+          APK_SHA="$(cut -d' ' -f1 /tmp/AhStudio-release.apk.sha256)"
+          APK_SIZE="$(stat -c %s /tmp/AhStudio-release.apk)"
           for attempt in 1 2 3; do
             if gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-                 /tmp/AhStudio-release.apk /tmp/AhStudio-debug.apk /tmp/AhStudio-release.aab; then
+                 /tmp/AhStudio-release.apk /tmp/AhStudio-debug.apk /tmp/AhStudio-release.aab /tmp/AhStudio-release.apk.sha256; then
               for old in app-release.apk app-debug.apk app-release.aab; do
                 gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
               done
+              gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
+                --title "Ah Studio — Latest Builds" \
+                --notes "Automated CI builds from main (source: $GITHUB_SHA). For side-loading, download **AhStudio-release.apk** (Android 7 / API 24 or newer). Size: $APK_SIZE bytes. SHA-256: $APK_SHA. The .aab and checksum are not installable APK files. The build-time checks do not verify downloads or physical devices."
               echo "Assets published to release $TAG"
               exit 0
             fi

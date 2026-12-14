@@ -463,6 +463,10 @@ jobs:
           gh api -H 'Accept: application/octet-stream' "$API" > "$RUNNER_TEMP/published-release.apk"
           echo "${EXPECTED#sha256:}  $RUNNER_TEMP/published-release.apk" | sha256sum -c -
           echo "Published release asset ID: $ASSET_ID, digest: $EXPECTED"
+      - name: Check native library architecture
+        run: |
+          python3 -m unittest discover -s toolchain/verify -p 'test_verify_apk_elf.py' -v
+          python3 toolchain/verify/verify_apk_elf.py "$RUNNER_TEMP/published-release.apk"
       - name: Prepare emulator acceleration
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

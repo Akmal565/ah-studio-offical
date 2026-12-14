@@ -29,6 +29,7 @@ class ChromaKeyBackgroundRegressionTest {
   private fun foreground(durationMs: Long = 5_000L, startMs: Long = 0L) = VideoClip(
     id = "foreground",
     uri = "file:///green-screen.mp4",
+    name = "foreground",
     timelineStartMs = startMs,
     durationMs = durationMs,
     sourceStartMs = 0L,

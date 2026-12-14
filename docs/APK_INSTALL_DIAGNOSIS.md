@@ -70,3 +70,13 @@ annotated Android installer error instead of silently proceeding. The helper's t
 installation. These emulators cannot verify ARM devices, OEM installers, user-profile state,
 physical-device storage, or a corrupted file on the phone. Until the actual phone's APK and
 installer error are checked, the cause is unproven and an install fix cannot be asserted.
+
+Actual follow-up runs: [49319274464](https://github.com/Akmal565/ah-studio-offical/actions/runs/49319274464)
+and [49319985480](https://github.com/Akmal565/ah-studio-offical/actions/runs/49319985480)
+downloaded release asset 880154810, matched GitHub's SHA-256 and installed it successfully on
+Android API 30 and API 34 **x86_64** emulators. Run 49319985480 additionally checked ELF class
+and machine headers for all ARM64, ARMv7, and x86_64 libraries; those checks passed. This still
+is not a physical ARM install, OEM-installer, file-on-user-phone, or application launch test.
+`toolchain/verify/verify_apk_elf.py` and `test_verify_apk_elf.py` implement and test that header
+check (three synthetic tests passed). The user must provide the exact failing APK (or a matching
+hash) and device/installer diagnostics to identify the remaining phone-specific failure.

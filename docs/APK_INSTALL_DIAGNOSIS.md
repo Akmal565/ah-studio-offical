@@ -80,3 +80,11 @@ is not a physical ARM install, OEM-installer, file-on-user-phone, or application
 `toolchain/verify/verify_apk_elf.py` and `test_verify_apk_elf.py` implement and test that header
 check (three synthetic tests passed). The user must provide the exact failing APK (or a matching
 hash) and device/installer diagnostics to identify the remaining phone-specific failure.
+
+## CI repair after merging main
+
+The subsequent main-branch CI run 49315396811 stopped at unit-test compilation after PR #13:
+`ChromaKeyBackgroundRegressionTest.kt` constructed a `VideoClip` without its required `name`.
+The foreground test fixture now supplies that field; production timeline behavior is unchanged.
+This was a separate build blocker, not evidence of the reported phone install failure. Local
+Android/Gradle compilation is still unavailable; the GitHub CI run must verify the correction.

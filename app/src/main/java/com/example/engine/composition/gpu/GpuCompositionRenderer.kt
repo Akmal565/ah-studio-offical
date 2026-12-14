@@ -378,6 +378,8 @@ class GpuCompositionRenderer(private val context: Context) {
    * so preview and export composite the replacement background exactly like they composite the key.
    */
   private var chromaBackgroundTextureId = 0
+  /** Cache identity includes the foreground clip; a source switch must never reuse the previous frame. */
+  private var chromaBackgroundCacheKey: String? = null
   private val chromaBackgroundFit = floatArrayOf(1f, 1f)
   /** Decoded chroma background images, keyed by URI; entries are dropped when the URI changes. */
   private val chromaBackgroundBitmaps = mutableMapOf<String, CachedTexture>()
@@ -706,7 +708,13 @@ class GpuCompositionRenderer(private val context: Context) {
     // Resolve the keying of every layer in this frame, and upload the background the keyed main clip needs.
     // A clip's own settings always win, so keying one layer never keys the others.
     val mainChromaKey = ChromaKeyResolver.settingsFor(frame.activeClip, chromaKey)
-    prepareChromaBackground(mainChromaKey, chromaBackgroundFrame, viewportWidth, viewportHeight)
+    prepareChromaBackground(
+      mainChromaKey,
+      chromaBackgroundFrame,
+      viewportWidth,
+      viewportHeight,
+      ChromaKeyResolver.backgroundCacheKey(mainChromaKey, frame.activeClip)
+    )
 
     // Initialize or resize native C++ OpenGL ES 3.0 renderer
     if (viewportWidth != currentViewportWidth || viewportHeight != currentViewportHeight || nativeHandle == 0L) {
@@ -1416,11 +1424,14 @@ class GpuCompositionRenderer(private val context: Context) {
     settings: ChromaKeySettings?,
     frame: ChromaBackgroundFrame?,
     viewportWidth: Int,
-    viewportHeight: Int
+    viewportHeight: Int,
+    cacheKey: String?
   ) {
-    val previousTextureId = chromaBackgroundTextureId
+    val sameBackground = cacheKey != null && cacheKey == chromaBackgroundCacheKey
+    val previousTextureId = if (sameBackground) chromaBackgroundTextureId else 0
     val previousFitX = chromaBackgroundFit[0]
     val previousFitY = chromaBackgroundFit[1]
+    chromaBackgroundCacheKey = cacheKey
     chromaBackgroundTextureId = 0
     chromaBackgroundFit[0] = 1f
     chromaBackgroundFit[1] = 1f

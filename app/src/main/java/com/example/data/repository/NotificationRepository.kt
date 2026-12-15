@@ -34,6 +34,10 @@ object NotificationRepository {
   }
 
   fun addNotification(notification: AppNotification) {
+    // FK-03: honour the user's Notifications preference (persisted in StudioPreferencesManager).
+    // This gates the in-app notification centre only - system/foreground-service notifications
+    // required by Android rules are posted outside this repository and are never suppressed.
+    if (!com.example.domain.StudioPreferencesManager.settings.value.notificationsEnabled) return
     val current = _notifications.value.filter { it.id != notification.id }
     _notifications.value = listOf(notification) + current
   }

@@ -2987,6 +2987,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     autoSaveJob = viewModelScope.launch {
       while (isActive) {
         delay(15000L) // 15s auto-save
+        // FK-02: the Auto Save setting now really controls the periodic autosave. Manual saves
+        // (manualSaveProject) and crash-recovery restores are unaffected; turning the toggle off
+        // stops the 15 s background write, turning it on resumes it.
+        if (!com.example.domain.StudioPreferencesManager.settings.value.autoSaveEnabled) continue
         if (_activeProjectId.value.isNotBlank() && _currentScreen.value == AppScreen.EDITOR) {
           saveCurrentProject()
         }
@@ -6229,6 +6233,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // progress overlay (Export Settings bottom sheet -> Export Now). The old standalone Export
     // screen is gone; the overlay renders from videoExporter.exportState, which this job keeps
     // updating exactly as before.
+    // XC-05: anchor the export with a foreground service so backgrounding the app (Doze /
+    // cached-process kill on targetSdk 36) cannot silently destroy hours of encoding. The
+    // service shows the REAL pipeline progress and a cancel action; it is stopped in the
+    // export job's finally block. The cancel hook is cleared there too (no dead-VM retention).
+    com.example.engine.export.ExportForegroundService.onCancelRequested = { videoExporter.cancelExport() }
+    com.example.engine.export.ExportForegroundService.start(getApplication())
     exportJob = viewModelScope.launch(Dispatchers.Default) {
       runCatching {
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_FOREGROUND)
@@ -6251,6 +6261,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       professionalExportEngine.resetProgress()
       val progressJob = launch {
         professionalExportEngine.progress.collect { progress ->
+          com.example.engine.export.ExportForegroundService.updateProgress(
+            progress.fraction,
+            progress.message
+          )
           videoExporter.updateExternalExportProgress(
             progress = progress.fraction,
             status = progress.message,
@@ -6294,7 +6308,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           title = _activeProjectName.value
         )
 
-        if (!saveResult.isSavedToPublicGallery) {
+        if (!saveResult.isSavedToPublicGallery && saveResult.notice.isBlank()) {
           // Do not strand the full-size verified MP4 in cacheDir: repeated failures (e.g. storage
           // full) used to accumulate multi-GB cache files that worsened the very storage pressure
           // that caused the failure.
@@ -6317,7 +6331,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           finalFile,
           timelineSnapshot.totalDurationMs,
           exportWallClockMs,
-          savedDisplayName = saveResult.displayName.ifBlank { null }
+          savedDisplayName = saveResult.displayName.ifBlank { null },
+          galleryNotice = saveResult.notice.ifBlank { null },
+          completionNotice = professionalExportEngine.lastVerificationNotice
         )
         if (verifiedFile.absolutePath != finalFile.absolutePath) {
           verifiedFile.delete()
@@ -6333,6 +6349,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         videoExporter.failExternalExport(t.message ?: "Export failed.")
       } finally {
         progressJob.cancel()
+        // XC-05: release the foreground anchor no matter how the export ends (success, failure,
+        // cancel, exception). Without this the notification would linger after the export.
+        com.example.engine.export.ExportForegroundService.stop(getApplication())
       }
     }
   }
@@ -6613,6 +6632,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // via the engine's cancellation handler. Cancel the job and the engine first, then release.
     runCatching { exportJob?.cancel() }
     runCatching { professionalExportEngine.cancel() }
+    // XC-05/XC-07: drop the static cancel hook (a dead-VM reference) and the foreground anchor.
+    com.example.engine.export.ExportForegroundService.onCancelRequested = null
+    runCatching { com.example.engine.export.ExportForegroundService.stop(getApplication()) }
     persistLookJob?.cancel()
     autoSaveJob?.cancel()
     trackingAutoDismissJob?.cancel()

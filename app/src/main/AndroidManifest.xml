@@ -5,6 +5,18 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.CAMERA" />
+    <!-- XC-04: Android 7-9 (API 24-28) gallery save. Writing the exported video into the public
+         Movies folder requires WRITE_EXTERNAL_STORAGE on legacy scoped-storage devices; it is
+         restricted to the SDK range that still uses the legacy storage model. Android 10+
+         (MediaStore) never uses it. -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
+    <!-- XC-05: long exports must survive the app being backgrounded. The foreground service
+         anchors the process at foreground priority and shows real export progress. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -45,6 +57,13 @@
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="face,ica,pose,subject_segment" />
+
+        <!-- XC-05: keeps long exports alive when the app is backgrounded; shows real progress
+             notification with a cancel action. mediaProcessing type applies to API 34+. -->
+        <service
+            android:name="com.example.engine.export.ExportForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing" />
 
     </application>
 

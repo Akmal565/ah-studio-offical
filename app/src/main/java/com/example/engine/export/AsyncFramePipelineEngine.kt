@@ -132,19 +132,42 @@ class ExportPipelineException(
  * encoder announces its format after the first chunk, the muxer starts, and video never parks in
  * RAM behind a whole-timeline mix); a retry attempt re-reads the same chunks from position 0
  * instead of re-running the mix (the old design re-fed the shared whole-timeline PCM, and the
- * retry ladder depends on that being free). The archive holds the delivered chunks for the
- * lifetime of the export - the same memory the old whole-timeline PCM buffer held - and is freed
- * when the export ends.
+ * retry ladder depends on that being free).
+ *
+ * EX-02: chunks are ARCHIVED TO A TEMP PCM FILE instead of RAM. The old in-memory archive held
+ * the whole mixed PCM for the export's lifetime (10 min ≈ 115 MB, 30 min ≈ 345 MB, 1 h ≈ 690 MB)
+ * while the video encoder ran beside it — long projects died with OOM mid-mix. The disk-backed
+ * archive keeps only a (offset,length) index in RAM and replays chunks by read; the file is
+ * deleted on every exit path (success, failure, cancellation). A disk-write failure fails the
+ * export loudly (never a silent fake).
  */
-private class AudioChunkStream {
+private class AudioChunkStream(private val spillFile: File?) {
   private val lock = java.lang.Object()
-  private val chunks = ArrayList<ShortArray>()
+  // Fallback path (spillFile == null): chunks kept in RAM exactly as before.
+  private val ramChunks = ArrayList<ShortArray>()
+  // Disk path: one (offsetBytes, byteLength) pair per chunk, in publish order.
+  private val diskIndex = ArrayList<LongArray>()
+  private var raf: java.io.RandomAccessFile? = null
   @Volatile private var closed = false
 
-  /** Adds one chunk and wakes a waiting consumer. Never blocks the mix thread. */
+  val chunkCount: Int get() = synchronized(lock) { if (spillFile != null) diskIndex.size else ramChunks.size }
+
+  /** Adds one chunk and wakes a waiting consumer. Throws on disk failure (honest export failure). */
   fun publish(chunk: ShortArray) {
     synchronized(lock) {
-      chunks.add(chunk)
+      if (closed) return
+      if (spillFile != null) {
+        val r = raf ?: java.io.RandomAccessFile(spillFile, "rw").also { raf = it }
+        val offset = r.length()
+        r.seek(offset)
+        val byteLen = chunk.size * 2
+        val buf = java.nio.ByteBuffer.allocate(byteLen).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        for (s in chunk) buf.putShort(s)
+        r.write(buf.array())
+        diskIndex.add(longArrayOf(offset, byteLen.toLong()))
+      } else {
+        ramChunks.add(chunk)
+      }
       lock.notifyAll()
     }
   }
@@ -157,6 +180,33 @@ private class AudioChunkStream {
     }
   }
 
+  /** EX-02: closes and deletes the spill file. Called on every export exit path. */
+  fun release() {
+    synchronized(lock) {
+      closed = true
+      try { raf?.close() } catch (_: Throwable) {}
+      raf = null
+      try { spillFile?.delete() } catch (_: Throwable) {}
+    }
+  }
+
+  private fun readChunkAt(cursor: Int): ShortArray {
+    val (offset, byteLen) = diskIndex[cursor].let { it[0] to it[1].toInt() }
+    val r = raf ?: throw ExportPipelineException("Audio archive already released mid-export.", retryable = false)
+    val bytes = ByteArray(byteLen)
+    r.seek(offset)
+    var read = 0
+    while (read < byteLen) {
+      val n = r.read(bytes, read, byteLen - read)
+      if (n < 0) throw ExportPipelineException("Audio archive truncated while replaying chunk $cursor.", retryable = false)
+      read += n
+    }
+    val buf = java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    val out = ShortArray(byteLen / 2)
+    for (i in out.indices) out[i] = buf.short
+    return out
+  }
+
   /**
    * Next chunk at [cursor], returned as `cursor+1 to chunk`, or `cursor to null` at end of stream
    * or when [shouldStop] turns true. Waits on the monitor in 1 s slices and runs [onWait] between
@@ -166,7 +216,11 @@ private class AudioChunkStream {
   fun take(cursor: Int, shouldStop: () -> Boolean, onWait: () -> Unit): Pair<Int, ShortArray?> {
     synchronized(lock) {
       while (true) {
-        if (cursor < chunks.size) return cursor + 1 to chunks[cursor]
+        val count = if (spillFile != null) diskIndex.size else ramChunks.size
+        if (cursor < count) {
+          val chunk = if (spillFile != null) readChunkAt(cursor) else ramChunks[cursor]
+          return cursor + 1 to chunk
+        }
         if (closed || shouldStop()) return cursor to null
         try {
           lock.wait(1_000L)
@@ -474,6 +528,9 @@ class AsyncFramePipelineEngine(private val context: Context) {
     // PCM of a 10-minute project held until it finished). Declared OUTSIDE the try so the finally
     // block can stop the mix on EVERY exit path (success, failure, cancellation).
     val mixCancelled = AtomicBoolean(false)
+    // EX-02: declared OUTSIDE the try so the finally can release the disk-backed archive on every
+    // exit path (a disk-full failure during construction never opens the file, so nothing leaks).
+    var audioArchiveForCleanup: AudioChunkStream? = null
     try {
       if (cleanupPending.get()) {
         throw ExportPipelineException("Previous GPU export cleanup is still pending; wait or restart the editor.", retryable = false)
@@ -527,7 +584,22 @@ class AsyncFramePipelineEngine(private val context: Context) {
       // Replayable chunk hand-off between AH-AudioMix and the per-attempt AAC feed (see
       // [AudioChunkStream]): the first attempt streams chunks while the mix is still running,
       // a retry re-reads them instead of re-running the mix.
-      val audioStream = AudioChunkStream()
+      val audioStream = AudioChunkStream(
+        // EX-02: archive the mixed PCM in a temp file instead of RAM. The file lives in cacheDir
+        // and is deleted on every exit path (see release() in the finally below). Fail fast with
+        // a clear message when the disk cannot hold it (double size covers PCM + output slack).
+        spillFile = File(context.cacheDir, "ah_studio_mix_audio_${System.currentTimeMillis()}.pcm").also { spill ->
+          val pcmBytes = durationMs / 1000L * 192_000L // 48 kHz × 2 ch × 2 B
+          val usable = spill.parentFile?.usableSpace ?: 0L
+          if (usable in 1..(pcmBytes * 2)) {
+            throw ExportPipelineException(
+              "Not enough free storage to export this project's audio (needs ~${pcmBytes / (1024 * 1024)} MB). Free up space and try again.",
+              retryable = false
+            )
+          }
+        }
+      )
+      audioArchiveForCleanup = audioStream
       if (hasAudio) {
         // The mix is a real stage of the export and is reported as one: the panel names
         // [ExportPhase.MIXING_AUDIO], the fraction it shows is the mix's own progress, and the
@@ -679,6 +751,9 @@ class AsyncFramePipelineEngine(private val context: Context) {
       // Stop the mix thread on every exit path (success, failure, cancellation). On success the
       // mix already finished (its latch was awaited), so this is a no-op there.
       mixCancelled.set(true)
+      // EX-02: release the disk-backed audio archive on EVERY exit path; the temp PCM file is
+      // deleted here (success, failure, cancellation all land in this finally).
+      audioArchiveForCleanup?.let { archive -> runCatching { archive.release() } }
       exportRunning.set(false)
     }
   }

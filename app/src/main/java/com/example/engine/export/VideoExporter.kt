@@ -89,7 +89,14 @@ sealed class ExportState {
      * when the export was saved to the device gallery. The Success card shows this instead of the
      * temp/cache file name, which under scoped storage is NOT the name the gallery shows.
      */
-    val savedDisplayName: String? = null
+    val savedDisplayName: String? = null,
+    /** XC-04: non-empty when the video saved successfully but NOT to the public device gallery
+     *  (e.g. Android 7-9 without storage permission - file kept in app storage). The Success
+     *  card shows this accurate status instead of claiming a gallery save. */
+    val galleryNotice: String? = null,
+    /** EX-01: non-empty when verification could not finish (device timeout) - the file was kept
+     *  but carries NO verification verdict. Always shown, never claimed as "verified". */
+    val completionNotice: String? = null
   ) : ExportState()
   data class Error(
     val message: String,
@@ -188,13 +195,15 @@ class VideoExporter(private val context: Context) {
     }
   }
 
-  fun completeExternalExport(file: File, durationMs: Long, wallClockMs: Long = 0L, savedDisplayName: String? = null) {
+  fun completeExternalExport(file: File, durationMs: Long, wallClockMs: Long = 0L, savedDisplayName: String? = null, galleryNotice: String? = null, completionNotice: String? = null) {
     _exportState.value = ExportState.Success(
       file = file,
       durationMs = durationMs,
       fileSizeBytes = file.length(),
       wallClockMs = wallClockMs,
-      savedDisplayName = savedDisplayName
+      savedDisplayName = savedDisplayName,
+      galleryNotice = galleryNotice,
+      completionNotice = completionNotice
     )
     // Real event: notify the in-app notification centre that an export finished.
     NotificationRepository.addNotification(

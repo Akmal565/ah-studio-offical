@@ -20,7 +20,10 @@ object GalleryMediaSaver {
     val file: File,
     val isSavedToPublicGallery: Boolean,
     /** DISPLAY_NAME the video was published under in the device gallery (empty when unknown). */
-    val displayName: String = ""
+    val displayName: String = "",
+    /** XC-04: non-empty when the video is saved but NOT in the public gallery (accurate status
+     *  for the user - e.g. legacy storage permission denied, file kept in app storage). */
+    val notice: String = ""
   )
 
   /**
@@ -99,7 +102,24 @@ object GalleryMediaSaver {
       }
     }
 
-    // 2. Legacy / Public Folder Copy for older Android versions or fallback
+    // 2. Legacy / Public Folder Copy for older Android versions or fallback.
+    // XC-04: on API 24-28 the public Movies folder requires WRITE_EXTERNAL_STORAGE. When the
+    // user has granted it, save to the public gallery exactly as before; when not granted,
+    // fall back to the app-specific Movies folder (no permission required, not purgeable) and
+    // report the accurate location instead of throwing away a finished export.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q && !hasLegacyGalleryWritePermission(context)) {
+      val appFile = saveToAppMoviesFolder(context, sourceFile, fileName)
+      if (appFile != null && appFile.exists()) {
+        Log.w(TAG, "Legacy storage permission not granted; exported video kept in app storage: $appFile")
+        return SaveResult(
+          uri = Uri.fromFile(appFile),
+          file = appFile,
+          isSavedToPublicGallery = false,
+          displayName = fileName,
+          notice = "Saved to app storage (Android ${Build.VERSION.RELEASE} folder). Grant the storage permission to save directly to your Gallery."
+        )
+      }
+    }
     val publicFile = saveToPublicMoviesFolder(context, sourceFile, fileName)
     if (publicFile != null && publicFile.exists()) {
       var scannedUri: Uri? = Uri.fromFile(publicFile)
@@ -123,6 +143,15 @@ object GalleryMediaSaver {
     return SaveResult(Uri.fromFile(sourceFile), sourceFile, false)
   }
 
+  /** XC-04: Android 7-9 (API 24-28) needs WRITE_EXTERNAL_STORAGE for the public Movies folder.
+   *  The permission is declared with maxSdkVersion=28 and must be granted at runtime. */
+  fun hasLegacyGalleryWritePermission(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) return true
+    return androidx.core.content.ContextCompat.checkSelfPermission(
+      context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE
+    ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+  }
+
   private fun saveToPublicMoviesFolder(context: Context, sourceFile: File, fileName: String): File? {
     return try {
       val moviesDir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), "VideoStudio")
@@ -138,6 +167,27 @@ object GalleryMediaSaver {
       destFile
     } catch (e: Exception) {
       Log.e(TAG, "Public Movies folder save failed", e)
+      null
+    }
+  }
+
+  /** XC-04 safe alternative: app-specific external storage needs NO permission on any Android
+   *  version and is NOT purgeable like cacheDir, so the exported video stays accessible. */
+  private fun saveToAppMoviesFolder(context: Context, sourceFile: File, fileName: String): File? {
+    return try {
+      val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+        ?: File(context.filesDir, "Movies")
+      val moviesDir = File(baseDir, "VideoStudio")
+      if (!moviesDir.exists()) moviesDir.mkdirs()
+      val destFile = File(moviesDir, fileName)
+      FileInputStream(sourceFile).use { input ->
+        FileOutputStream(destFile).use { output ->
+          input.copyTo(output)
+        }
+      }
+      destFile
+    } catch (e: Exception) {
+      Log.e(TAG, "App-specific Movies folder save failed", e)
       null
     }
   }

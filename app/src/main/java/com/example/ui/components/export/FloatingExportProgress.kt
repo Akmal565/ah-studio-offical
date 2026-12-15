@@ -451,21 +451,45 @@ private fun SuccessCard(
           Icon(Icons.Default.Check, contentDescription = null, tint = GreenAccent, modifier = Modifier.size(16.dp))
           Spacer(Modifier.width(8.dp))
           Column {
-            Text("Saved to Device Gallery", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text(
-              // The real gallery DISPLAY_NAME (MediaStore) when known; the temp file name only as
-              // a fallback. The old card always printed a fabricated "Movies/VideoStudio/" prefix
-              // around the cache file name, which is not the name the gallery actually shows.
-              state.savedDisplayName ?: state.file.name,
-              color = TextSecondary,
-              fontSize = 10.sp,
-              maxLines = 1
-            )
+            // XC-04: honest status - the card only claims "Saved to Device Gallery" when the video
+            // really landed in the public gallery; otherwise it shows where the file went.
+            if (state.galleryNotice.isNullOrBlank()) {
+              Text("Saved to Device Gallery", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Text(
+                // The real gallery DISPLAY_NAME (MediaStore) when known; the temp file name only as
+                // a fallback. The old card always printed a fabricated "Movies/VideoStudio/" prefix
+                // around the cache file name, which is not the name the gallery actually shows.
+                state.savedDisplayName ?: state.file.name,
+                color = TextSecondary,
+                fontSize = 10.sp,
+                maxLines = 1
+              )
+            } else {
+              Text("Export Complete - Video Saved", color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+              Text(
+                state.galleryNotice,
+                color = TextSecondary,
+                fontSize = 10.sp,
+                maxLines = 3
+              )
+            }
           }
         }
       }
 
       Spacer(Modifier.height(8.dp))
+
+      // EX-01: verification-timeout notice (file kept unverified) - always accurate, never
+      // claimed as verified success.
+      state.completionNotice?.let { notice ->
+        Text(
+          notice,
+          color = Color(0xFFFBBF24),
+          fontSize = 10.sp,
+          maxLines = 3
+        )
+        Spacer(Modifier.height(8.dp))
+      }
 
       Text(
         text = "Size: ${String.format(Locale.US, "%.1f MB", state.fileSizeBytes / (1024f * 1024f))}" +

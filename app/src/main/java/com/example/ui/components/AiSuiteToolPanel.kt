@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.engine.ai.AiAutoCaptionEngine
 import com.example.engine.ai.CaptionLanguage
 import com.example.ui.EditorToolbarTab
 import com.example.ui.StudioViewModel
@@ -43,6 +42,12 @@ fun AiSuiteToolPanel(
   val context = LocalContext.current
   val coroutineScope = rememberCoroutineScope()
 
+  // CP-01: captions run in a ViewModel-owned job (startOfflineAutoCaptions), NOT in this panel's
+  // rememberCoroutineScope. Closing the panel, back gesture or Activity recreation used to
+  // silently cancel the generation (the reported "93% par tool khud band ho jata hai" bug from
+  // this entry point). Busy + status now come from the ViewModel so they survive recomposition.
+  val captionsRunning by viewModel.autoCaptionsRunning.collectAsState()
+  val aiStatusMessage by viewModel.aiStatusMessage.collectAsState()
   var isProcessing by remember { mutableStateOf(false) }
   var statusMessage by remember { mutableStateOf("") }
   var resultMessage by remember { mutableStateOf<String?>(null) }
@@ -83,7 +88,7 @@ fun AiSuiteToolPanel(
       Text(message, fontSize = 12.sp, color = Color(0xFFE040FB), fontWeight = FontWeight.Medium)
     }
 
-    if (isProcessing) {
+    if (captionsRunning || isProcessing) {
       Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = StudioSurfaceVariant),
@@ -95,7 +100,12 @@ fun AiSuiteToolPanel(
           verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
           CircularProgressIndicator(color = Color(0xFFE040FB))
-          Text(statusMessage, fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.Medium)
+          Text(
+            // Real pipeline stage text from the ViewModel-owned run; falls back to the local
+            // status for non-caption operations.
+            if (captionsRunning) aiStatusMessage else statusMessage,
+            fontSize = 13.sp, color = TextPrimary, fontWeight = FontWeight.Medium
+          )
         }
       }
     } else {
@@ -136,23 +146,31 @@ fun AiSuiteToolPanel(
                 coroutineScope.launch {
                   when (feature.id) {
                     "captions" -> {
-                      isProcessing = true
+                      // CP-01/CP-02: route through the ViewModel-owned pipeline. Same single-run
+                      // guard (returns false while another run is active), same native handle,
+                      // same indicator lifecycle as the main Auto Captions panel - NO second
+                      // concurrent Whisper run and NO coroutine-scope-bound cancellation.
                       resultMessage = null
-                      val timeline = viewModel.timelineEngine.timeline.value
-                      val clips = AiAutoCaptionEngine.generateCaptions(context, timeline, selectedLanguage) { _, msg ->
-                        statusMessage = msg
+                      val started = viewModel.startOfflineAutoCaptions(
+                        spokenLanguage = selectedLanguage.displayName,
+                        onFinished = { result ->
+                          result.fold(
+                            onSuccess = { summary ->
+                              resultMessage = "Generated ${summary.clipCount} captions offline."
+                            },
+                            onFailure = { error ->
+                              resultMessage = if (error is kotlinx.coroutines.CancellationException) {
+                                "Caption generation cancelled."
+                              } else {
+                                error.message ?: "No spoken words detected in the audio."
+                              }
+                            }
+                          )
+                        }
+                      )
+                      if (!started) {
+                        resultMessage = "Captions are already generating — wait for the current run to finish."
                       }
-                      if (clips.isEmpty()) {
-                        resultMessage = statusMessage.ifBlank { "No spoken words detected in the audio." }
-                      } else {
-                        // Replace previous auto-caption batch atomically on a single dedicated lane.
-                        viewModel.timelineEngine.replaceAutoCaptionBatch(
-                          clips,
-                          java.util.UUID.randomUUID().toString()
-                        )
-                        resultMessage = "Generated ${clips.size} captions offline."
-                      }
-                      isProcessing = false
                     }
                     "motion" -> {
                       viewModel.setActiveToolbarTab(EditorToolbarTab.MOTION_TRACKING)

@@ -128,7 +128,11 @@ object ProfessionalCodecCapabilities {
 data class ExportValidationResult(
   val valid: Boolean, val message: String, val durationMs: Long = 0L, val videoCodec: String? = null,
   val audioCodec: String? = null, val width: Int = 0, val height: Int = 0, val frameRate: Int? = null,
-  val failure: ExportFailure? = null
+  val failure: ExportFailure? = null,
+  /** EX-01: true when the deadline hit before the device finished probing. The fully muxed file
+   *  is KEPT (a slow vendor retriever is not corruption) and the user sees an accurate
+   *  "unverified" notice - it is never reported as verified success. */
+  val verificationTimedOut: Boolean = false
 )
 
 /**
@@ -402,6 +406,10 @@ class ProfessionalExportEngine(private val context: Context) {
   @Volatile private var activePipeline: AsyncFramePipelineEngine? = null
   @Volatile private var lastProgressLogMs = 0L
   @Volatile private var lastThermalLogMs = 0L
+  /** EX-01: accurate status of the last run's verification ("unverified - device timeout"). */
+  @Volatile
+  var lastVerificationNotice: String? = null
+    private set
   // Class-level re-entrancy guard: every export() call used to build a brand-new pipeline, so the
   // pipeline's own "already running" CAS never fired for a second concurrent startExport.
   private val exportActive = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -571,8 +579,26 @@ class ProfessionalExportEngine(private val context: Context) {
       val encoded = pipeline.activePlan?.let { it.width to it.height } ?: dimensions
       // 1080p and below must match the requested canvas exactly; 2K/4K may use a capability fallback size.
       val expectedDims = if (max(dimensions.first, dimensions.second) <= 1920) dimensions else encoded
-      val validation = ExportValidator.validate(rendered, config, plan.durationMs, requireAudio && hasAudio, expectedDims,
-        hiddenStackCanvas = com.example.engine.layers.LayerOrdering.hiddenStackCanvas(timeline))
+      // EX-01: verification runs inside a DEADLINE. The probe walks every sample header and issues
+      // vendor MediaMetadataRetriever/MediaCodec calls that have no timeout of their own - when a
+      // device wedges in one of them, the old unbounded call froze the panel on "Verifying..."
+      // forever AFTER a fully successful render. The budget scales with output length/resolution.
+      val verifyBudgetMs = (
+        90_000L +
+        (plan.durationMs / 60_000L).coerceAtMost(120L) * 1_000L +
+        (if (max(expectedDims.first, expectedDims.second) >= 2160) 60_000L else 0L)
+      ).coerceAtMost(300_000L)
+      val validation = runBoundedVerification(verifyBudgetMs) {
+        ExportValidator.validate(rendered, config, plan.durationMs, requireAudio && hasAudio, expectedDims,
+          hiddenStackCanvas = com.example.engine.layers.LayerOrdering.hiddenStackCanvas(timeline))
+      } ?: run {
+        Log.w(tag, "[VALIDATION_TIMEOUT] verification exceeded ${verifyBudgetMs / 1000}s - keeping the muxed file as unverified")
+        lastVerificationNotice = "Video saved, but integrity verification timed out on this device - the file was kept without a verification verdict."
+        ExportValidationResult(
+          valid = true, message = "Unverified (verification timed out after ${verifyBudgetMs / 1000}s)",
+          verificationTimedOut = true
+        )
+      }
       Log.i(tag, "[VALIDATION_RESULT] valid=${validation.valid} message=${validation.message} duration=${validation.durationMs}ms videoCodec=${validation.videoCodec} audioCodec=${validation.audioCodec} res=${validation.width}x${validation.height}")
       Log.i(tag, "[EXPORT_TIMING] render=${System.currentTimeMillis() - renderStartMs}ms validation=${System.currentTimeMillis() - validateStartMs}ms")
       if (!validation.valid) {
@@ -590,6 +616,9 @@ class ProfessionalExportEngine(private val context: Context) {
           message = "Export failed verification: ${validation.message}"
         )
         return@withContext Result.failure(IllegalStateException("Exported video failed verification: ${validation.message}"))
+      }
+      if (!validation.verificationTimedOut) {
+        lastVerificationNotice = null
       }
       checkCancelled()
 
@@ -627,5 +656,30 @@ class ProfessionalExportEngine(private val context: Context) {
 
   private fun checkCancelled() {
     if (cancelled) throw CancellationException("Export cancelled")
+  }
+
+  /**
+   * EX-01: runs the verification probe on its own daemon thread with a hard deadline. On timeout
+   * the worker is abandoned (vendor calls are not interruptible) and null is returned so the
+   * caller can keep the muxed file with an accurate unverified status instead of freezing forever
+   * or deleting a good file.
+   */
+  private fun <T> runBoundedVerification(timeoutMs: Long, block: () -> T): T? {
+    val executor = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+      Thread(runnable, "AH-Export-Verify").apply { isDaemon = true }
+    }
+    return try {
+      val future = executor.submit(java.util.concurrent.Callable { block() })
+      try {
+        future.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+      } catch (_: java.util.concurrent.TimeoutException) {
+        future.cancel(true)
+        null
+      } catch (e: java.util.concurrent.ExecutionException) {
+        throw (e.cause ?: e)
+      }
+    } finally {
+      executor.shutdown()
+    }
   }
 }

@@ -28,7 +28,9 @@ class MainActivity : ComponentActivity() {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
     setContent {
-      MyApplicationTheme {
+      // FK-01: the persisted appearance setting now drives the theme (was ignored before).
+      val appSettings by com.example.domain.StudioPreferencesManager.settings.collectAsState()
+      MyApplicationTheme(darkTheme = appSettings.isDarkTheme) {
         val viewModel: StudioViewModel = viewModel()
         val currentScreen by viewModel.currentScreen.collectAsState()
 

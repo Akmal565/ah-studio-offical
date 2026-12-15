@@ -104,6 +104,11 @@ android {
     compose = true
     buildConfig = true
   }
+  // XC-03: Room schema export location - schemas are versioned in git so every future DB
+  // version bump gets a real, reviewable and testable Migration (no destructive fallback).
+  ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+  }
   lint {
     abortOnError = false
     checkReleaseBuilds = false

@@ -24,6 +24,9 @@ class StudioApplication : Application() {
   override fun onCreate() {
     super.onCreate()
     instance = this
+    // FK-01/02/03: load persisted settings (theme, auto-save, notifications, language, quality)
+    // before any UI or engine reads them - the toggles previously reset on every restart.
+    com.example.domain.StudioPreferencesManager.init(this)
     // Color engine: engine object creation is cheap and stays synchronous so early
     // engineOrNull() callers never see null; the six bundled LUT files are ~135 bytes
     // each, so their asset copy is negligible as well.

@@ -16,7 +16,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     OAuthConnectionEntity::class
   ],
   version = 3,
-  exportSchema = false
+  // XC-03: schema JSONs are exported to app/schemas so every future version bump can be given
+  // a real, testable Migration instead of silently wiping user projects.
+  exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
   abstract fun projectDao(): ProjectDao
@@ -96,7 +98,11 @@ abstract class AppDatabase : RoomDatabase() {
           "ah_video_studio.db"
         )
         .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-        .fallbackToDestructiveMigration()
+        // XC-03: fallbackToDestructiveMigration() removed. A future schema bump without a
+        // migration used to ERASE every user project, export record and crash-recovery snapshot
+        // silently. Without the fallback an unmigratable database now fails loudly (SQLite
+        // migration error) - the user keeps their data and the failure is visible/recoverable,
+        // instead of Room deleting the file.
         .build()
         INSTANCE = instance
         instance

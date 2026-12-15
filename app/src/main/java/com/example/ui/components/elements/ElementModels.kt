@@ -41,11 +41,9 @@ data class ElementItem(
   val primaryColor: Long = 0xFF00E5FF,
   val secondaryColor: Long = 0xFF7000FF,
   val isAnimated: Boolean = false,
-  val renderData: String? = null,
   /** APK asset path of the original bundled PNG thumbnail,
    *  e.g. "elements/thumbnails/shapes/shapes_star.png" (grid preview + canvas). */
   val bundledThumbnailAsset: String? = null,
   /** APK asset path of the original bundled full asset file (SVG),
    *  e.g. "elements/files/shapes/shapes_star.svg". */
-  val bundledFileAsset: String? = null
 )

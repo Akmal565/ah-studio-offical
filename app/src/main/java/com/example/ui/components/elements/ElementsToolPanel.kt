@@ -318,7 +318,6 @@ fun ElementsToolPanel(
                 secondaryColor = element.secondaryColor,
                 defaultScale = element.defaultScale,
                 durationMs = 3000L,
-                renderData = element.renderData
               )
               lastAddedTitle = element.title
             }

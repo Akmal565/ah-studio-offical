@@ -6,7 +6,6 @@ package com.example.ui.components.elements
  * assets/elements/{files,thumbnails}/<category>/.
  *
  * Every item carries its original PNG thumbnail (`bundledThumbnailAsset`) and
- * its original full asset file (`bundledFileAsset`), so the grid and the video
  * canvas both render the real asset instead of a procedural stand-in.
  */
 object ElementsCatalog {
@@ -24,9 +23,7 @@ object ElementsCatalog {
         vectorType = asset.kind,
         primaryColor = asset.primaryColor,
         secondaryColor = asset.secondaryColor,
-        renderData = BundledElementsCatalog.fileAssetPath(asset.id),
         bundledThumbnailAsset = BundledElementsCatalog.thumbnailAssetPath(asset.id),
-        bundledFileAsset = BundledElementsCatalog.fileAssetPath(asset.id)
       )
     }
   }

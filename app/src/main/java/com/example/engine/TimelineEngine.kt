@@ -3804,8 +3804,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     primaryColor: Long = 0xFF00E5FF,
     secondaryColor: Long = 0xFF7000FF,
     defaultScale: Float = 1.0f,
-    durationMs: Long = TimelineDefaults.DEFAULT_CLIP_DURATION_MS,
-    renderData: String? = null
+    durationMs: Long = TimelineDefaults.DEFAULT_CLIP_DURATION_MS
   ): StickerClip {
     recordHistory()
     val nextTrackIndex = com.example.engine.timeline.TimelineTrackManager.allocateStickerTrackIndex(_timeline.value)
@@ -3824,7 +3823,6 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       elementCategory = elementCategory,
       customColor = primaryColor,
       secondaryColor = secondaryColor,
-      elementData = renderData,
       trackIndex = nextTrackIndex
     )
     val list = _timeline.value.stickerClips.toMutableList()

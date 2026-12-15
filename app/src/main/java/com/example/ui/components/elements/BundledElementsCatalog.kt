@@ -6,7 +6,6 @@ package com.example.ui.components.elements
  *
  * Assets live under:
  *   assets/elements/thumbnails/<category>/<id>.png  (256px original render, grid + canvas)
- *   assets/elements/files/<category>/<id>.svg       (original vector master)
  *
  * The list below is generated from the original library seed at generation
  * time; ids map 1:1 to the bundled file names.
@@ -23,7 +22,6 @@ data class BundledElementAsset(
 
 object BundledElementsCatalog {
   const val THUMBNAIL_PREFIX = "elements/thumbnails/"
-  const val FILE_PREFIX = "elements/files/"
 
   val assets: List<BundledElementAsset> = listOf(
     BundledElementAsset(
@@ -2017,6 +2015,4 @@ object BundledElementsCatalog {
   /** APK asset path of the original PNG thumbnail, e.g. "elements/thumbnails/shapes/shapes_star.png". */
   fun thumbnailAssetPath(id: String): String? = byId[id]?.let { "$THUMBNAIL_PREFIX${it.categoryId}/${it.id}.png" }
 
-  /** APK asset path of the original full asset file (SVG), e.g. "elements/files/shapes/shapes_star.svg". */
-  fun fileAssetPath(id: String): String? = byId[id]?.let { "$FILE_PREFIX${it.categoryId}/${it.id}.svg" }
 }

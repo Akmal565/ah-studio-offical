@@ -15,6 +15,7 @@ import com.example.ai.providers.SystemNoiseReductionProvider
 import com.example.ai.providers.TextToSpeechProvider
 import com.example.ai.providers.TranslationProvider
 import com.example.ai.providers.secure.AISecurityConfig
+import com.example.diagnostics.CrashReport
 import com.example.domain.model.TextClip
 import com.example.domain.model.Timeline
 import com.example.domain.model.WordTiming
@@ -103,6 +104,16 @@ class AIToolsService(private val context: Context? = null) {
     try {
       val graph = CaptionsGraph.get(ctx)
       onProgress(0f, "Preparing Whisper Small model...")
+      // Breadcrumb trail: every stage transition is persisted so a run that dies (process kill,
+      // native crash) can be pinned to its exact phase afterwards via the in-app Crash Report.
+      var lastBreadcrumbStage = ""
+      val trackedProgress: (Float, String) -> Unit = { frac, stage ->
+        if (stage.isNotEmpty() && stage != lastBreadcrumbStage) {
+          lastBreadcrumbStage = stage
+          CrashReport.breadcrumb("auto_captions: $stage")
+        }
+        onProgress(frac, stage)
+      }
       graph.awaitSmallReady()
       val langTag = CaptionLanguages.tag(language)
       val assembled = ArrayList<TextClip>()
@@ -111,7 +122,6 @@ class AIToolsService(private val context: Context? = null) {
         val mediaUri = resolveMediaUri(seg.uri)
         val segBaseFrac = segIdx.toFloat() / segments.size.toFloat()
         val segSpanFrac = 1f / segments.size.toFloat()
-        var transcribeStartMs = 0L
 
         val project = graph.autoEngine.generate(
           mediaUri = mediaUri,
@@ -126,18 +136,16 @@ class AIToolsService(private val context: Context? = null) {
         ) { state ->
           when (state) {
             is CaptionGenerationState.ExtractingAudio ->
-              onProgress(segBaseFrac + segSpanFrac * state.progress, "Extracting clip audio...")
+              trackedProgress(segBaseFrac + segSpanFrac * state.progress, "Extracting clip audio...")
             is CaptionGenerationState.Transcribing -> {
-              if (transcribeStartMs == 0L) transcribeStartMs = android.os.SystemClock.elapsedRealtime()
               val pct = (state.progress * 100).toInt()
-              val elapsedSec = (android.os.SystemClock.elapsedRealtime() - transcribeStartMs) / 1000L
-              onProgress(
+              trackedProgress(
                 segBaseFrac + segSpanFrac * state.progress,
-                state.stage.ifBlank { "Transcribing with Whisper Small ($pct%) • ${elapsedSec}s" }
+                state.stage.ifBlank { "Transcribing… ($pct%)" }
               )
             }
             is CaptionGenerationState.Segmenting ->
-              onProgress(segBaseFrac + segSpanFrac * state.progress, "Formatting captions...")
+              trackedProgress(segBaseFrac + segSpanFrac * state.progress, "Formatting captions...")
             else -> Unit
           }
         }
@@ -179,6 +187,9 @@ class AIToolsService(private val context: Context? = null) {
       throw error
     } catch (error: Exception) {
       android.util.Log.e("AIToolsService", "generateAutoCaptions failed", error)
+      CrashReport.breadcrumb(
+        "auto_captions: failed (${error.javaClass.simpleName}: ${error.message ?: "no message"})"
+      )
       Result.failure(error)
     }
   }

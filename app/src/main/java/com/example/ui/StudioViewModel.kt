@@ -23,6 +23,7 @@ import com.example.data.repository.ProjectRepository
 import com.example.domain.StudioPreferencesManager
 import com.example.domain.UserSettings
 import com.example.domain.model.*
+import com.example.diagnostics.CrashReport
 import com.example.engine.SelectedTrackElement
 import com.example.engine.TimelineEngine
 import com.example.engine.history.TimelineActionType
@@ -5204,6 +5205,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun cancelAutoCaptions() {
+    // Cancels the ViewModel-owned run job (generation survives panel close, so an explicit
+    // cancel must reach the job itself) AND aborts any native inference in flight.
+    autoCaptionsRunJob?.cancel()
+    autoCaptionsRunJob = null
     runCatching { CaptionsGraph.get(getApplication()).cancelActive() }
   }
 
@@ -5281,6 +5286,92 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       delay(delayMs)
       _autoCaptionsIndicator.value = AutoCaptionsIndicatorState()
     }
+  }
+  // ──────────────────────────────────────────────────────────────────────────────────────
+
+  // ── ViewModel-owned Auto Captions run ────────────────────────────────────────────────
+  // The generation job lives in viewModelScope, NOT in the panel's rememberCoroutineScope:
+  // closing the Auto Captions panel (back gesture, tool switch, Activity recreation) must
+  // never kill a running transcription. The floating indicator + [autoCaptionsRunning] keep
+  // reporting progress while no panel is open, and reopening the panel shows the busy state.
+
+  private var autoCaptionsRunJob: Job? = null
+
+  private val _autoCaptionsRunning = MutableStateFlow(false)
+
+  /** True while a caption generation run is in flight — independent of any panel instance. */
+  val autoCaptionsRunning: StateFlow<Boolean> = _autoCaptionsRunning.asStateFlow()
+
+  /**
+   * Starts one offline Auto Captions run in a ViewModel-owned job. A no-op (returns false)
+   * while another run is active. The panel observes [autoCaptionsRunning] for its busy UI and
+   * receives the outcome through [onFinished]; the floating indicator lifecycle (begin →
+   * progress → complete/fail/cancel) is owned entirely here so it is identical whichever UI
+   * entry point started the run.
+   */
+  fun startOfflineAutoCaptions(
+    spokenLanguage: String = "Auto Detect",
+    outputLanguage: String = "Same as Spoken",
+    sourceMode: com.example.engine.captions.CaptionAudioSourceMode = com.example.engine.captions.CaptionAudioSourceMode.AUTO,
+    pacing: com.example.engine.captions.CaptionPacingPreset = com.example.engine.captions.CaptionPacingPreset.STANDARD,
+    detectSpeakers: Boolean = false,
+    colorCodeSpeakers: Boolean = true,
+    prefixSpeakerLabels: Boolean = false,
+    builtInPreset: com.example.engine.captions.CaptionBuiltInPreset? = com.example.engine.captions.CaptionStyleCatalog.BUILT_IN_PRESETS.first(),
+    installedTemplate: com.example.engine.text.registry.RegisteredTextTemplate? = null,
+    onStage: (String) -> Unit = {},
+    onFinished: (Result<AutoCaptionRunSummary>) -> Unit = {},
+  ): Boolean {
+    if (autoCaptionsRunJob?.isActive == true) return false
+    _autoCaptionsRunning.value = true
+    beginAutoCaptionsIndicator()
+    CrashReport.breadcrumb("auto_captions: run start (speakers=$detectSpeakers)")
+    autoCaptionsRunJob = viewModelScope.launch(Dispatchers.Default) {
+      val result = try {
+        generateOfflineAutoCaptions(
+          spokenLanguage = spokenLanguage,
+          outputLanguage = outputLanguage,
+          sourceMode = sourceMode,
+          pacing = pacing,
+          detectSpeakers = detectSpeakers,
+          colorCodeSpeakers = colorCodeSpeakers,
+          prefixSpeakerLabels = prefixSpeakerLabels,
+          builtInPreset = builtInPreset,
+          installedTemplate = installedTemplate,
+          onProgress = { frac, stage ->
+            onStage(stage)
+            updateAutoCaptionsIndicator(frac, stage)
+          }
+        )
+      } catch (ce: kotlinx.coroutines.CancellationException) {
+        Result.failure(ce)
+      } catch (t: Throwable) {
+        // Throwable, not Exception: Errors (OutOfMemoryError and friends) previously escaped
+        // both catch blocks and died silently in a zombie background thread — the user saw the
+        // progress ring vanish mid-run with no captions and no error. Every failure must land
+        // in the visible FAILED state.
+        CrashReport.breadcrumb("auto_captions: failed (${t.javaClass.simpleName}: ${t.message ?: "no message"})")
+        Result.failure(t)
+      }
+      // Finalize under NonCancellable: after cancelAutoCaptions() the job is cancelled, and a
+      // plain withContext(Main) below would throw CancellationException before the indicator
+      // is cleaned up or the caller's onFinished runs — leaking the busy flag forever.
+      withContext(kotlinx.coroutines.NonCancellable) {
+        result.fold(
+          onSuccess = { completeAutoCaptionsIndicator() },
+          onFailure = { err ->
+            if (err is kotlinx.coroutines.CancellationException) {
+              cancelAutoCaptionsIndicator()
+            } else {
+              failAutoCaptionsIndicator(err.message ?: "Could not generate captions for this clip.")
+            }
+          }
+        )
+        withContext(Dispatchers.Main.immediate) { onFinished(result) }
+        _autoCaptionsRunning.value = false
+      }
+    }
+    return true
   }
   // ──────────────────────────────────────────────────────────────────────────────────
 
@@ -5440,6 +5531,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         emptyList()
       }
       kotlinx.coroutines.currentCoroutineContext().ensureActive()
+      CrashReport.breadcrumb("auto_captions: committing ${styledClips.size} clips")
       timelineEngine.replaceAutoCaptionBatch(
         clips = styledClips,
         runId = runId,
@@ -5458,8 +5550,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       )
     } catch (ce: kotlinx.coroutines.CancellationException) {
       throw ce
-    } catch (e: Exception) {
-      Result.failure(e)
+    } catch (t: Throwable) {
+      // Throwable, not Exception: Errors must surface as a failed Result (never a silent
+      // zombie death) and must not be reported as user cancellation.
+      Result.failure(t)
     }
   }
 
@@ -5589,6 +5683,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val langTag = com.ahstudio.captions.recognition.CaptionLanguages.tag(language)
         val graph = CaptionsGraph.get(getApplication())
         onProgress(0f, "Preparing Whisper Small model...")
+        // Stage-transition breadcrumb trail (same as AIToolsService) for post-mortem diagnosis.
+        var lastBreadcrumbStage = ""
+        val trackedProgress: (Float, String) -> Unit = { frac, stage ->
+          if (stage.isNotEmpty() && stage != lastBreadcrumbStage) {
+            lastBreadcrumbStage = stage
+            CrashReport.breadcrumb("auto_captions: $stage")
+          }
+          onProgress(frac, stage)
+        }
         graph.awaitSmallReady()
 
         val clips = ArrayList<TextClip>()
@@ -5604,7 +5707,6 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           val segBase = segIdx.toFloat() / segments.size.toFloat()
           val segSpan = 1f / segments.size.toFloat()
 
-          var transcribeStartMs = 0L
           val project = graph.autoEngine.generate(
             mediaUri = mediaUri,
             options = AutoCaptionOptions(
@@ -5620,25 +5722,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
               is CaptionGenerationState.ExtractingAudio -> {
                 val msg = "Extracting clip audio..."
                 _aiStatusMessage.value = "Captions Engine: $msg"
-                onProgress(segBase + segSpan * state.progress, msg)
+                trackedProgress(segBase + segSpan * state.progress, msg)
               }
               is CaptionGenerationState.Transcribing -> {
-                if (transcribeStartMs == 0L) transcribeStartMs = android.os.SystemClock.elapsedRealtime()
                 val pct = (state.progress * 100).toInt()
-                val elapsedSec = (android.os.SystemClock.elapsedRealtime() - transcribeStartMs) / 1000L
-                val msg = state.stage.ifBlank { "Transcribing with Whisper Small ($pct%) • ${elapsedSec}s" }
+                val msg = state.stage.ifBlank { "Transcribing… ($pct%)" }
                 _aiStatusMessage.value = "Captions Engine: $msg"
-                onProgress(segBase + segSpan * state.progress, msg)
+                trackedProgress(segBase + segSpan * state.progress, msg)
               }
               is CaptionGenerationState.Diarizing -> {
                 val msg = "Detecting speakers offline..."
                 _aiStatusMessage.value = "Captions Engine: $msg"
-                onProgress(segBase + segSpan * state.progress, msg)
+                trackedProgress(segBase + segSpan * state.progress, msg)
               }
               is CaptionGenerationState.Segmenting -> {
                 val msg = "Formatting ${state.clipCount} words..."
                 _aiStatusMessage.value = "Captions Engine: $msg"
-                onProgress(segBase + segSpan * state.progress, msg)
+                trackedProgress(segBase + segSpan * state.progress, msg)
               }
               else -> Unit
             }
@@ -5744,40 +5844,34 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun runAIAutoCaptions(language: String = "Auto Detect") {
-    viewModelScope.launch {
-      _isAIBusy.value = true
-      _aiStatusMessage.value = "Offline Captions: Preparing audio..."
-      // Same floating indicator as the panel entry: one indicator component, one state flow.
-      beginAutoCaptionsIndicator()
-      try {
-        val result = generateOfflineAutoCaptions(
-          spokenLanguage = language,
-          onProgress = { frac, stage ->
-            _aiStatusMessage.value = stage
-            updateAutoCaptionsIndicator(frac, stage)
-          }
-        )
+    // Same ViewModel-owned run as the Auto Captions panel: ONE job, ONE busy flag, ONE native
+    // handle. Directly launching a second generateOfflineAutoCaptions coroutine here used to
+    // allow two concurrent whisper runs fighting over the same model + memory.
+    _aiStatusMessage.value = "Offline Captions: Preparing audio..."
+    val started = startOfflineAutoCaptions(
+      spokenLanguage = language,
+      onStage = { stage -> _aiStatusMessage.value = stage },
+      onFinished = { result ->
+        _isAIBusy.value = false
         result.fold(
           onSuccess = { summary ->
             _aiStatusMessage.value =
               "Generated ${summary.clipCount} captions (${summary.elapsedMs}ms)"
-            completeAutoCaptionsIndicator()
           },
           onFailure = { error ->
-            _aiStatusMessage.value = error.message ?: "Auto captions failed."
-            failAutoCaptionsIndicator(error.message)
+            _aiStatusMessage.value = if (error is kotlinx.coroutines.CancellationException) {
+              "Caption generation cancelled."
+            } else {
+              error.message ?: "Auto captions failed."
+            }
           }
         )
-      } catch (e: Exception) {
-        _aiStatusMessage.value = e.message ?: "Auto captions failed."
-        if (e is kotlinx.coroutines.CancellationException) {
-          cancelAutoCaptionsIndicator()
-        } else {
-          failAutoCaptionsIndicator(e.message)
-        }
-      } finally {
-        _isAIBusy.value = false
       }
+    )
+    if (started) {
+      _isAIBusy.value = true
+    } else {
+      _aiStatusMessage.value = "Captions are already generating — wait for the current run to finish."
     }
   }
 

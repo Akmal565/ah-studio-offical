@@ -51,7 +51,6 @@ import com.example.engine.captions.CaptionPacingPreset
 import com.example.engine.captions.CaptionStyleCatalog
 import com.example.ui.StudioViewModel
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 @Composable
@@ -159,8 +158,12 @@ fun AutoCaptionsPanel(
   // 0 = Setup & Style, 1 = Timeline Captions Editor
   var activeSectionTab by remember { mutableIntStateOf(0) }
 
-  var isGenerating by remember { mutableStateOf(false) }
-  var activeJob by remember { mutableStateOf<Job?>(null) }
+  // Generation runs in a ViewModel-owned job: the busy state is observed from the ViewModel so
+  // closing and reopening this panel NEVER kills a running transcription — the floating
+  // indicator keeps reporting real progress while the panel is closed, and reopening shows the
+  // run still in flight. (A panel-scoped job used to die silently on panel close: the ring
+  // vanished around ~93% with no captions and no error.)
+  val isGenerating by viewModel.autoCaptionsRunning.collectAsState()
 
   var detectSpeakers by remember { mutableStateOf(false) }
   val colorCodeSpeakers by viewModel.colorCodeSpeakers.collectAsState()
@@ -229,10 +232,8 @@ fun AutoCaptionsPanel(
       ) {
         IconButton(
           onClick = {
-            if (isGenerating) {
-              activeJob?.cancel()
-              viewModel.cancelAutoCaptions()
-            }
+            // Close ONLY hides the panel. A running generation keeps going in the ViewModel
+            // (floating indicator stays visible) — closing must never silently abort it.
             onClose()
           },
           modifier = Modifier
@@ -333,13 +334,6 @@ fun AutoCaptionsPanel(
         }
       }
     }
-
-    Text(
-      text = "Speech recognition uses Whisper Small only. Review captions for accuracy; other output translations may use an online provider.",
-      color = Color(0xFFFCD34D),
-      fontSize = 10.sp,
-      modifier = Modifier.padding(bottom = 6.dp)
-    )
 
     // ── Mode Switcher: Setup & Style vs Timeline Captions Editor ──
     Row(
@@ -731,39 +725,28 @@ fun AutoCaptionsPanel(
             return@Button
           }
 
-          isGenerating = true
           errorMessage = null
           statusMessage = null
-          // Real progress lives in the ViewModel's single-source-of-truth indicator state,
-          // which drives the floating circular progress overlay. Starts at 0% — no seeded
-          // or fake fraction anymore.
-          viewModel.beginAutoCaptionsIndicator()
 
           val chosenPreset = CaptionStyleCatalog.findById(selectedPresetId)
           val chosenTemplate = installedTemplates.firstOrNull { it.id == selectedTemplateId }
 
-          activeJob = coroutineScope.launch {
-            try {
-              val result = viewModel.generateOfflineAutoCaptions(
-                spokenLanguage = selectedSpokenLanguage,
-                outputLanguage = selectedOutputLanguage,
-                sourceMode = selectedSourceMode,
-                pacing = selectedPacing,
-                detectSpeakers = detectSpeakers,
-                colorCodeSpeakers = colorCodeSpeakers,
-                prefixSpeakerLabels = prefixSpeakerNames,
-                builtInPreset = if (chosenTemplate == null) chosenPreset else null,
-                installedTemplate = chosenTemplate,
-                onProgress = { frac, stage ->
-                  viewModel.updateAutoCaptionsIndicator(frac, stage)
-                }
-              )
-
+          // ViewModel-owned run: begin/progress/complete/fail indicator lifecycle and the busy
+          // flag live in StudioViewModel.startOfflineAutoCaptions. This panel only receives the
+          // outcome for its status/error text — closing the panel never cancels the run.
+          viewModel.startOfflineAutoCaptions(
+            spokenLanguage = selectedSpokenLanguage,
+            outputLanguage = selectedOutputLanguage,
+            sourceMode = selectedSourceMode,
+            pacing = selectedPacing,
+            detectSpeakers = detectSpeakers,
+            colorCodeSpeakers = colorCodeSpeakers,
+            prefixSpeakerLabels = prefixSpeakerNames,
+            builtInPreset = if (chosenTemplate == null) chosenPreset else null,
+            installedTemplate = chosenTemplate,
+            onFinished = { result ->
               result.fold(
                 onSuccess = { summary ->
-                  // Captions generated AND inserted: ring reaches the real 100% and the
-                  // indicator auto-closes (scheduled by the ViewModel).
-                  viewModel.completeAutoCaptionsIndicator()
                   val secStr = String.format("%.2fs", summary.elapsedMs / 1000.0)
                   val spkInfo = if (detectSpeakers && summary.speakerCount > 1) {
                     " • ${summary.speakerCount} speakers"
@@ -776,24 +759,17 @@ fun AutoCaptionsPanel(
                   if (summary.clipCount > 0) activeSectionTab = 1
                 },
                 onFailure = { err ->
-                  // Keep the failure visible in both the indicator and the panel.
-                  viewModel.failAutoCaptionsIndicator(err.message ?: "Could not generate captions for this clip.")
-                  statusMessage = null
-                  errorMessage = err.message ?: "Could not generate captions for this clip."
+                  if (err is CancellationException) {
+                    statusMessage = "Caption generation cancelled."
+                    errorMessage = null
+                  } else {
+                    statusMessage = null
+                    errorMessage = err.message ?: "Could not generate captions for this clip."
+                  }
                 }
               )
-            } catch (_: CancellationException) {
-              viewModel.cancelAutoCaptionsIndicator()
-              statusMessage = "Caption generation cancelled."
-            } catch (e: Exception) {
-              viewModel.failAutoCaptionsIndicator(e.message ?: "Unexpected error during caption generation.")
-              statusMessage = null
-              errorMessage = e.message ?: "Unexpected error during caption generation."
-            } finally {
-              isGenerating = false
-              activeJob = null
             }
-          }
+          )
         },
         enabled = !isGenerating && smallState.phase == WhisperSmallModelManager.Phase.READY,
         shape = RoundedCornerShape(12.dp),
@@ -835,7 +811,8 @@ fun AutoCaptionsPanel(
       if (isGenerating) {
         OutlinedButton(
           onClick = {
-            activeJob?.cancel()
+            // Explicit user cancel: kills the ViewModel-owned run job and aborts native
+            // inference, then hides the floating indicator immediately.
             viewModel.cancelAutoCaptions()
             viewModel.cancelAutoCaptionsIndicator()
           },

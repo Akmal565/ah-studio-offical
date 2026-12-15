@@ -18,6 +18,7 @@ import com.ahstudio.captions.recognition.RecognizedWord
 import com.ahstudio.captions.recognition.SpeechRecognitionResult
 import com.ahstudio.captions.recognition.SpeechSource
 import com.ahstudio.captions.recognition.WhisperLoopDetector
+import com.ahstudio.captions.recognition.WhisperArtifactFilter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -277,7 +278,7 @@ class OfflineWhisperSpeechEngine : PcmSpeechRecognitionEngine {
       val probeSlice = slices.maxByOrNull { it.lengthSamples } ?: slices.first()
       val probeEnd = min(probeSlice.endSample, probeSlice.startSample + WHISPER_RATE * 6)
       val probeSamples = pcm16k.copyOfRange(probeSlice.startSample, probeEnd)
-      onProgress(RecognitionProgress(0f, 0, "Detecting speech language on device (may take minutes)…"))
+      onProgress(RecognitionProgress(0f, 0, "Detecting speech language…"))
       val detected = try {
         WhisperNativeBridge.nativeDetectLanguage(ptr, probeSamples, numThreads).trim()
       } catch (e: Exception) {
@@ -301,7 +302,7 @@ class OfflineWhisperSpeechEngine : PcmSpeechRecognitionEngine {
         currentCoroutineContext().ensureActive()
         val sliceSamples = pcm16k.copyOfRange(slice.startSample, slice.endSample)
         val baseSamplesDone = processedSpeechSamples
-        val sliceStage = "Transcribing section ${sliceIndex + 1}/${slices.size} on device (may take minutes)…"
+        val sliceStage = "Transcribing section ${sliceIndex + 1}/${slices.size}…"
         onProgress(RecognitionProgress(baseSamplesDone.toFloat() / totalSpeechSamples, allUtterances.size, sliceStage))
 
         val callback = object : WhisperProgressCallback {
@@ -351,7 +352,7 @@ class OfflineWhisperSpeechEngine : PcmSpeechRecognitionEngine {
         // retried text is only adopted when the recovery decode actually produced content.
         if (WhisperLoopDetector.looksLooped(parsed.segments.joinToString(" ") { it.text })) {
           loopRetriedWindows++
-          val retryStage = "Repetition detected in section ${sliceIndex + 1}/${slices.size}; re-decoding with sampling recovery…"
+          val retryStage = "Re-decoding section ${sliceIndex + 1}/${slices.size} (repeated text detected)…"
           onProgress(RecognitionProgress(baseSamplesDone.toFloat() / totalSpeechSamples, allUtterances.size, retryStage))
           val retryJson = try {
             WhisperNativeBridge.nativeTranscribeEx(
@@ -421,14 +422,21 @@ class OfflineWhisperSpeechEngine : PcmSpeechRecognitionEngine {
       throw ce
     }
 
+    // Junk-word cleanup before anything downstream sees the transcript: non-speech decoder
+    // markers ([Music], ♪, "..." variants) and known silence hallucinations ("Thank you.",
+    // "Subscribe to my channel", …) over audio VAD found no speech in. Utterance-level
+    // filtering keeps text and word timestamps perfectly consistent. Real speech — including
+    // a genuine spoken "thank you" — always survives (see WhisperArtifactFilter docs).
+    val spokenUtterances = WhisperArtifactFilter.filterUtterances(allUtterances, effectiveRegions)
+
     val dominantAutoLang = langSampleWeights.maxByOrNull { it.value }?.key ?: fallbackAutoLang
     val finalLanguage = if (requestedTag == "auto") dominantAutoLang else requestedTag
 
-    onProgress(RecognitionProgress(1f, allUtterances.size))
+    onProgress(RecognitionProgress(1f, spokenUtterances.size))
     SpeechRecognitionResult(
       providerId = id,
       languageTag = if (options.translateToEnglish) "en" else finalLanguage,
-      utterances = allUtterances,
+      utterances = spokenUtterances,
       loopRetriedWindows = loopRetriedWindows
     )
   }

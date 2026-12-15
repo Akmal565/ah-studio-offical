@@ -2,6 +2,7 @@ package com.example.engine.timeline
 
 import com.example.domain.model.AudioClip
 import com.example.domain.model.EffectClip
+import com.example.domain.model.ShapeClip
 import com.example.domain.model.StickerClip
 import com.example.domain.model.TextClip
 import com.example.domain.model.Timeline
@@ -30,6 +31,9 @@ object TimelineTrackRules {
   private val textLens = Lens<TextClip>({ it.timelineStartMs }, { it.durationMs }, { c, v -> c.copy(timelineStartMs = v) }, { c, v -> c.copy(durationMs = v) })
   private val stickerLens = Lens<StickerClip>({ it.timelineStartMs }, { it.durationMs }, { c, v -> c.copy(timelineStartMs = v) }, { c, v -> c.copy(durationMs = v) })
   private val effectLens = Lens<EffectClip>({ it.timelineStartMs }, { it.durationMs }, { c, v -> c.copy(timelineStartMs = v) }, { c, v -> c.copy(durationMs = v) })
+  // TL-06: shapes participate in whole-timeline layout rules like every other clip type, so a
+  // shape keeps its aligned position after ripple insert / track shift / main-end clamping.
+  private val shapeLens = Lens<ShapeClip>({ it.timelineStartMs }, { it.durationMs }, { c, v -> c.copy(timelineStartMs = v) }, { c, v -> c.copy(durationMs = v) })
 
   /** Every clip edge on every track plus 0 and the timeline end, sorted and distinct. */
   fun cutPositions(timeline: Timeline): List<Long> {
@@ -39,6 +43,7 @@ object TimelineTrackRules {
     timeline.audioClips.forEach { cuts.add(it.timelineStartMs); cuts.add(it.timelineStartMs + it.durationMs) }
     timeline.textClips.forEach { cuts.add(it.timelineStartMs); cuts.add(it.timelineStartMs + it.durationMs) }
     timeline.stickerClips.forEach { cuts.add(it.timelineStartMs); cuts.add(it.timelineStartMs + it.durationMs) }
+    timeline.shapeClips.forEach { cuts.add(it.timelineStartMs); cuts.add(it.timelineStartMs + it.durationMs) }
     cuts.add(timeline.totalDurationMs)
     return cuts.toList()
   }
@@ -111,7 +116,8 @@ object TimelineTrackRules {
       audioClips = timeline.audioClips.clamp(audioLens),
       textClips = timeline.textClips.clamp(textLens),
       stickerClips = timeline.stickerClips.clamp(stickerLens),
-      effectClips = timeline.effectClips.clamp(effectLens)
+      effectClips = timeline.effectClips.clamp(effectLens),
+      shapeClips = timeline.shapeClips.clamp(shapeLens)
     )
     return if (modified) clamped else null
   }
@@ -137,7 +143,8 @@ object TimelineTrackRules {
       audioClips = timeline.audioClips.ripple(TrackType.AUDIO, audioLens),
       textClips = timeline.textClips.ripple(TrackType.TEXT, textLens),
       stickerClips = timeline.stickerClips.ripple(TrackType.STICKER, stickerLens),
-      effectClips = timeline.effectClips.ripple(TrackType.EFFECT, effectLens)
+      effectClips = timeline.effectClips.ripple(TrackType.EFFECT, effectLens),
+      shapeClips = timeline.shapeClips.ripple(TrackType.SHAPE, shapeLens)
     )
   }
 
@@ -150,6 +157,7 @@ object TimelineTrackRules {
       if (!isLocked(TrackType.TEXT)) timeline.textClips.mapTo(this) { it.timelineStartMs }
       if (!isLocked(TrackType.STICKER)) timeline.stickerClips.mapTo(this) { it.timelineStartMs }
       if (!isLocked(TrackType.EFFECT)) timeline.effectClips.mapTo(this) { it.timelineStartMs }
+      if (!isLocked(TrackType.SHAPE)) timeline.shapeClips.mapTo(this) { it.timelineStartMs }
     }
     return starts.minOrNull()
   }

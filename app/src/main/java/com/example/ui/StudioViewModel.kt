@@ -2211,6 +2211,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     resetPlaybackForNewProject()
     timelineEngine.setTimelineFps(fps.fps)
     timelineEngine.loadTimeline(initialTimeline)
+    // TL-01: a brand-new project must start with an empty undo history; the loadTimeline entry
+    // (and anything left over from the previously open project) must not survive the switch.
+    timelineEngine.clearHistory()
     saveCurrentProject()
     _isCreatingProject.value = false
     com.example.diagnostics.CrashReport.breadcrumb("newProject: state+save ok, navigating to editor")
@@ -2451,6 +2454,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     if (restoredPlayhead > 0L) {
       timelineEngine.setPosition(restoredPlayhead, snap = false)
     }
+    // TL-01: loadTimeline() records an undo entry whose "before" snapshot is the PREVIOUS
+    // project's timeline. Without wiping, one Undo press would restore project A's timeline
+    // into project B and the next autosave would corrupt project B's database row. Wipe the
+    // full history (old project entries + the load entry) and start clean for this project.
+    timelineEngine.clearHistory()
     _isCanvasConfiguredByMedia.value = loadedTimeline.videoClips.isNotEmpty()
     _saveState.value = ProjectSaveState(ProjectSaveStatus.SAVED, project.lastEditedTime)
     navigateTo(AppScreen.EDITOR)
@@ -2538,13 +2546,24 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun saveCurrentProject(isManual: Boolean = false) {
+    // TL-01: capture the whole (project id, timeline, metadata) snapshot synchronously BEFORE the
+    // coroutine starts. An autosave fired just before a project switch must persist the OLD
+    // project's timeline under the OLD project's id - never a mix of old id + new timeline
+    // (cross-project data corruption). All reads here happen on the caller (Main) thread, so the
+    // snapshot is atomic with respect to loadProject/createNewProject/restoreCrashRecoverySession.
     val id = _activeProjectId.value
     if (id.isBlank()) return
+    val saveName = _activeProjectName.value
+    val saveAspectRatio = _activeAspectRatio.value
+    val saveResolution = _activeResolution.value
+    val saveFps = _activeFps.value
+    val saveSampleRate = _activeSampleRate.value
+    val saveCanvasColor = _activeCanvasColor.value
+    val currentTimeline = timelineEngine.timeline.value.copy(
+      aspectRatio = saveAspectRatio,
+      canvasBackgroundColor = saveCanvasColor
+    )
     viewModelScope.launch {
-      val currentTimeline = timelineEngine.timeline.value.copy(
-        aspectRatio = _activeAspectRatio.value,
-        canvasBackgroundColor = _activeCanvasColor.value
-      )
       // A project without a single clip on any track (media, overlay, audio, text, sticker, shape,
       // effect) is blank: it is not written to the database, so a new project the user skipped /
       // left untouched never appears in the saved project list. The moment a track is added the
@@ -2577,16 +2596,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         withContext(Dispatchers.Default) {
           repository.saveProject(
             id = id,
-            name = _activeProjectName.value,
+            name = saveName,
             durationMs = currentTimeline.totalDurationMs,
             thumbnailPath = thumbnailPath,
-            aspectRatio = _activeAspectRatio.value.label,
-            resolution = _activeResolution.value.label,
-            fps = _activeFps.value.fps,
+            aspectRatio = saveAspectRatio.label,
+            resolution = saveResolution.label,
+            fps = saveFps.fps,
             timeline = currentTimeline,
             isDraft = false,
-            sampleRate = _activeSampleRate.value,
-            canvasColor = _activeCanvasColor.value,
+            sampleRate = saveSampleRate,
+            canvasColor = saveCanvasColor,
             hasMissingMedia = missingList.isNotEmpty(),
             playheadMs = timelineEngine.currentPositionMs.value
           )
@@ -2643,6 +2662,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         timelineEngine.setCanvasBackgroundColor(_activeCanvasColor.value)
         timelineEngine.loadTimeline(recoveredTimeline)
       }
+      // TL-01: crash-recovery restores a different session - the previous project's undo history
+      // must not survive it, and the recovery load itself must not become an undo entry.
+      timelineEngine.clearHistory()
       _saveState.value = ProjectSaveState(ProjectSaveStatus.UNSAVED, session.timestamp)
       navigateTo(AppScreen.EDITOR)
       checkMissingMedia()
@@ -2683,11 +2705,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   }
 
   fun checkMissingMedia() {
+    // TL-01: bind the whole check to the project that was active when it started; a project
+    // switch during the IO scan must not stamp the old scan result onto the new project's row.
+    val checkedProjectId = _activeProjectId.value
     viewModelScope.launch(Dispatchers.IO) {
       val missing = MediaRelinkManager.detectMissingMedia(getApplication(), timelineEngine.timeline.value)
       _missingMediaList.value = missing
-      if (_activeProjectId.value.isNotBlank()) {
-        repository.updateMissingMediaStatus(_activeProjectId.value, missing.isNotEmpty())
+      if (checkedProjectId.isNotBlank() && _activeProjectId.value == checkedProjectId) {
+        repository.updateMissingMediaStatus(checkedProjectId, missing.isNotEmpty())
       }
     }
   }

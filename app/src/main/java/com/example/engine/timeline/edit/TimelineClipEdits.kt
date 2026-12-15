@@ -123,7 +123,11 @@ object TimelineClipEdits {
       effectClips = if (!isTrackLocked(timeline, TrackType.EFFECT)) {
         timeline.effectClips.map { if (it.timelineStartMs >= fromTimeMs) it.copy(timelineStartMs = shiftStart(it.timelineStartMs)) else it }
           .sortedBy { it.timelineStartMs }
-      } else timeline.effectClips
+      } else timeline.effectClips,
+      shapeClips = if (!isTrackLocked(timeline, TrackType.SHAPE)) {
+        timeline.shapeClips.map { if (it.timelineStartMs >= fromTimeMs) it.copy(timelineStartMs = shiftStart(it.timelineStartMs)) else it }
+          .sortedBy { it.timelineStartMs }
+      } else timeline.shapeClips
     )
   }
 
@@ -140,6 +144,7 @@ object TimelineClipEdits {
     if (!isTrackLocked(timeline, TrackType.AUDIO)) timeline.audioClips.forEach { starts.add(it.timelineStartMs) }
     if (!isTrackLocked(timeline, TrackType.EFFECT)) timeline.effectClips.forEach { starts.add(it.timelineStartMs) }
     if (!isTrackLocked(timeline, TrackType.STICKER)) timeline.stickerClips.forEach { starts.add(it.timelineStartMs) }
+    if (!isTrackLocked(timeline, TrackType.SHAPE)) timeline.shapeClips.forEach { starts.add(it.timelineStartMs) }
     if (starts.isEmpty()) return null
     val minStart = starts.minOrNull() ?: 0L
     val effectiveDelta = if (deltaMs < 0) maxOf(deltaMs, -minStart) else deltaMs
@@ -160,7 +165,10 @@ object TimelineClipEdits {
       } else timeline.effectClips,
       stickerClips = if (!isTrackLocked(timeline, TrackType.STICKER)) {
         timeline.stickerClips.map { it.copy(timelineStartMs = shift(it.timelineStartMs)) }.sortedBy { it.timelineStartMs }
-      } else timeline.stickerClips
+      } else timeline.stickerClips,
+      shapeClips = if (!isTrackLocked(timeline, TrackType.SHAPE)) {
+        timeline.shapeClips.map { it.copy(timelineStartMs = shift(it.timelineStartMs)) }.sortedBy { it.timelineStartMs }
+      } else timeline.shapeClips
     )
     return next to (minStart + effectiveDelta).coerceAtLeast(0L)
   }
@@ -174,6 +182,12 @@ object TimelineClipEdits {
     val newText = if (!isTrackLocked(timeline, TrackType.TEXT)) timeline.textClips.filterNot { it.id in clipIds } else timeline.textClips
     val newSticker = if (!isTrackLocked(timeline, TrackType.STICKER)) timeline.stickerClips.filterNot { it.id in clipIds } else timeline.stickerClips
     val newEffect = if (!isTrackLocked(timeline, TrackType.EFFECT)) timeline.effectClips.filterNot { it.id in clipIds } else timeline.effectClips
+    // TL-02: shape clips must delete like every other clip type. Shapes carry their own per-clip
+    // lock flag (ShapeClip.isLocked) instead of a track-settings lock, so an individually locked
+    // shape stays put while unlocked selected shapes are removed.
+    val newShape = if (!isTrackLocked(timeline, TrackType.SHAPE)) {
+      timeline.shapeClips.filterNot { it.id in clipIds && !it.isLocked }
+    } else timeline.shapeClips
     // Transitions are index-based: deleting main clips shifts every later cut, so the survivors
     // must be re-indexed (and transitions touching a removed clip dropped), not just filtered.
     val removedMain = if (!mainLocked) {
@@ -188,6 +202,7 @@ object TimelineClipEdits {
         textClips = newText,
         stickerClips = newSticker,
         effectClips = newEffect,
+        shapeClips = newShape,
         transitions = validTransitions
       )
     )
@@ -248,6 +263,13 @@ object TimelineClipEdits {
       { it.id }, { it.timelineStartMs }, { it.durationMs },
       { c, start -> c.copy(timelineStartMs = start) }, { it.timelineStartMs }
     )
+    // TL-02: shape clips participate in ripple-delete like every other track; a locked shape
+    // track keeps its clips anchored.
+    val newShape = rippleList(
+      timeline.shapeClips, isTrackLocked(timeline, TrackType.SHAPE),
+      { it.id }, { it.timelineStartMs }, { it.durationMs },
+      { c, start -> c.copy(timelineStartMs = start) }, { it.timelineStartMs }
+    )
     // Transitions are index-based: ripple-deleting main clips shifts every later cut, so the
     // survivors must be re-indexed (and transitions touching a removed clip dropped).
     val removedMain = if (!isTrackLocked(timeline, TrackType.MAIN_VIDEO)) {
@@ -262,6 +284,7 @@ object TimelineClipEdits {
         textClips = newText,
         stickerClips = newSticker,
         effectClips = newEffect,
+        shapeClips = newShape,
         transitions = validTransitions
       )
     )

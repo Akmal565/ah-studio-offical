@@ -198,7 +198,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     recordHistory()
     _timeline.value = newTimeline
     setInternalPositionMs(0L)
-    _selectedElement.value = SelectedTrackElement.None
+    selection.select(SelectedTrackElement.None)
     _selectedClipIds.value = emptySet()
   }
 
@@ -988,7 +988,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     if (insertionMode == InsertionMode.APPEND) {
       enforceMainTrackContinuity()
     }
-    _selectedElement.value = SelectedTrackElement.Video(newClip.id)
+    selection.select(SelectedTrackElement.Video(newClip.id))
     setInternalPositionMs(startMs + alignedDuration)
     newClip.id
   }
@@ -1046,7 +1046,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     currentOverlays.add(newOverlay)
     currentOverlays.sortBy { it.timelineStartMs }
     _timeline.value = _timeline.value.copy(overlayClips = currentOverlays)
-    _selectedElement.value = SelectedTrackElement.Overlay(newOverlay.id)
+    selection.select(SelectedTrackElement.Overlay(newOverlay.id))
   }
 
   fun replaceSelectedMedia(
@@ -1296,7 +1296,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     }
     currentOverlays.sortBy { it.timelineStartMs }
     _timeline.value = _timeline.value.copy(overlayClips = currentOverlays)
-    _selectedElement.value = SelectedTrackElement.Overlay(ids.last())
+    selection.select(SelectedTrackElement.Overlay(ids.last()))
     ids
   }
 
@@ -1677,6 +1677,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val newText = _timeline.value.textClips.toMutableList()
     val newSticker = _timeline.value.stickerClips.toMutableList()
     val newEffect = _timeline.value.effectClips.toMutableList()
+    val newShape = _timeline.value.shapeClips.toMutableList()
     val newSelected = mutableSetOf<String>()
 
     if (!isTrackLocked(TrackType.MAIN_VIDEO)) {
@@ -1736,6 +1737,15 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         newSelected.add(copy.id)
       }
     }
+    // TL-02: shapes duplicate like every other clip type (timing, transform, color, opacity and
+    // keyframes are carried by the data-class copy).
+    if (!isTrackLocked(TrackType.SHAPE)) {
+      _timeline.value.shapeClips.filter { it.id in targets }.forEach { clip ->
+        val copy = clip.copy(id = UUID.randomUUID().toString(), timelineStartMs = clip.timelineStartMs + clip.durationMs)
+        newShape.add(copy)
+        newSelected.add(copy.id)
+      }
+    }
 
     _timeline.value = CompoundClipOps.rebindCopiedShells(
       _timeline.value.copy(
@@ -1744,13 +1754,13 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         audioClips = newAudio.sortedBy { it.timelineStartMs },
         textClips = newText.sortedBy { it.timelineStartMs },
         stickerClips = newSticker.sortedBy { it.timelineStartMs },
-        effectClips = newEffect.sortedBy { it.timelineStartMs }
+        effectClips = newEffect.sortedBy { it.timelineStartMs },
+        shapeClips = newShape.sortedBy { it.timelineStartMs }
       )
     )
-    _selectedClipIds.value = newSelected
-    if (newSelected.isNotEmpty()) {
-      _selectedElement.value = findTrackElementForClip(newSelected.first())
-    }
+    // TL-03: single source of truth - replace() sets the id-set AND focuses the first clip,
+    // so the focused element can never point at a clip outside the id-set.
+    selection.replace(newSelected)
     return true
   }
 
@@ -1834,6 +1844,17 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         selectElement(SelectedTrackElement.Effect(copy.id))
         return true
       }
+      is SelectedTrackElement.Shape -> {
+        // TL-02: single-selection duplicate for shapes (previously fell through to `else -> false`).
+        if (isTrackLocked(TrackType.SHAPE) || selected.clipId.let { id -> _timeline.value.shapeClips.find { it.id == id }?.isLocked == true }) return false
+        val clip = _timeline.value.shapeClips.find { it.id == selected.clipId } ?: return false
+        val copy = clip.copy(id = UUID.randomUUID().toString(), timelineStartMs = clip.timelineStartMs + clip.durationMs)
+        val list = _timeline.value.shapeClips.toMutableList()
+        list.add(copy)
+        _timeline.value = _timeline.value.copy(shapeClips = list)
+        selectElement(SelectedTrackElement.Shape(copy.id))
+        return true
+      }
       else -> return false
     }
   }
@@ -1849,6 +1870,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       _timeline.value.textClips.filter { it.id in targets }.forEach { copies.add(it) }
       _timeline.value.stickerClips.filter { it.id in targets }.forEach { copies.add(it) }
       _timeline.value.effectClips.filter { it.id in targets }.forEach { copies.add(it) }
+      _timeline.value.shapeClips.filter { it.id in targets }.forEach { copies.add(it) }
       _timeline.value.compoundClips.filter { it.id in targets }.forEach { copies.add(it) }
       _clipboardClips.value = copies
     }
@@ -1865,6 +1887,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val newText = _timeline.value.textClips.toMutableList()
     val newSticker = _timeline.value.stickerClips.toMutableList()
     val newEffect = _timeline.value.effectClips.toMutableList()
+    val newShape = _timeline.value.shapeClips.toMutableList()
     val newSelected = mutableSetOf<String>()
 
     items.forEach { item ->
@@ -1904,6 +1927,14 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
             newSelected.add(copy.id)
           }
         }
+        is ShapeClip -> {
+          // TL-02: shapes paste like every other clip type.
+          if (!isTrackLocked(TrackType.SHAPE)) {
+            val copy = item.copy(id = UUID.randomUUID().toString(), timelineStartMs = playhead)
+            newShape.add(copy)
+            newSelected.add(copy.id)
+          }
+        }
       }
     }
 
@@ -1916,13 +1947,13 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         textClips = newText.sortedBy { it.timelineStartMs },
         stickerClips = newSticker.sortedBy { it.timelineStartMs },
         effectClips = newEffect.sortedBy { it.timelineStartMs },
+        shapeClips = newShape.sortedBy { it.timelineStartMs },
         compoundClips = (_timeline.value.compoundClips + pastedCompounds).distinctBy { it.id }
       )
     )
-    _selectedClipIds.value = newSelected
-    if (newSelected.isNotEmpty()) {
-      _selectedElement.value = findTrackElementForClip(newSelected.first())
-    }
+    // TL-03: single source of truth - replace() sets the id-set AND focuses the first clip,
+    // so the focused element can never point at a clip outside the id-set.
+    selection.replace(newSelected)
     return true
   }
 
@@ -3455,7 +3486,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val list = _timeline.value.audioClips.toMutableList()
     list.add(newAudio)
     _timeline.value = _timeline.value.copy(audioClips = list)
-    _selectedElement.value = SelectedTrackElement.Audio(newAudio.id)
+    selection.select(SelectedTrackElement.Audio(newAudio.id))
   }
 
   fun addAudioClipObject(newAudio: AudioClip) {
@@ -3464,7 +3495,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       val list = _timeline.value.audioClips.toMutableList()
       list.add(newAudio)
       _timeline.value = _timeline.value.copy(audioClips = list)
-      _selectedElement.value = SelectedTrackElement.Audio(newAudio.id)
+      selection.select(SelectedTrackElement.Audio(newAudio.id))
     }
   }
 
@@ -3501,7 +3532,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val list = _timeline.value.textClips.toMutableList()
     list.add(newText)
     _timeline.value = _timeline.value.copy(textClips = list)
-    _selectedElement.value = SelectedTrackElement.Text(newText.id)
+    selection.select(SelectedTrackElement.Text(newText.id))
   }
 
   fun addTextClipObject(newClip: TextClip) {
@@ -3527,7 +3558,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         list.add(clipWithTrack)
       }
       _timeline.value = _timeline.value.copy(textClips = list)
-      _selectedElement.value = SelectedTrackElement.Text(clipWithTrack.id)
+      selection.select(SelectedTrackElement.Text(clipWithTrack.id))
     }
   }
 
@@ -3712,7 +3743,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val list = _timeline.value.stickerClips.toMutableList()
     list.add(newSticker)
     _timeline.value = _timeline.value.copy(stickerClips = list.sortedBy { it.timelineStartMs })
-    _selectedElement.value = SelectedTrackElement.Sticker(newSticker.id)
+    selection.select(SelectedTrackElement.Sticker(newSticker.id))
     return newSticker
   }
 
@@ -3759,7 +3790,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val list = _timeline.value.stickerClips.toMutableList()
     list.add(newElement)
     _timeline.value = _timeline.value.copy(stickerClips = list.sortedBy { it.timelineStartMs })
-    _selectedElement.value = SelectedTrackElement.Sticker(newElement.id)
+    selection.select(SelectedTrackElement.Sticker(newElement.id))
     return newElement
   }
 
@@ -4173,7 +4204,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       val list = _timeline.value.stickerClips.filterNot { it.id == clipId }
       _timeline.value = _timeline.value.copy(stickerClips = list)
       if ((_selectedElement.value as? SelectedTrackElement.Sticker)?.clipId == clipId) {
-        _selectedElement.value = SelectedTrackElement.None
+        selection.select(SelectedTrackElement.None)
       }
     }
   }
@@ -4233,7 +4264,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val list = _timeline.value.effectClips.filter { it.id != effect.id }.toMutableList()
     list.add(effect)
     _timeline.value = _timeline.value.copy(effectClips = list.sortedBy { it.timelineStartMs })
-    _selectedElement.value = SelectedTrackElement.Effect(effect.id)
+    selection.select(SelectedTrackElement.Effect(effect.id))
     return effect
   }
 
@@ -4266,9 +4297,9 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         _timeline.value = _timeline.value.copy(effectClips = list)
         if (sel is SelectedTrackElement.Effect && sel.clipId in removeIds) {
           if (targetClipId != null) {
-            _selectedElement.value = SelectedTrackElement.Video(targetClipId)
+            selection.select(SelectedTrackElement.Video(targetClipId))
           } else {
-            _selectedElement.value = SelectedTrackElement.None
+            selection.select(SelectedTrackElement.None)
           }
         }
       }
@@ -4293,7 +4324,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val list = _timeline.value.effectClips.toMutableList()
     list.add(newEffect)
     _timeline.value = _timeline.value.copy(effectClips = list.sortedBy { it.timelineStartMs })
-    _selectedElement.value = SelectedTrackElement.Effect(newEffect.id)
+    selection.select(SelectedTrackElement.Effect(newEffect.id))
     return newEffect
   }
 
@@ -4321,7 +4352,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       val list = _timeline.value.effectClips.filter { it.id != effectId }
       _timeline.value = _timeline.value.copy(effectClips = list)
       if ((_selectedElement.value as? SelectedTrackElement.Effect)?.clipId == effectId) {
-        _selectedElement.value = SelectedTrackElement.None
+        selection.select(SelectedTrackElement.None)
       }
     }
   }
@@ -5851,7 +5882,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       overlayClips = updatedOverlays,
       audioClips = currentAudios
     )
-    _selectedElement.value = SelectedTrackElement.Audio(audioId)
+    selection.select(SelectedTrackElement.Audio(audioId))
     return audioId
   }
 
@@ -6263,7 +6294,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     allAudio.sortBy { it.timelineStartMs }
     _timeline.value = _timeline.value.copy(audioClips = allAudio)
     if (newClips.isNotEmpty()) {
-      _selectedElement.value = SelectedTrackElement.Audio(newClips.first().id)
+      selection.select(SelectedTrackElement.Audio(newClips.first().id))
     }
     return true
   }
@@ -6451,7 +6482,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       overlays.add(newClip)
       overlays.sortBy { it.timelineStartMs }
       _timeline.value = _timeline.value.copy(overlayClips = overlays)
-      _selectedElement.value = SelectedTrackElement.Overlay(newClip.id)
+      selection.select(SelectedTrackElement.Overlay(newClip.id))
       newClip.id
     }
   }
@@ -6487,7 +6518,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     audioClips.add(newClip)
     audioClips.sortBy { it.timelineStartMs }
     _timeline.value = _timeline.value.copy(audioClips = audioClips)
-    _selectedElement.value = SelectedTrackElement.Audio(newClip.id)
+    selection.select(SelectedTrackElement.Audio(newClip.id))
     newClip.id
   }
 
@@ -6566,6 +6597,17 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
           if (it.id == clipId) it.copy(trackIndex = targetTrackIndex.coerceAtLeast(0)) else it
         }
         _timeline.value = _timeline.value.copy(effectClips = updated)
+        return true
+      }
+      is SelectedTrackElement.Shape -> {
+        // TL-02: shapes support layer/lane changes like other clip types (trackBindJson keeps
+        // the overlay binding, keyframes and transform travel with the data-class copy).
+        val shape = _timeline.value.shapeClips.find { it.id == clipId } ?: return false
+        if (shape.isLocked) return false
+        val updated = _timeline.value.shapeClips.map {
+          if (it.id == clipId) it.copy(trackIndex = targetTrackIndex.coerceAtLeast(0)) else it
+        }
+        _timeline.value = _timeline.value.copy(shapeClips = updated)
         return true
       }
       else -> return false

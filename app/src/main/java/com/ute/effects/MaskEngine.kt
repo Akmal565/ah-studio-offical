@@ -12,7 +12,7 @@ data class MaskSpec(
     val cornerRadius: Float = 0f,
     val featherPx: Float = 4f,
     val invert: Boolean = false,
-    /** Animated masks: parameter keyed by track name, evaluated by LayerAnimator. */
+    /** Animated masks: parameter keyed by track name (the old LayerAnimator module was removed as dead code). */
     val animatedParameters: Set<String> = emptySet(),
     /** For TEXT masks: the mask text is shaped and rendered to its own SDF atlas. */
     val maskText: String? = null,

@@ -80,10 +80,6 @@ class ColorEngine(
     /** GL thread resolves LUT data synchronously from the preloaded map. */
     fun resolveLut3d(lutId: String): Lut3D? = loadedLuts[lutId] as? Lut3D
 
-    // ---------- presets ----------
-    fun createPreset(clipId: String, name: String) = UserColorPreset(name, state(clipId))
-    fun applyPreset(clipId: String, preset: UserColorPreset) = setState(clipId, preset.state)
-
     // ---------- observation (drives preview re-render) ----------
     fun addListener(l: (clipId: String, state: ColorState) -> Unit) { listeners.add(l) }
     fun removeListener(l: (clipId: String, state: ColorState) -> Unit) { listeners.remove(l) }

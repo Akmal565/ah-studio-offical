@@ -1,7 +1,6 @@
 package com.ahstudio.color
 
 import com.ahstudio.color.core.*
-import com.ahstudio.color.preset.ColorPresets
 import com.ahstudio.color.serialize.ColorStateCodec
 import org.junit.Assert.*
 import org.junit.Test
@@ -36,9 +35,4 @@ class ColorStateTest {
         assertThrows(IllegalArgumentException::class.java) { CurvePoint(0.5f, Float.NaN) }
     }
 
-    @Test fun presetsAreDistinctParameterSets() {
-        val all = ColorPresets.builtIn().values.map { it() }
-        assertEquals(all.size, all.map { it.fingerprint() }.distinct().size)
-        assertTrue(ColorPresets.blackAndWhite().bw.enabled)
-    }
 }

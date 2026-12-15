@@ -2,8 +2,8 @@ package com.example.ui.components.filter
 
 import android.content.Context
 import android.graphics.Bitmap
-import com.vfx.engine.core.lut.CubeLut
-import com.vfx.engine.core.lut.CubeLutParser
+import com.ahstudio.color.lut.CubeParser
+import com.ahstudio.color.lut.Lut3D
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -12,27 +12,31 @@ import java.util.concurrent.ConcurrentHashMap
  * tiny (96px), so this is a few thousand samples; callers run it off the main thread.
  */
 object LutLookPreview {
-  private val luts = ConcurrentHashMap<String, CubeLut>()
+  private val luts = ConcurrentHashMap<String, Lut3D>()
 
-  fun loadLut(context: Context, lutId: String): CubeLut? {
+  fun loadLut(context: Context, lutId: String): Lut3D? {
     luts[lutId]?.let { return it }
     val lut = runCatching {
-      context.applicationContext.assets.open("luts/$lutId.cube").bufferedReader().use { CubeLutParser.parse(it.readText()) }
-    }.getOrNull()?.takeIf { it.is3D }
+      // DP-04: single validated .cube parser (see LutStripBaker).
+      context.applicationContext.assets.open("luts/$lutId.cube").bufferedReader().use {
+        CubeParser.parse(it, lutId) as? Lut3D ?: throw IllegalArgumentException("1D LUTs are not supported for looks")
+      }
+    }.getOrNull()
     if (lut != null) luts[lutId] = lut
     return lut
   }
 
   /** Returns a new bitmap graded by [lut]; the source is never modified. */
-  fun apply(source: Bitmap, lut: CubeLut): Bitmap {
+  fun apply(source: Bitmap, lut: Lut3D): Bitmap {
     val w = source.width
     val h = source.height
     val px = IntArray(w * h)
     source.getPixels(px, 0, w, 0, 0, w, h)
-    val out = FloatArray(3)
     for (i in px.indices) {
       val c = px[i]
-      lut.sample3dTrilinear(((c shr 16) and 0xFF) / 255f, ((c shr 8) and 0xFF) / 255f, (c and 0xFF) / 255f, out)
+      val out = com.ahstudio.color.lut.LutSampler.sampleTrilinear(
+        lut, ((c shr 16) and 0xFF) / 255f, ((c shr 8) and 0xFF) / 255f, (c and 0xFF) / 255f
+      )
       val r = (out[0].coerceIn(0f, 1f) * 255f + 0.5f).toInt()
       val g = (out[1].coerceIn(0f, 1f) * 255f + 0.5f).toInt()
       val b = (out[2].coerceIn(0f, 1f) * 255f + 0.5f).toInt()

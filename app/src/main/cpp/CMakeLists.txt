@@ -11,7 +11,6 @@ add_library(
     ah_engine
     SHARED
     ah_engine.cpp
-    render/GpuRenderEngine.cpp
     render/NextGenGpuCompositionEngine.cpp
     native_bridge.cpp
     retouch_jni.cpp

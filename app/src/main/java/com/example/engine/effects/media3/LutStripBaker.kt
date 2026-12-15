@@ -3,8 +3,8 @@ package com.example.engine.effects.media3
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
-import com.vfx.engine.core.lut.CubeLut
-import com.vfx.engine.core.lut.CubeLutParser
+import com.ahstudio.color.lut.CubeParser
+import com.ahstudio.color.lut.Lut3D
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
@@ -15,15 +15,18 @@ import kotlin.math.roundToInt
 object LutStripBaker {
   private const val DEFAULT_SIZE = 16
   private val bitmaps = ConcurrentHashMap<String, Bitmap>()
-  private val cubes = ConcurrentHashMap<String, CubeLut>()
+  private val cubes = ConcurrentHashMap<String, Lut3D>()
 
-  fun loadCube(context: Context, lutId: String): CubeLut? {
+  fun loadCube(context: Context, lutId: String): Lut3D? {
     cubes[lutId]?.let { return it }
+    // DP-04: single validated .cube parser (com.ahstudio.color.lut.CubeParser). The lenient
+    // com.vfx parser accepted 4-token rows and skipped unknown keywords - the same LUT file
+    // could parse differently on different code paths.
     val lut = runCatching {
       context.applicationContext.assets.open("luts/$lutId.cube").bufferedReader().use {
-        CubeLutParser.parse(it.readText())
+        CubeParser.parse(it, lutId)
       }
-    }.getOrNull()?.takeIf { it.is3D }
+    }.getOrNull() as? Lut3D
     if (lut != null) cubes[lutId] = lut
     return lut
   }
@@ -36,7 +39,7 @@ object LutStripBaker {
     return bmp
   }
 
-  fun toVerticalStrip(lut: CubeLut, cubeLength: Int = DEFAULT_SIZE): Bitmap {
+  fun toVerticalStrip(lut: Lut3D, cubeLength: Int = DEFAULT_SIZE): Bitmap {
     val n = cubeLength.coerceIn(8, 32)
     val w = n
     val h = n * n
@@ -49,7 +52,7 @@ object LutStripBaker {
         val gNorm = g * step
         for (b in 0 until n) {
           val bNorm = b * step
-          lut.sample3dTrilinear(rNorm, gNorm, bNorm, sample)
+          val sample = com.ahstudio.color.lut.LutSampler.sampleTrilinear(lut, rNorm, gNorm, bNorm)
           val color = Color.argb(
             255,
             (sample[0].coerceIn(0f, 1f) * 255f).roundToInt(),

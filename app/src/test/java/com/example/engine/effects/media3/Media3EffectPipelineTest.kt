@@ -9,7 +9,6 @@ import com.example.domain.model.FilterType
 import com.example.domain.model.Timeline
 import com.example.domain.model.VideoAdjustments
 import com.example.domain.model.VideoClip
-import com.vfx.engine.core.lut.CubeLut
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
@@ -262,7 +261,17 @@ class Media3EffectPipelineTest {
 
   @Test
   fun testLutStripBaker_identityCubeIsVerticalStrip() {
-    val cube = CubeLut.identity3d(8)
+    // DP-04: the strict ahstudio parser's Lut3D replaced the removed com.vfx CubeLut. An
+    // identity 3D LUT maps every channel value to itself: data[i] = channel/(N-1), red fastest.
+    val n = 8
+    val data = FloatArray(n * n * n * 3)
+    var idx = 0
+    for (b in 0 until n) for (g in 0 until n) for (r in 0 until n) {
+      data[idx++] = r / (n - 1).toFloat()
+      data[idx++] = g / (n - 1).toFloat()
+      data[idx++] = b / (n - 1).toFloat()
+    }
+    val cube = com.ahstudio.color.lut.Lut3D(title = "identity", size = n, data = data)
     val bmp = LutStripBaker.toVerticalStrip(cube, 8)
     assertEquals(8, bmp.width)
     assertEquals(64, bmp.height)

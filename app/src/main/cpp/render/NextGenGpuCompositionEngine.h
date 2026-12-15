@@ -6,7 +6,7 @@
 #include <cstdint>
 #include <thread>
 #include <vector>
-#include "GpuRenderEngine.h"
+#include "RenderTypes.h"
 
 namespace ah_engine {
 

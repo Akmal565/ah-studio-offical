@@ -442,6 +442,12 @@ data class VideoClip(
    * failed job can never destroy the user's media. Serialized with the project (Moshi default).
    */
   val reverseSourceUri: String? = null,
+  /** TL-04: the source window (start/end in the ORIGINAL file) the clip had before the first
+   *  reversal, so "Restore original" puts back the exact trimmed window instead of the whole
+   *  file. Null for clips reversed before this field existed (restore then derives the window
+   *  from durationMs × speed). Serialized with the project (Moshi default). */
+  val reverseSourceStartMs: Long? = null,
+  val reverseSourceEndMs: Long? = null,
   /** Committed crop window; absent in older projects. Live gesture drafts are not persisted here. */
   val crop: CropSettings? = null
 ) : TimelineClip {

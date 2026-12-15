@@ -88,9 +88,14 @@ class CaptionProgressRailTest {
     assertTrue("creep overshot ceiling: ${emitted.last()}", emitted.last() < 0.50f)
     assertTrue("creep stalled", emitted.last() > 0.45f)
     assertTrue(emitted.zipWithNext().all { (a, b) -> b >= a - 1e-6f })
-    // Asymptotic: each successive creep step is smaller than the previous one.
+    // Asymptotic within the base-tau regime (gap above the 0.06 tail threshold): each successive
+    // creep step is smaller than the previous one. CP-04's tail tau intentionally closes faster
+    // once the remaining gap drops under the threshold, so the very last steps may grow again -
+    // the invariants that always hold are monotonicity and the ceiling bound.
     val deltas = emitted.zipWithNext().map { (a, b) -> b - a }
-    assertTrue(deltas.drop(2).zipWithNext().all { (d1, d2) -> d2 <= d1 + 1e-3f })
+    val baseRegimeDeltas = deltas.takeWhile { d -> d < 0.06f * (10_000L.toFloat() / 45_000L) }
+    assertTrue(baseRegimeDeltas.size >= 3)
+    assertTrue(baseRegimeDeltas.zipWithNext().all { (d1, d2) -> d2 <= d1 + 1e-3f })
   }
 
   @Test
@@ -108,6 +113,24 @@ class CaptionProgressRailTest {
     advance(4_000L)
     rail.poll { f, _ -> observed = f }
     assertTrue("value=$observed", observed > 0.10f && observed < 0.50f)
+  }
+
+  @Test
+  fun `tail creep with a small remaining gap closes faster than the base tau (CP-04)`() {
+    val rail = rail()
+    val emitted = ArrayList<Float>()
+    // Drive close to the phase ceiling with one real event, then let creep run: with only 0.05
+    // of gap left (under the 0.06 tail threshold), the tail time constant (12 s) applies instead
+    // of the 45 s base one.
+    rail.emitReal(0.89f, "transcribe", 0.94f) { f, _ -> emitted += f }
+    advance(4_000L)
+    rail.poll { f, _ -> emitted += f }
+    advance(12_000L)
+    rail.poll { f, _ -> emitted += f }
+    // One tail-tau e-fold moves > 63% of the remaining gap; the base tau would move ~23%.
+    assertTrue("last=${emitted.last()}", emitted.last() > 0.91f)
+    assertTrue("must stay under the ceiling: ${emitted.last()}", emitted.last() < 0.94f)
+    assertTrue(emitted.zipWithNext().all { (a, b) -> b >= a - 1e-6f })
   }
 
   @Test

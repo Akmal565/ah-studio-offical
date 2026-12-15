@@ -6017,25 +6017,34 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       _aiStatusMessage.value = "AI Noise Reduction: Sampling noise floor & applying spectral suppression..."
       try {
         val timeline = timelineEngine.timeline.value
-        var audioFile: File? = null
-        val firstAudio = timeline.audioClips.firstOrNull()
-        if (firstAudio != null && firstAudio.uri.isNotBlank()) {
-          val candidate = MediaPlayableUri.resolveLocalFile(firstAudio.uri)
-          if (candidate != null && candidate.exists() && candidate.length() > 0L) audioFile = candidate
+        // XC-01: audio extraction (MediaExtractor readSampleData loop over the full track) and
+        // the spectral denoise are heavy disk/codec work - they used to run on the MAIN thread
+        // here and froze the UI for seconds (ANR). Everything blocking runs on Dispatchers.IO;
+        // only the timeline mutation below comes back to Main.
+        val audioFile: File = withContext(Dispatchers.IO) {
+          var candidate: File? = null
+          val firstAudio = timeline.audioClips.firstOrNull()
+          if (firstAudio != null && firstAudio.uri.isNotBlank()) {
+            val resolved = MediaPlayableUri.resolveLocalFile(firstAudio.uri)
+            if (resolved != null && resolved.exists() && resolved.length() > 0L) candidate = resolved
+          }
+          if (candidate == null && timeline.videoClips.isNotEmpty()) {
+            candidate = audioEngine.extractAudioFromVideo(timeline.videoClips.first().uri)
+          }
+          candidate ?: throw IllegalStateException("No audio source found on timeline to denoise. Please import a clip with audio.")
         }
-        if (audioFile == null && timeline.videoClips.isNotEmpty()) {
-          audioFile = audioEngine.extractAudioFromVideo(timeline.videoClips.first().uri)
-        }
-
-        if (audioFile == null || !audioFile.exists() || audioFile.length() == 0L) {
+        if (!audioFile.exists() || audioFile.length() == 0L) {
           throw IllegalStateException("No audio source found on timeline to denoise. Please import a clip with audio.")
         }
 
-        val denoisedResult = aiTools.reduceAudioNoise(audioFile)
-        val denoisedFile = denoisedResult.getOrThrow()
-        val durationMs = com.example.engine.audio.AudioMediaDuration.durationMs(getApplication(), denoisedFile.absolutePath)
-          ?: com.example.engine.audio.WavDuration.durationMs(denoisedFile)
-          ?: throw IllegalStateException("Denoised audio was written, but its duration could not be read.")
+        val denoisedFile = withContext(Dispatchers.IO) {
+          aiTools.reduceAudioNoise(audioFile).getOrThrow()
+        }
+        val durationMs = withContext(Dispatchers.IO) {
+          com.example.engine.audio.AudioMediaDuration.durationMs(getApplication(), denoisedFile.absolutePath)
+            ?: com.example.engine.audio.WavDuration.durationMs(denoisedFile)
+            ?: throw IllegalStateException("Denoised audio was written, but its duration could not be read.")
+        }
 
         val newAudioClip = AudioClip(
           id = UUID.randomUUID().toString(),

@@ -108,6 +108,10 @@ object ExportStallWatchdog {
     val sinceLastFrameSubmittedMs: Long,
     /** Milliseconds since the encoder last produced a sample; -1 while nothing was produced. */
     val sinceLastEncodedMs: Long,
+    /** EX-05: milliseconds since the VIDEO encoder last produced a sample; -1 while none. The
+     *  combined [sinceLastEncodedMs] conflates audio and video output - an audio drain keeping it
+     *  alive made the ENCODER_STALLED rule miss a dead video encoder. */
+    val sinceLastVideoEncodedMs: Long = -1L,
     /** True while the render thread is blocked inside `eglSwapBuffers` for a frame. */
     val swapPending: Boolean,
     /** The user paused the export: a pause is not a stall. */
@@ -247,7 +251,13 @@ object ExportStallWatchdog {
             "Submitted=${heartbeat.framesSubmitted}, encoded=${heartbeat.framesEncoded}."
         )
       }
-      val sinceEncoded = heartbeat.sinceLastEncodedMs
+      // EX-05: judge video-encoder liveness by the VIDEO encoder's own last output, not the
+      // combined audio+video value (an audio drain used to keep the combined clock alive and
+      // weaken the ENCODER_STALLED rule until a later FRAME_TIMEOUT/EOS catch).
+      val sinceEncoded = when {
+        heartbeat.sinceLastVideoEncodedMs >= 0L -> heartbeat.sinceLastVideoEncodedMs
+        else -> heartbeat.sinceLastEncodedMs
+      }
       if (sinceEncoded >= 0L && sinceEncoded > ENCODER_IDLE_DEADLINE_MS &&
         heartbeat.framesSubmitted > heartbeat.framesEncoded
       ) {

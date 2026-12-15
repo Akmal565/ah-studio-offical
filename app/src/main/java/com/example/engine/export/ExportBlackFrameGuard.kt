@@ -71,6 +71,12 @@ object ExportBlackFrameGuard {
   /** Whether a black output may be retried; [attemptsSoFar] counts the attempts already made. */
   fun mayRetryBlackOutput(attemptsSoFar: Int): Boolean = attemptsSoFar < MAX_BLACK_FRAME_ATTEMPTS
 
-  /** Whether the given (1-based) attempt number should skip the native compositor. */
-  fun useNativeCompositor(attemptNo: Int): Boolean = attemptNo <= 1
+  /**
+   * EX-03: whether the native compositor may be used for the next attempt. Driven by the FAILURE
+   * KIND, not the attempt number: only an ALL_FRAMES_BLACK verdict implicates the native
+   * compositor (it can hand back an empty texture while every codec statistic looks correct), so
+   * a plain codec retry (e.g. HEVC unavailable → AVC fallback) keeps the exact composition the
+   * preview showed instead of silently dropping effects/transitions.
+   */
+  fun useNativeCompositor(failureKind: ExportFailure?): Boolean = failureKind != ExportFailure.ALL_FRAMES_BLACK
 }

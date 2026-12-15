@@ -234,11 +234,12 @@ class RetouchRenderEngine {
     }
   }
 
-  /** Stable content hash of the mesh geometry (cache bookkeeping in MaskBake.fingerprint only). */
+  /** Stable content hash of the mesh geometry (cache bookkeeping in MaskBake.fingerprint only).
+   *  DP-06: mixed through the shared [com.example.engine.retouch.core.RetouchFingerprint]
+   *  primitive (4096 quantization kept). */
   private fun geometryBookkeepingHash(mesh: RetouchFaceMesh): Long {
-    var h = -3750763034362895579L
-    val prime = 1099511628211L
-    fun mix(v: Int) { h = (h xor v.toLong()) * prime }
+    var h = com.example.engine.retouch.core.RetouchFingerprint.hasher()
+    fun mix(v: Int) { h = com.example.engine.retouch.core.RetouchFingerprint.mix(h, v) }
     mix(mesh.faceKey.hashCode())
     mix(if (mesh.isApproximate) 1 else 0)
     for (i in 0 until mesh.vertexCount) {

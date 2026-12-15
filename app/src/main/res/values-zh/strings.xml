@@ -42,4 +42,7 @@
     <string name="storage">存储空间</string>
     <string name="log_in">登录</string>
     <string name="log_out">退出登录</string>
+    <string name="not_signed_in">未登录</string>
+    <string name="sign_in_to_sync">登录以将你的项目和模板保存在此设备上</string>
+    <string name="search_projects">搜索你的项目…</string>
 </resources>

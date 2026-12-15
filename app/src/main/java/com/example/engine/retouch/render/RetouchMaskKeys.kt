@@ -71,11 +71,11 @@ object RetouchMaskKeys {
   fun isSameGeometry(a: RetouchFaceMesh, b: RetouchFaceMesh): Boolean =
     geometryDelta(a, b) <= GEOMETRY_TOLERANCE
 
-  /** Exact content fingerprint of painted strokes (points, radius, mode) - nothing else. */
+  /** Exact content fingerprint of painted strokes (points, radius, mode) - nothing else.
+   *  DP-06: mixed through the shared [RetouchFingerprint] primitive (4096 quantization kept). */
   fun strokesFingerprint(strokes: List<RetouchStroke>): Long {
-    var h = -3750763034362895579L // 0xCBF29CE484222325
-    val prime = 1099511628211L
-    fun mix(v: Int) { h = (h xor v.toLong()) * prime }
+    var h = com.example.engine.retouch.core.RetouchFingerprint.hasher()
+    fun mix(v: Int) { h = com.example.engine.retouch.core.RetouchFingerprint.mix(h, v) }
     mix(strokes.size)
     for (s in strokes) {
       mix(s.pointCount())

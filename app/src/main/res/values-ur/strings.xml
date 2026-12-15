@@ -42,4 +42,7 @@
     <string name="storage">اسٹوریج</string>
     <string name="log_in">لاگ ان کریں</string>
     <string name="log_out">لاگ آؤٹ</string>
+    <string name="not_signed_in">سائن ان نہیں کیا گیا</string>
+    <string name="sign_in_to_sync">سائن ان کریں تاکہ آپ کے پروجیکٹس اور ٹیمپلیٹس اس ڈیوائس پر محفوظ رہیں</string>
+    <string name="search_projects">اپنے پروجیکٹس تلاش کریں…</string>
 </resources>

@@ -44,5 +44,7 @@
     <string name="log_in">Log In</string>
     <string name="log_out">Log Out</string>
     <string name="not_signed_in">Not signed in</string>
-    <string name="sign_in_to_sync">Sign in to sync projects &amp; templates</string>
+    <!-- FK-05: honest wording - accounts are local (no cloud sync exists), so the old "sync"
+         claim was removed. -->
+    <string name="sign_in_to_sync">Sign in to keep your projects &amp; templates on this device</string>
 </resources>

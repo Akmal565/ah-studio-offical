@@ -302,7 +302,14 @@ class OfflineWhisperSpeechEngine : PcmSpeechRecognitionEngine {
         currentCoroutineContext().ensureActive()
         val sliceSamples = pcm16k.copyOfRange(slice.startSample, slice.endSample)
         val baseSamplesDone = processedSpeechSamples
-        val sliceStage = "Transcribing section ${sliceIndex + 1}/${slices.size}…"
+        // CP-04: the last section is where the run spends its longest uninterrupted stretch;
+        // a meaningful stage instead of the same "Transcribing section N/N" wording tells the
+        // user exactly what is happening (the old label read as a frozen 80-93% bar).
+        val sliceStage = if (sliceIndex == slices.lastIndex) {
+          "Finishing last audio section…"
+        } else {
+          "Transcribing section ${sliceIndex + 1}/${slices.size}…"
+        }
         onProgress(RecognitionProgress(baseSamplesDone.toFloat() / totalSpeechSamples, allUtterances.size, sliceStage))
 
         val callback = object : WhisperProgressCallback {

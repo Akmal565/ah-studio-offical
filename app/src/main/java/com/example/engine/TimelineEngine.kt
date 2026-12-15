@@ -1688,6 +1688,18 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
           timelineStartMs = clip.timelineStartMs + clip.durationMs,
           cutoutClip = duplicatedCutoutRecord(clip, newId),
         )
+        // TL-05: the main video track is PACKED back-to-back - the duplicate's start is exactly
+        // where the next packed clip begins. RIPPLE-insert policy: shift every downstream main
+        // clip by the copy's duration so the new copy never overlaps existing media.
+        val insertAt = copy.timelineStartMs
+        newVideo.clear()
+        newVideo.addAll(
+          _timeline.value.videoClips.map {
+            if (it.id != clip.id && it.timelineStartMs >= insertAt) {
+              it.copy(timelineStartMs = it.timelineStartMs + clip.durationMs)
+            } else it
+          }
+        )
         newVideo.add(copy)
         newSelected.add(copy.id)
       }
@@ -1895,6 +1907,17 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         is VideoClip -> {
           if (!isTrackLocked(TrackType.MAIN_VIDEO)) {
             val copy = item.copy(id = UUID.randomUUID().toString(), timelineStartMs = playhead)
+            // TL-05: RIPPLE-insert policy on the packed main track - make room for the pasted
+            // clip by shifting downstream main clips instead of overlapping them (which made
+            // mainVideoClipAt nondeterministic and double-mixed the audio).
+            newVideo.clear()
+            newVideo.addAll(
+              _timeline.value.videoClips.map {
+                if (it.timelineStartMs >= playhead) {
+                  it.copy(timelineStartMs = it.timelineStartMs + item.durationMs)
+                } else it
+              }
+            )
             newVideo.add(copy)
             newSelected.add(copy.id)
           }
@@ -2067,6 +2090,10 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       frameRate = if (frameRate > 1f) frameRate else clip.frameRate,
       naturalRotation = naturalRotation,
       reverseSourceUri = clip.reverseSourceUri ?: clip.uri,
+      // TL-04: remember the exact source window of the pre-reverse clip so "Restore original"
+      // can put back the trimmed window instead of the whole file.
+      reverseSourceStartMs = clip.reverseSourceStartMs ?: clip.sourceStartMs,
+      reverseSourceEndMs = clip.reverseSourceEndMs ?: clip.sourceEndMs,
       freezeFrameAtMs = clip.freezeFrameAtMs?.coerceIn(0L, newSourceDuration)
     )
 
@@ -2110,16 +2137,29 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       val original = clip.reverseSourceUri ?: return null
       if (original == clip.uri) return null
       val duration = durationMs.coerceAtLeast(1L)
+      // TL-04: restore the EXACT pre-reverse source window. The clip's timeline slot
+      // (durationMs/speed) was never changed by reversal, so the window is either the persisted
+      // pre-reverse window (new projects) or derived from durationMs × speed (projects reversed
+      // before that field existed). The old code wrote the WHOLE file duration into the window:
+      // a 10s trimmed clip came back as a 30s window played at 1/3 speed on a 10s slot.
+      val windowMs = clip.reverseSourceStartMs?.let { start ->
+        val end = clip.reverseSourceEndMs ?: duration
+        (end - start).coerceIn(1L, duration)
+      } ?: (clip.durationMs.toFloat() * clip.speed.coerceAtLeast(0.01f)).toLong()
+        .coerceIn(1L, duration)
+      val start = (clip.reverseSourceStartMs ?: 0L).coerceIn(0L, (duration - windowMs).coerceAtLeast(0L))
       return clip.copy(
         uri = original,
         name = clip.name.removeSuffix(REVERSED_NAME_SUFFIX).ifBlank { clip.name },
         isReversed = false,
-        sourceStartMs = 0L,
-        sourceEndMs = duration,
+        sourceStartMs = start,
+        sourceEndMs = start + windowMs,
         sourceTotalDurationMs = duration,
         hasAudio = hasAudio,
         reverseSourceUri = null,
-        freezeFrameAtMs = clip.freezeFrameAtMs?.coerceIn(0L, duration)
+        reverseSourceStartMs = null,
+        reverseSourceEndMs = null,
+        freezeFrameAtMs = clip.freezeFrameAtMs?.coerceIn(0L, windowMs)
       )
     }
     val videoClip = _timeline.value.videoClips.firstOrNull { it.id == clipId }

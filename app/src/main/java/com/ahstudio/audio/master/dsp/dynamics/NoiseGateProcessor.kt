@@ -14,6 +14,10 @@ class NoiseGateProcessor : AudioDspProcessor {
     var thresholdDb = -50f; var attackMs = 2f; var releaseMs = 80f; var holdMs = 50f; var rangeDb = -80f
     private val env = EnvelopeFollower(); private var holdFrames = 0; private var open = false
     private var curGain = 0f; private var cA = 0f; private var cR = 0f; private var sr = 48000
+    // AU-01: the hold counter must persist ACROSS process() calls. It used to be a LOCAL variable
+    // reset on every block: holdFrames (2400 @ 50ms/48kHz) never fit inside a 1024-frame block, so
+    // the gate could open but never close again (one-way latch).
+    private var holdCounter = 0
 
     override fun prepare(format: AudioFormat, maxBlockFrames: Int) {
         sr = format.sampleRate
@@ -25,7 +29,6 @@ class NoiseGateProcessor : AudioDspProcessor {
 
     override fun process(buffer: AudioBuffer, ctx: AudioRenderContext) {
         val n = ctx.frames; val chs = buffer.channels
-        var holdCounter = 0
         val floor = dbToLin(rangeDb)
         for (i in 0 until n) {
             var peak = 0f
@@ -38,7 +41,7 @@ class NoiseGateProcessor : AudioDspProcessor {
             for (c in 0 until chs) buffer.data[c][i] *= curGain
         }
     }
-    override fun reset() { env.reset(); open = false; curGain = 0f }
+    override fun reset() { env.reset(); open = false; curGain = 0f; holdCounter = 0 }
     override fun setParam(key: String, value: Float) { when (key) {
         "threshold" -> thresholdDb = value; "range" -> rangeDb = value } }
 }

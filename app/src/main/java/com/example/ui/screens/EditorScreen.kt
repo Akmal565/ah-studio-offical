@@ -98,7 +98,6 @@ import com.example.ui.components.trim.VideoTrimmingToolPanel
 import com.example.ui.components.formatDuration
 import com.example.ui.components.formatDurationShort
 import com.example.ui.components.timeline.*
-import com.example.ui.components.diagnostics.DiagnosticOverlay
 import com.example.ui.theme.*
 import kotlin.math.sin
 
@@ -174,7 +173,6 @@ fun EditorScreen(
   var showProjectSettingsDialog by remember { mutableStateOf(false) }
   var showRelinkMediaDialog by remember { mutableStateOf(false) }
   var isFullscreenPreview by remember { mutableStateOf(false) }
-  var showDiagnosticOverlay by remember { mutableStateOf(false) }
   var showMoreToolsDialog by remember { mutableStateOf(false) }
   var isEditToolsOpen by remember { mutableStateOf(false) }
   var isTextToolsOpen by remember { mutableStateOf(false) }
@@ -614,9 +612,7 @@ fun EditorScreen(
           exportState = exportState,
           canUndo = canUndo,
           canRedo = canRedo,
-          isDiagnosticActive = showDiagnosticOverlay,
           isLayersOpen = isLayersOpen,
-          onToggleDiagnostics = { showDiagnosticOverlay = !showDiagnosticOverlay },
           onUndoClick = { viewModel.timelineEngine.undo() },
           onRedoClick = { viewModel.timelineEngine.redo() },
           onToggleLayers = { isLayersOpen = !isLayersOpen },
@@ -888,22 +884,6 @@ fun EditorScreen(
               modifier = Modifier.fillMaxSize()
             )
           }
-        }
-
-        // Real-Time Hardware Diagnostic Overlay
-        androidx.compose.animation.AnimatedVisibility(
-          visible = showDiagnosticOverlay,
-          enter = fadeIn() + slideInVertically { -it },
-          exit = fadeOut() + slideOutVertically { -it },
-          modifier = Modifier
-            .align(Alignment.TopEnd)
-            .padding(12.dp)
-        ) {
-          DiagnosticOverlay(
-            timeline = timeline,
-            isPlaying = isPlaying,
-            onClose = { showDiagnosticOverlay = false }
-          )
         }
       }
 
@@ -1833,9 +1813,7 @@ private fun EditorTopBar(
   exportState: ExportState,
   canUndo: Boolean = false,
   canRedo: Boolean = false,
-  isDiagnosticActive: Boolean = false,
   isLayersOpen: Boolean = false,
-  onToggleDiagnostics: () -> Unit = {},
   onUndoClick: () -> Unit = {},
   onRedoClick: () -> Unit = {},
   onToggleLayers: () -> Unit = {},

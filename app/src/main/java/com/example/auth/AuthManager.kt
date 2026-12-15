@@ -132,20 +132,11 @@ class AuthManager private constructor(private val appContext: Context) {
         // Accounts are stored locally (Room). The Google credential still gives us the real
         // profile client-side; there is no server-side Firebase Auth round-trip.
         val entity = upsertGoogleAccount(googleIdTokenCredential, customIdToken = idToken)
-        // Automatically link YouTube if user signs in with Google
-        oauthDao.saveConnection(
-          OAuthConnectionEntity(
-            platformId = "youtube",
-            platformName = "YouTube Studio",
-            platformIcon = "🔴",
-            accountHandle = entity.email ?: entity.displayName ?: "Connected Account",
-            accountId = entity.uid,
-            accessToken = idToken,
-            grantedScopes = OAuthScopes.YOUTUBE_UPLOAD,
-            connectedAtTimestamp = System.currentTimeMillis(),
-            isConnected = true
-          )
-        )
+        // FK-06: the fake YouTube auto-link is removed. The old code stored the Google ID token
+        // as a YouTube "accessToken" with grantedScopes=YOUTUBE_UPLOAD and isConnected=true -
+        // an ID token is neither an access token nor a youtube.upload grant, and there is no
+        // upload feature in the app. Inventing that connection row lied to the user; real YouTube
+        // publishing needs a proper OAuth consent + token exchange (a separate product decision).
         _isLoading.value = false
         return@withContext AuthResult.Success(entity)
       } else {

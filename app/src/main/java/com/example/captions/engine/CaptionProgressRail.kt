@@ -33,6 +33,12 @@ class CaptionProgressRail(
     private val creepIdleMs: Long = 1_200L,
     /** Exponential time constant of the bounded creep toward the phase ceiling. */
     private val creepTauMs: Long = 45_000L,
+    /** CP-04: faster creep time constant when the remaining creep gap is small (the 80%+ tail
+     *  region): the old single 45 s tau made the last stretch crawl, reading as "stuck at 93%".
+     *  Still bounded-honest pacing — the tail creep never crosses the phase ceiling. */
+    private val creepTailTauMs: Long = 12_000L,
+    /** Creep gaps smaller than this use the tail time constant. */
+    private val creepTailGap: Float = 0.06f,
     /** Exponential time constant for phase-boundary events (fast ramp, never a teleport). */
     private val boundaryTauMs: Long = 600L,
     /** Minimum forward movement (or a stage change) required to emit. */
@@ -162,7 +168,10 @@ class CaptionProgressRail(
         val idleMs = now - lastRealMs
         if (idleMs > creepIdleMs && ceiling > highWater) {
             val creepGap = ceiling - highWater
-            highWater += creepGap * (1f - exp(-dtMs.toFloat() / creepTauMs.toFloat())).toFloat()
+            // CP-04: the tail of a phase (small remaining gap) closes with the faster tail tau,
+            // so the last stretch no longer crawls at 45 s per e-fold.
+            val tau = if (creepGap < creepTailGap) creepTailTauMs.coerceAtLeast(1L) else creepTauMs.coerceAtLeast(1L)
+            highWater += creepGap * (1f - exp(-dtMs.toFloat() / tau)).toFloat()
         }
         highWater = highWater.coerceIn(0f, max(ceiling, target).coerceAtMost(1f))
 

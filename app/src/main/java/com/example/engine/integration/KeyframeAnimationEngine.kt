@@ -100,23 +100,12 @@ object KeyframeAnimationEngine {
     p2y: Float,
     targetX: Float
   ): Float {
-    if (targetX <= 0f) return 0f
-    if (targetX >= 1f) return 1f
-    var low = 0f
-    var high = 1f
-    var t = targetX
-    repeat(14) {
-      val x = bezier(p1x, p2x, t)
-      if (abs(x - targetX) < .001f) return@repeat
-      if (x < targetX) low = t else high = t
-      t = (low + high) * .5f
-    }
-    return bezier(p1y, p2y, t).coerceIn(0f, 1f)
-  }
-
-  private fun bezier(p1: Float, p2: Float, t: Float): Float {
-    val u = 1f - t
-    return 3f * u * u * t * p1 + 3f * u * t * t * p2 + t * t * t
+    // DP-07: delegate to the shared exact solver (Newton + bisection, ~1e-9) instead of this
+    // file's private 14-step coarse bisection (tol 0.001). Two keyframe paths previously used
+    // two solvers with different precision - a preview/export animation mismatch risk. The
+    // clamping semantics (x control points to [0,1], result to [0,1]) are identical to
+    // KeyframeInterpolator.solveCubicBezier, so every keyframe path now shares one solver.
+    return com.example.engine.KeyframeInterpolator.solveCubicBezier(p1x, p1y, p2x, p2y, targetX)
   }
 
   /**

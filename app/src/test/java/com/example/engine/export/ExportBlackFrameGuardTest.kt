@@ -56,9 +56,11 @@ class ExportBlackFrameGuardTest {
     assertEquals(2, ExportBlackFrameGuard.MAX_BLACK_FRAME_ATTEMPTS)
   }
 
-  @Test fun `only the first attempt uses the native compositor`() {
-    assertTrue(ExportBlackFrameGuard.useNativeCompositor(1))
-    assertFalse(ExportBlackFrameGuard.useNativeCompositor(2))
-    assertFalse(ExportBlackFrameGuard.useNativeCompositor(3))
+  @Test fun `only a black-output verdict switches to the fallback compositor (EX-03)`() {
+    // First attempt (no failure yet) and any non-black failure keep the native compositor;
+    // only ALL_FRAMES_BLACK implicates it (the fallback-compositor retry).
+    assertTrue(ExportBlackFrameGuard.useNativeCompositor(null))
+    assertTrue(ExportBlackFrameGuard.useNativeCompositor(ExportFailure.CONTAINER_UNREADABLE))
+    assertFalse(ExportBlackFrameGuard.useNativeCompositor(ExportFailure.ALL_FRAMES_BLACK))
   }
 }

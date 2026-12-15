@@ -395,6 +395,8 @@ class AsyncFramePipelineEngine(private val context: Context) {
 
   /** `System.currentTimeMillis()` when the encoder last produced a sample; 0 while none has. */
   @Volatile var lastEncodedSampleMs: Long = 0L
+  /** EX-05: last output of the VIDEO encoder only (audio drain updates must not mask a dead video encoder). */
+  @Volatile var lastVideoEncodedMs: Long = 0L
     private set
 
   /**
@@ -543,6 +545,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
       stallFailure = null
       lastFrameSubmittedMs = 0L
       lastEncodedSampleMs = 0L
+      lastVideoEncodedMs = 0L
       // The audio mix is per-export (it is started below and awaited by the audio path), so its
       // reported state belongs to this export, not to a previous one.
       audioMixPending = false
@@ -681,12 +684,15 @@ class AsyncFramePipelineEngine(private val context: Context) {
 
       var lastError: Throwable? = null
       var blackOutputAttempts = 0
+      // EX-03: the compositor choice follows the FAILURE KIND of the previous attempt, not the
+      // attempt number - only a black output implicates the native compositor.
+      var lastFailureKind: ExportFailure? = null
       for ((index, plan) in attempts.withIndex()) {
         checkUserCancelled()
         val attemptNo = index + 1
         // A black output is retried with the Kotlin compositor: the native C++ one is the component
         // that can hand back an empty texture while every codec statistic still looks correct.
-        val useNativeCompositor = ExportBlackFrameGuard.useNativeCompositor(attemptNo)
+        val useNativeCompositor = ExportBlackFrameGuard.useNativeCompositor(lastFailureKind)
         Log.i(
           tag,
           "Export attempt $attemptNo/${attempts.size}: ${plan.describe()} duration=${durationMs}ms " +
@@ -714,6 +720,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
           runCatching { outputFile.delete() }
           if (userCancelled.get()) throw CancellationException("Export cancelled")
           lastError = t
+          lastFailureKind = (t as? ExportPipelineException)?.failure
           Log.e(tag, "Export attempt $attemptNo failed: ${t.message}", t)
           if ((t as? ExportPipelineException)?.failure == ExportFailure.ALL_FRAMES_BLACK) {
             blackOutputAttempts++
@@ -1069,6 +1076,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
       framesEncoded = metrics.encodedFrames.get(),
       sinceLastFrameSubmittedMs = if (lastFrameSubmittedMs > 0L) now - lastFrameSubmittedMs else -1L,
       sinceLastEncodedMs = if (lastEncodedSampleMs > 0L) now - lastEncodedSampleMs else -1L,
+      sinceLastVideoEncodedMs = if (lastVideoEncodedMs > 0L) now - lastVideoEncodedMs else -1L,
       swapPending = swapPending.get(),
       paused = isPaused(),
       awaitingAudioMix = audioBackpressureSinceMs > 0L,
@@ -1105,6 +1113,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
     attemptStartedMs = System.currentTimeMillis()
     lastFrameSubmittedMs = 0L
     lastEncodedSampleMs = 0L
+    lastVideoEncodedMs = 0L
     lastAudioPipelineProgressMs = System.currentTimeMillis()
     audioBackpressureSinceMs = 0L
     enterPhase(ExportPhase.LOADING_ASSETS)
@@ -1504,6 +1513,8 @@ class AsyncFramePipelineEngine(private val context: Context) {
                     drainedSomething = true
                     lastOutputNs.set(System.nanoTime())
                     lastEncodedSampleMs = System.currentTimeMillis()
+                    // EX-05: video-only liveness clock for the ENCODER_STALLED rule.
+                    lastVideoEncodedMs = lastEncodedSampleMs
                     val isEos = (vInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                     try {
                       // CODEC_CONFIG buffers go to the coordinator too: some encoders put the first IDR
@@ -2595,11 +2606,22 @@ class AsyncFramePipelineEngine(private val context: Context) {
       // runAttempt never returned, the finally never ran and the engine stayed "running" until
       // process death. The bounded-stage timeout fails the attempt with a named step instead.
       enterPhase(ExportPhase.VERIFYING)
-      val frameCheck = runBoundedStage(
-        label = "verifying the finished file",
-        timeoutMs = phaseBudget(ExportPhase.VERIFYING).hardMs,
-        stalled = { stallFailure }
-      ) { ExportValidator.checkDecodedFrames(outputFile, hiddenStackCanvas) }
+      // EX-04: the pipeline-level decoded-frame check runs on a deadline; a slow/wedged vendor
+      // verify must NOT delete a fully muxed, valid MP4. On timeout the check is SKIPPED here and
+      // the engine-level bounded ExportValidator (with its own length-scaled deadline and
+      // keep-the-file timeout policy) remains the authoritative verdict.
+      val frameCheck = try {
+        runBoundedStage(
+          label = "verifying the finished file",
+          timeoutMs = phaseBudget(ExportPhase.VERIFYING).hardMs,
+          stalled = { stallFailure }
+        ) { ExportValidator.checkDecodedFrames(outputFile, hiddenStackCanvas) }
+      } catch (e: ExportPipelineException) {
+        if (e.message?.contains("verifying the finished file") == true) {
+          Log.w(tag, "Decoded-frame check timed out; verdict deferred to the engine-level validator (file kept)")
+          ExportValidator.FrameCheckResult(null, 0, 0, "verify timed out; verdict deferred")
+        } else throw e
+      }
       // The watchdog may have fired while the verify ran; its verdict is the real reason and
       // must not be discarded by the success path below.
       stallFailure?.let { throw it }

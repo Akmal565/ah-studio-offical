@@ -32,10 +32,12 @@ object ObjectCleanupEngine {
 
   private val cache = LinkedHashMap<String, CacheEntry>()
 
-  /** Mask fingerprint for the current strokes + auto spots. */
+  /** Mask fingerprint for the current strokes + auto spots.
+   *  DP-06: mixed through the shared [com.example.engine.retouch.core.RetouchFingerprint]
+   *  primitive (10000 quantization kept). */
   fun maskFingerprint(clipId: String, strokes: List<RetouchStroke>, epoch: Long, spots: List<FloatArray>): Long {
-    var h = 1469598103934665603L
-    fun mix(v: Int) { h = (h xor v.toLong()) * 1099511628211L }
+    var h = com.example.engine.retouch.core.RetouchFingerprint.hasher()
+    fun mix(v: Int) { h = com.example.engine.retouch.core.RetouchFingerprint.mix(h, v) }
     mix(clipId.hashCode()); mix(epoch.toInt())
     strokes.forEach { s -> s.points.forEach { mix((it * 10000).toInt()) }; mix((s.radius * 10000).toInt()); mix(s.mode.hashCode()) }
     spots.forEach { arr -> arr.forEach { mix((it * 10000).toInt()) } }

@@ -184,6 +184,10 @@ fun MultiTrackTimeline(
   // Visible height of the vertically scrollable secondary-lane viewport (for reveal math below).
   var secondaryViewportHeightPx by remember { mutableFloatStateOf(0f) }
 
+  // TL-16 visible-window culling: width of the horizontally scrollable viewport. 0 = not yet
+  // measured, which disables culling (the old render-everything behaviour) until first layout.
+  var timelineViewportWidthPx by remember { mutableIntStateOf(0) }
+
   val totalDuration = timeline.totalDurationMs
   val msPerPixel = remember(zoom) { TimelineCoordinates.msPerDp(zoom) }
 
@@ -206,6 +210,21 @@ fun MultiTrackTimeline(
 
   val trackContentWidthDp = (maxTimelineMs / msPerPixel).dp
   val computedTimelineHeightDp = remember(activeLanes) { TrackLaneManager.calculateTotalTimelineHeight(activeLanes) }
+
+  // TL-16: time range currently visible through the horizontal viewport, padded by one full
+  // viewport on each side so clips materialize before they scroll into view (no popping during
+  // a fling). Null while the viewport has not been measured - clips render unculled, which is
+  // exactly the previous behaviour.
+  val visibleTimeRangeMs: LongRange? = if (timelineViewportWidthPx > 0) {
+    val windowStartMs = TimelineCoordinates.scrollPxToTime(
+      horizontalScrollState.value, msPerPixel, density.density, maxTimelineMs
+    )
+    val windowEndMs = TimelineCoordinates.scrollPxToTime(
+      horizontalScrollState.value + timelineViewportWidthPx, msPerPixel, density.density, maxTimelineMs
+    )
+    val padMs = (windowEndMs - windowStartMs).coerceAtLeast(0L)
+    (windowStartMs - padMs).coerceAtLeast(0L)..(windowEndMs + padMs)
+  } else null
 
   var isMutedAll by remember { mutableStateOf(false) }
 
@@ -418,6 +437,7 @@ fun MultiTrackTimeline(
             Box(
               modifier = Modifier
                 .fillMaxSize()
+                .onSizeChanged { timelineViewportWidthPx = it.width }
                 .horizontalScroll(horizontalScrollState)
             ) {
               Column(
@@ -483,7 +503,8 @@ fun MultiTrackTimeline(
                     onToggleTrackMute = onToggleTrackMute,
                     onToggleMuteAllVideo = onToggleMuteAllVideo,
                     onEditCover = onEditCover,
-                    onMoveTrack = onMoveTrack
+                    onMoveTrack = onMoveTrack,
+                    visibleTimeRangeMs = visibleTimeRangeMs
                   )
                 }
 
@@ -504,6 +525,25 @@ fun MultiTrackTimeline(
                       verticalArrangement = Arrangement.spacedBy(TrackLaneManager.TRACK_VERTICAL_GAP)
                     ) {
                       for ((laneIdx, lane) in secondaryLanes.withIndex()) {
+                        // TL-16 vertical culling: every secondary lane has the same fixed height
+                        // and gap (see the reveal math below), so a row's top offset is
+                        // deterministic. Rows entirely outside the vertical viewport (+ one lane
+                        // margin) are not composed at all. The reveal target is always composed
+                        // so its auto-scroll LaunchedEffect stays alive, and an unmeasured
+                        // viewport (0 px) composes everything, matching the previous behaviour.
+                        val laneRowStridePx = with(density) {
+                          (TrackLaneManager.SUB_LANE_HEIGHT + TrackLaneManager.TRACK_VERTICAL_GAP).roundToPx()
+                        }
+                        val laneRowTopPx = laneIdx * laneRowStridePx
+                        val laneRowBottomPx = laneRowTopPx + with(density) { lane.heightDp.roundToPx() }
+                        val viewportTopPx = verticalScrollState.value
+                        val viewportBottomPx = viewportTopPx + secondaryViewportHeightPx
+                        val laneOutsideVerticalViewport = secondaryViewportHeightPx > 0f &&
+                          (laneRowBottomPx < viewportTopPx - laneRowStridePx ||
+                            laneRowTopPx > viewportBottomPx + laneRowStridePx)
+                        if (laneOutsideVerticalViewport && lane.trackId != pendingRevealLaneId) {
+                          continue
+                        }
                         // When this lane is the one that was just added (fresh text track), scroll
                         // it into view once it has been laid out. Secondary lanes all use the same
                         // fixed height and gap, so the row's top offset is deterministic.
@@ -574,7 +614,8 @@ fun MultiTrackTimeline(
                           onToggleTrackMute = onToggleTrackMute,
                           onToggleMuteAllVideo = onToggleMuteAllVideo,
                           onEditCover = onEditCover,
-                          onMoveTrack = onMoveTrack
+                          onMoveTrack = onMoveTrack,
+                          visibleTimeRangeMs = visibleTimeRangeMs
                         )
                       }
                       Spacer(modifier = Modifier.height(56.dp))
@@ -691,7 +732,9 @@ private fun DynamicLaneRow(
   onEditCover: (() -> Unit)? = null,
   onMoveTrack: ((TrackType, Int, Long) -> Unit)? = null,
   onScrollTimeline: ((Float) -> Unit)? = null,
-  onScrollVertical: ((Float) -> Unit)? = null
+  onScrollVertical: ((Float) -> Unit)? = null,
+  /** TL-16: visible (padded) time window; clips outside it are not composed. Null = render all. */
+  visibleTimeRangeMs: LongRange? = null
 ) {
   val laneHeight = lane.heightDp
   val headerWidth = 84.dp
@@ -954,7 +997,18 @@ private fun DynamicLaneRow(
         .offset(x = leftPaddingDp)
     ) {
       // Lane Clips Rendering
-      for (clip in lane.clips) {
+      // TL-16: render only the clips that intersect the visible (padded) time window. Pure
+      // culling: the composables, stable keys and every parameter are unchanged for the clips
+      // that do render, so the visuals are identical; off-screen clips simply stop being
+      // composed (they recompose with the same state when the window scrolls to them). The
+      // pinned header and the Add pills below keep using the FULL lane.clips lists.
+      val renderableClips = if (visibleTimeRangeMs != null) {
+        val window = visibleTimeRangeMs
+        lane.clips.filter { clip -> clip.endMs >= window.first && clip.startMs <= window.last }
+      } else {
+        lane.clips
+      }
+      for (clip in renderableClips) {
         key(clip.id) {
         val isSelected = when (lane.kind) {
           LaneKind.MAIN_VIDEO -> (selectedElement as? SelectedTrackElement.Video)?.clipId == clip.id

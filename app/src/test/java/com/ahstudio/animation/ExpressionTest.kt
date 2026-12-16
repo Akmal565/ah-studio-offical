@@ -1,11 +1,8 @@
 package com.ahstudio.animation
 
-import com.ahstudio.animation.core.AnimationEngine
 import com.ahstudio.animation.expression.*
 import com.ahstudio.animation.keyframes.*
 import com.ahstudio.animation.math.Vec2
-import com.ahstudio.animation.properties.BindingKey
-import com.ahstudio.animation.properties.PropertyType
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -140,103 +137,8 @@ class ExpressionTest {
         runCatching { ev(big) }
     }
 
-    // ------------------------- engine integration -------------------------
-    private val rot = BindingKey("L", "Transform.Rotation")
-    private val pos = BindingKey("L", "Transform.Position")
-
-    @Test fun engineExpressionOverlaysKeyframes() {
-        val e = AnimationEngine()
-        e.ensureTrack(rot, PropertyType.FLOAT)
-        e.addKeyframe(rot, Keyframe(KeyframeId(1), 0, value = 0.0))
-        e.addKeyframe(rot, Keyframe(KeyframeId(2), 1000, value = 90.0))
-        assertTrue(e.setExpression(rot, "value + 10").isSuccess)
-        assertEquals(55.0, (e.evaluateKey(rot, 500) as EvaluatedValue.FloatV).value, 1e-9)
-        assertEquals(55.0, e.evaluate(500).floatValue(rot)!!, 1e-9)
-    }
-
-    @Test fun engineExpressionVelocityIsDerivative() {
-        val e = AnimationEngine()
-        e.setBaseValue(rot, 0.0)
-        e.setExpression(rot, "time * 30")
-        val v = e.evaluateKey(rot, 700) as EvaluatedValue.FloatV
-        assertEquals(21.0, v.value, 1e-9); assertEquals(30.0, v.velocityPerSec, 1e-6)
-    }
-
-    @Test fun engineExpressionOnVec2WithoutKeyframesUsesBaseValue() {
-        val e = AnimationEngine()
-        e.setBaseValue(pos, Vec2(10.0, 20.0))
-        e.setExpression(pos, "value + [time * 100, 0]")
-        val v = e.evaluateKey(pos, 500) as EvaluatedValue.Vec2V
-        assertEquals(60.0, v.value.x, 1e-9); assertEquals(20.0, v.value.y, 1e-9)
-    }
-
-    @Test fun engineCrossPropertyPickWhip() {
-        val e = AnimationEngine()
-        val other = BindingKey("A", "Transform.Rotation")
-        e.setBaseValue(other, 0.0)
-        e.setExpression(other, "time * 90")
-        e.setBaseValue(rot, 0.0)
-        e.setExpression(rot, "prop(\"A\", \"Transform.Rotation\") / 3")
-        assertEquals(30.0, (e.evaluateKey(rot, 1000) as EvaluatedValue.FloatV).value, 1e-9)
-    }
-
-    @Test fun engineCyclicExpressionsDoNotRecurseForever() {
-        val e = AnimationEngine()
-        val a = BindingKey("A", "P"); val b = BindingKey("B", "P")
-        e.setBaseValue(a, 1.0); e.setBaseValue(b, 2.0)
-        e.setExpression(a, "prop(\"B\", \"P\") + 1"); e.setExpression(b, "prop(\"A\", \"P\") + 1")
-        val v = (e.evaluateKey(a, 0) as EvaluatedValue.FloatV).value
-        assertTrue(v.isFinite())
-    }
-
-    @Test fun engineRuntimeErrorFallsBackToBaseValueAndReports() {
-        val e = AnimationEngine()
-        e.setBaseValue(rot, 7.0)
-        assertTrue(e.setExpression(rot, "keyValue(3)").isSuccess)            // compiles, fails at runtime
-        assertEquals(7.0, (e.evaluateKey(rot, 0) as EvaluatedValue.FloatV).value, 0.0)
-        assertNotNull(e.expressionError(rot))
-        e.setExpression(rot, "value + 1")
-        e.evaluateKey(rot, 0)
-        assertNull(e.expressionError(rot))
-    }
-
-    @Test fun engineRejectsBadSyntaxAndKeepsPreviousExpression() {
-        val e = AnimationEngine()
-        e.setBaseValue(rot, 5.0)
-        e.setExpression(rot, "value * 2")
-        assertTrue(e.setExpression(rot, "value *").isFailure)
-        assertEquals("value * 2", e.expressionOf(rot))
-    }
-
-    @Test fun engineNonFiniteResultIsRejected() {
-        val e = AnimationEngine()
-        e.setBaseValue(rot, 5.0)
-        e.setExpression(rot, "log(0) * 1e308 * 1e308 + 0")                    // log(0)=0 by our rule; use pow overflow instead
-        e.setExpression(rot, "pow(10, 1000)")
-        assertEquals(5.0, (e.evaluateKey(rot, 0) as EvaluatedValue.FloatV).value, 0.0)
-        assertNotNull(e.expressionError(rot))
-    }
-
-    @Test fun engineExpressionLoopOutOverKeyframes() {
-        val e = AnimationEngine()
-        e.ensureTrack(rot, PropertyType.FLOAT)
-        e.addKeyframe(rot, Keyframe(KeyframeId(1), 0, value = 0.0))
-        e.addKeyframe(rot, Keyframe(KeyframeId(2), 1000, value = 100.0))
-        e.setExpression(rot, "loopOut(\"pingpong\")")
-        assertEquals(75.0, (e.evaluateKey(rot, 1250) as EvaluatedValue.FloatV).value, 1e-6)
-    }
-
-    @Test fun engineVersionBumpsOnExpressionChange() {
-        val e = AnimationEngine(); val v0 = e.version
-        e.setExpression(rot, "1"); assertTrue(e.version > v0)
-        val v1 = e.version; e.clearExpression(rot); assertTrue(e.version > v1)
-    }
-
-    @Test fun engineProducesSameResultForScrubbingInAnyOrder() {
-        val e = AnimationEngine()
-        e.setBaseValue(rot, 0.0); e.setExpression(rot, "wiggle(2, 30) + time * 5")
-        val times = listOf(900L, 100L, 5000L, 100L, 900L)
-        val first = times.map { (e.evaluateKey(rot, it) as EvaluatedValue.FloatV).value }
-        assertEquals(first[1], first[3], 0.0); assertEquals(first[0], first[4], 0.0)
-    }
+    // NOTE (P3 cleanup follow-up): the "engine integration" tests that lived here were removed
+    // together with the dead com.ahstudio.animation.core.AnimationEngine package they exercised
+    // (DP-02 deleted that package as production-dead; these tests were its only remaining refs).
+    // The live expression-language tests above all still pass against com.ahstudio.animation.expression.
 }

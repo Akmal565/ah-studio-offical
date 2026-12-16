@@ -2,6 +2,11 @@ package com.example.diagnostics
 
 import com.example.StudioApplication
 import java.io.File
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.RejectedExecutionHandler
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Tiny on-device crash-diagnosis store for builds that have no crash-reporting backend
@@ -23,11 +28,48 @@ object CrashReport {
   private const val MAX_BREADCRUMB_BYTES = 16 * 1024
   private const val MAX_BREADCRUMB_LINES = 60
 
-  /** Appends a lifecycle marker. Safe to call from any thread, any state. */
+  /**
+   * CP-12: breadcrumbs are reported from hot threads (render loops, native inference progress
+   * callbacks, per-slice caption stages), so the historical synchronous `appendText` per marker —
+   * and the 16 KB trim rewrite — ran disk I/O on the CALLER's thread and caused occasional jank.
+   * Writes now run on one dedicated daemon worker behind a BOUNDED queue (fire-and-forget, never
+   * blocks the caller). When the queue is full the oldest queued write is discarded and counted;
+   * the next successful write appends an honest "N breadcrumb(s) dropped" line, so the file
+   * never silently miscounts what was recorded.
+   */
+  private const val BREADCRUMB_QUEUE_CAPACITY = 64
+
+  private val droppedBreadcrumbs = AtomicLong(0L)
+  private val reportedDroppedBreadcrumbs = AtomicLong(0L)
+
+  private val breadcrumbExecutor = ThreadPoolExecutor(
+    1, 1,
+    30L, TimeUnit.SECONDS,
+    LinkedBlockingQueue(BREADCRUMB_QUEUE_CAPACITY),
+    { runnable -> Thread(runnable, "crash-breadcrumbs").apply { isDaemon = true } },
+    RejectedExecutionHandler { _, _ -> droppedBreadcrumbs.incrementAndGet() }
+  )
+
+  /** Appends a lifecycle marker. Safe to call from any thread, any state; never blocks on I/O. */
   fun breadcrumb(stage: String) {
     runCatching {
+      breadcrumbExecutor.execute { appendBreadcrumbLine("${System.currentTimeMillis()} | $stage\n") }
+    }.onFailure {
+      // Enqueue refused for another reason — disclosed as a drop, never thrown.
+      droppedBreadcrumbs.incrementAndGet()
+    }
+  }
+
+  /** Worker-side append + size trim. All guarded: diagnostics must never crash the worker. */
+  private fun appendBreadcrumbLine(line: String) {
+    runCatching {
+      val pendingDrops = droppedBreadcrumbs.get() - reportedDroppedBreadcrumbs.get()
       val file = File(filesDir(), "breadcrumbs.txt")
-      file.appendText("${System.currentTimeMillis()} | $stage\n")
+      if (pendingDrops > 0) {
+        file.appendText("$pendingDrops breadcrumb(s) dropped (breadcrumb queue overflow)\n")
+        reportedDroppedBreadcrumbs.addAndGet(pendingDrops)
+      }
+      file.appendText(line)
       if (file.length() > MAX_BREADCRUMB_BYTES) {
         val lines = file.readLines()
         file.writeText(lines.takeLast(MAX_BREADCRUMB_LINES).joinToString("\n") + "\n")

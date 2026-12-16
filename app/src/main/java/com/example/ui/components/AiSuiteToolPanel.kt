@@ -11,6 +11,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -50,8 +51,12 @@ fun AiSuiteToolPanel(
   val aiStatusMessage by viewModel.aiStatusMessage.collectAsState()
   var isProcessing by remember { mutableStateOf(false) }
   var statusMessage by remember { mutableStateOf("") }
-  var resultMessage by remember { mutableStateOf<String?>(null) }
-  var selectedLanguage by remember { mutableStateOf(CaptionLanguage.AUTO) }
+  // CP-06: the caption run outcome message survives configuration changes like the rest of
+  // the panel state.
+  var resultMessage by rememberSaveable { mutableStateOf<String?>(null) }
+  // CP-06: caption language choice survives rotation / split-screen / dark-mode toggles
+  // (CaptionLanguage is a Serializable enum — the default autosaver handles it).
+  var selectedLanguage by rememberSaveable { mutableStateOf(CaptionLanguage.AUTO) }
 
   val aiFeatures = listOf(
     AiFeatureItem("captions", "Auto Captions", "Offline speech-to-text", Icons.Default.ClosedCaption),

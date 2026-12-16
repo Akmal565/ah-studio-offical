@@ -5268,9 +5268,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val current = _autoCaptionsIndicator.value
     if (current.phase != AutoCaptionsIndicatorPhase.GENERATING) return
     val clamped = progress.coerceIn(0f, 1f)
+    // CP-03: the ring is a single monotonic journey. Post-processing steps that used to report
+    // below the engine's 99.5% 'Formatting captions...' ceiling (translation, Roman Urdu
+    // conversion) and the engine's honest full-window re-extract restart must never pull the
+    // displayed fraction backward; the stage label still updates so the user sees the real phase.
+    val forward = maxOf(clamped, current.progress)
     // Skip no-op emissions so a chatty engine cannot force needless recompositions.
-    if (kotlin.math.abs(clamped - current.progress) < 0.002f && stage == current.stage) return
-    _autoCaptionsIndicator.value = current.copy(progress = clamped, stage = stage)
+    if (kotlin.math.abs(forward - current.progress) < 0.002f && stage == current.stage) return
+    _autoCaptionsIndicator.value = current.copy(progress = forward, stage = stage)
   }
 
   /**
@@ -5440,6 +5445,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
    * Unified offline-first Auto Captions pipeline for `AutoCaptionsPanel` and AI Suite.
    * Commits generated captions and speaker metadata in a SINGLE atomic undo step.
    */
+  /** CP-09: bounded wait for the online translation step — a slow/unreachable network must not
+   *  stall the caption journey forever; on timeout the run completes in the spoken language. */
+  private val CAPTION_TRANSLATION_TIMEOUT_MS = 30_000L
+
   suspend fun generateOfflineAutoCaptions(
     spokenLanguage: String = "Auto Detect",
     outputLanguage: String = "Same as Spoken",
@@ -5513,15 +5522,30 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         com.ahstudio.captions.translation.OfflineCaptionTranslator.OutputMode.ENGLISH_OFFLINE -> Unit
 
         com.ahstudio.captions.translation.OfflineCaptionTranslator.OutputMode.ROMAN_URDU_OFFLINE -> {
-          onProgress(0.96f, "Converting to Roman Urdu offline...")
+          // CP-03: mapped at/above the engine's 99.5% formatting ceiling so the unified journey
+          // stays monotonic (this conversion previously reported 0.96 AFTER 'Formatting...').
+          onProgress(0.996f, "Converting to Roman Urdu offline...")
           rawClips = com.ahstudio.captions.translation.OfflineCaptionTranslator.toRomanUrduClips(rawClips)
         }
 
         com.ahstudio.captions.translation.OfflineCaptionTranslator.OutputMode.TARGET_LANGUAGE -> {
-          onProgress(0.95f, "Translating captions to $outputLanguage...")
-          val tr = aiTools.translateCaptions(rawClips, outputLanguage)
-          if (tr.isSuccess) {
-            rawClips = tr.getOrThrow()
+          // CP-03: monotonic mapping (>= 0.995; was 0.95, a visible rewind at the end of the run).
+          // CP-09: this step is ONLINE (Gemini) with no provider-side timeout — a slow or
+          // unreachable network used to hang 'Translating...' indefinitely. Bound it: on timeout
+          // the captions still complete in the spoken language and the notice says so honestly.
+          onProgress(0.996f, "Translating captions to $outputLanguage (online)...")
+          val translationOutcome = try {
+            kotlinx.coroutines.withTimeout(CAPTION_TRANSLATION_TIMEOUT_MS) {
+              aiTools.translateCaptions(rawClips, outputLanguage)
+            }
+          } catch (te: kotlinx.coroutines.TimeoutCancellationException) {
+            null
+          }
+          if (translationOutcome == null) {
+            notice = "Translation to $outputLanguage timed out after ${CAPTION_TRANSLATION_TIMEOUT_MS / 1000}s " +
+              "(network unreachable or too slow) — kept captions in the spoken language."
+          } else if (translationOutcome.isSuccess) {
+            rawClips = translationOutcome.getOrThrow()
           } else {
             notice = "Kept captions in spoken language (offline translation supports Original, English, and Roman Urdu)."
           }

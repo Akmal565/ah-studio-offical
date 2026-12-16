@@ -39,15 +39,14 @@ class BundledElementsCatalogTest {
   }
 
   @Test
-  fun thumbnailAndFilePathsFollowTheBundledCategoryConvention() {
+  fun thumbnailPathsFollowTheBundledCategoryConvention() {
+    // NOTE (UA-01 cleanup follow-up): the 220 SVG master files were removed from assets
+    // (confirmed unused at runtime), so the catalog no longer exposes fileAssetPath.
+    // Thumbnails (PNG) remain bundled and must still follow the category convention.
     BundledElementsCatalog.assets.forEach { asset ->
       assertEquals(
         "elements/thumbnails/${asset.categoryId}/${asset.id}.png",
         BundledElementsCatalog.thumbnailAssetPath(asset.id)
-      )
-      assertEquals(
-        "elements/files/${asset.categoryId}/${asset.id}.svg",
-        BundledElementsCatalog.fileAssetPath(asset.id)
       )
     }
   }
@@ -67,6 +66,5 @@ class BundledElementsCatalogTest {
   fun unknownIdReturnsNull() {
     assertNull(BundledElementsCatalog.findById("shape_circle_solid"))
     assertNull(BundledElementsCatalog.thumbnailAssetPath("does_not_exist"))
-    assertNull(BundledElementsCatalog.fileAssetPath("does_not_exist"))
   }
 }

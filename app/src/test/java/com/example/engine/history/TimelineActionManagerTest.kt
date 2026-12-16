@@ -138,4 +138,95 @@ class TimelineActionManagerTest {
     assertNull(m.undoActionTitle.value)
     assertEquals("Redo Add Clip", m.redoActionTitle.value)
   }
+
+  // ---- TL-12: single-snapshot entries -------------------------------------------------------
+  //
+  // recordAction stores only the pre-edit snapshot; undo() reconstructs the after-state from the
+  // live timeline (LIFO order guarantees it is exact) before the entry reaches the redo stack.
+
+  @Test
+  fun recordAction_singleSnapshot_undoRedoStillRestoresExactStates() {
+    val m = TimelineActionManager()
+    val s0 = Timeline()
+    val s1 = timelineOf(clip("a", start = 0L))
+
+    m.recordAction(TimelineActionType.MOVE_CLIP, "Move Clip", s0, s1)
+
+    // Entry stored: before only (after == before until undo patches it from the live timeline).
+    val stored = m.actionHistory.value.single()
+    assertEquals(s0, stored.beforeState)
+    assertEquals("single-snapshot storage retains no separate after-state", stored.beforeState, stored.afterState)
+
+    assertEquals(s0, m.undo(s1))
+    val redone = m.redo(s0)
+    assertEquals(s1, redone)
+    assertEquals(s0, m.undo(redone!!))
+  }
+
+  @Test
+  fun singleSnapshotEntries_undoWalksBackThroughWholeChain() {
+    val m = TimelineActionManager()
+    val s0 = Timeline()
+    val s1 = timelineOf(clip("a", start = 0L))
+    val s2 = timelineOf(clip("a", start = 4000L))
+
+    m.recordAction(TimelineActionType.MOVE_CLIP, "Move Clip", s0, s1)
+    m.recordAction(TimelineActionType.MOVE_CLIP, "Move Clip", s1, s2)
+
+    // LIFO undo: each step returns the exact pre-edit state; redo replays the exact chain.
+    assertEquals(s1, m.undo(s2))
+    assertEquals(s0, m.undo(s1))
+    assertEquals(s1, m.redo(s0))
+    assertEquals(s2, m.redo(s1))
+  }
+
+  // ---- TL-15: actions finalized inside a gesture transaction ---------------------------------
+
+  @Test
+  fun recordAction_duringTransaction_isQueuedAndCommittedWithIt() {
+    val m = TimelineActionManager()
+    val s0 = timelineOf(clip("a", start = 0L))
+    val s1 = timelineOf(clip("a", start = 0L), clip("b", start = 3000L)) // reorder result
+    val s2 = timelineOf(clip("a", start = 4000L), clip("b", start = 3000L)) // gesture result
+
+    m.beginTransaction(TimelineActionType.TRANSFORM_ELEMENT, "Transform", s0, "a")
+    // A layer-reorder drag finalizes while the gesture transaction is still open.
+    m.recordAction(TimelineActionType.MOVE_CLIP, "Reorder Layers", s0, s1)
+    assertTrue(m.commitTransaction(s2))
+
+    // Both the reorder and the gesture are recorded, chained through real states.
+    assertEquals(2, m.actionHistory.value.size)
+    assertEquals(s1, m.undo(s2))
+    assertEquals(s0, m.undo(s1!!))
+    assertEquals(s1, m.redo(s0))
+    assertEquals(s2, m.redo(s1))
+  }
+
+  @Test
+  fun commitTransaction_withQueuedActionButNoGestureChange_stillCommitsQueued() {
+    val m = TimelineActionManager()
+    val s0 = timelineOf(clip("a", start = 0L))
+    val s1 = timelineOf(clip("a", start = 0L), clip("b", start = 3000L))
+
+    m.beginTransaction(TimelineActionType.TRANSFORM_ELEMENT, "Transform", s0, "a")
+    m.recordAction(TimelineActionType.MOVE_CLIP, "Reorder Layers", s0, s1)
+    // The gesture itself ended without changing anything; the queued reorder must survive.
+    assertTrue(m.commitTransaction(s0))
+    assertEquals(1, m.actionHistory.value.size)
+    assertEquals(s0, m.undo(s1))
+    assertEquals(s1, m.redo(s0))
+  }
+
+  @Test
+  fun cancelTransaction_discardsQueuedActions() {
+    val m = TimelineActionManager()
+    val s0 = timelineOf(clip("a", start = 0L))
+    val s1 = timelineOf(clip("a", start = 0L), clip("b", start = 3000L))
+
+    m.beginTransaction(TimelineActionType.TRANSFORM_ELEMENT, "Transform", s0, "a")
+    m.recordAction(TimelineActionType.MOVE_CLIP, "Reorder Layers", s0, s1)
+    assertEquals(s0, m.cancelTransaction())
+    assertFalse(m.canUndo.value)
+    assertEquals(0, m.actionHistory.value.size)
+  }
 }

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.OfflineBolt
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,8 +132,11 @@ fun AutoCaptionsPanel(
   val spokenLanguages = remember {
     listOf("Auto Detect", "Urdu", "English", "Hindi", "Arabic", "Chinese", "Spanish")
   }
-  var selectedSpokenLanguage by remember { mutableStateOf("Auto Detect") }
-  var isSpokenLangExpanded by remember { mutableStateOf(false) }
+  // CP-06: panel selections survive rotation / split-screen / dark-mode toggles. All values are
+  // Bundle-saveable primitives, Strings, null-able Strings or Serializable enums, so the default
+  // autosaver is enough (no custom Savers needed).
+  var selectedSpokenLanguage by rememberSaveable { mutableStateOf("Auto Detect") }
+  var isSpokenLangExpanded by rememberSaveable { mutableStateOf(false) }
 
   val outputLanguages = remember {
     listOf(
@@ -145,19 +149,19 @@ fun AutoCaptionsPanel(
       "Chinese"
     )
   }
-  var selectedOutputLanguage by remember { mutableStateOf("Same as Spoken") }
+  var selectedOutputLanguage by rememberSaveable { mutableStateOf("Same as Spoken") }
 
-  var selectedSourceMode by remember { mutableStateOf(CaptionAudioSourceMode.AUTO) }
-  var selectedPacing by remember { mutableStateOf(CaptionPacingPreset.STANDARD) }
+  var selectedSourceMode by rememberSaveable { mutableStateOf(CaptionAudioSourceMode.AUTO) }
+  var selectedPacing by rememberSaveable { mutableStateOf(CaptionPacingPreset.STANDARD) }
 
   val builtInPresets = remember { CaptionStyleCatalog.BUILT_IN_PRESETS }
-  var selectedPresetId by remember { mutableStateOf<String?>(builtInPresets.first().id) }
+  var selectedPresetId by rememberSaveable { mutableStateOf<String?>(builtInPresets.first().id) }
 
   val installedTemplates = rememberInstalledTextTemplates()
-  var selectedTemplateId by remember { mutableStateOf<String?>(null) }
+  var selectedTemplateId by rememberSaveable { mutableStateOf<String?>(null) }
 
   // 0 = Setup & Style, 1 = Timeline Captions Editor
-  var activeSectionTab by remember { mutableIntStateOf(0) }
+  var activeSectionTab by rememberSaveable { mutableIntStateOf(0) }
 
   // Generation runs in a ViewModel-owned job: the busy state is observed from the ViewModel so
   // closing and reopening this panel NEVER kills a running transcription — the floating
@@ -166,14 +170,17 @@ fun AutoCaptionsPanel(
   // vanished around ~93% with no captions and no error.)
   val isGenerating by viewModel.autoCaptionsRunning.collectAsState()
 
-  var detectSpeakers by remember { mutableStateOf(false) }
+  var detectSpeakers by rememberSaveable { mutableStateOf(false) }
   val colorCodeSpeakers by viewModel.colorCodeSpeakers.collectAsState()
-  var prefixSpeakerNames by remember { mutableStateOf(false) }
+  var prefixSpeakerNames by rememberSaveable { mutableStateOf(false) }
   val speakers by viewModel.captionSpeakers.collectAsState()
   val clipSpeakerMap by viewModel.clipSpeakerMap.collectAsState()
 
-  var statusMessage by remember { mutableStateOf<String?>(null) }
-  var errorMessage by remember { mutableStateOf<String?>(null) }
+  var statusMessage by rememberSaveable { mutableStateOf<String?>(null) }
+  var errorMessage by rememberSaveable { mutableStateOf<String?>(null) }
+  // CP-08: a WARNING from a successful run (e.g. silent audio) is not an error — it gets its own
+  // neutral info state instead of being rendered in the red ERROR box.
+  var noticeMessage by rememberSaveable { mutableStateOf<String?>(null) }
 
   val captionClips = remember(timeline.textClips) {
     timeline.textClips
@@ -690,6 +697,24 @@ fun AutoCaptionsPanel(
         )
       }
 
+      // CP-08: neutral info notice (successful run with a warning, e.g. silent audio) — visually
+      // distinct from the red ERROR surface below, so a warning is never mistaken for a failure.
+      if (noticeMessage != null) {
+        Surface(
+          shape = RoundedCornerShape(8.dp),
+          color = Color(0x3333B5E5),
+          border = BorderStroke(1.dp, Color(0xFF38BDF8)),
+          modifier = Modifier.fillMaxWidth()
+        ) {
+          Text(
+            text = noticeMessage ?: "",
+            color = Color(0xFFBAE6FD),
+            fontSize = 12.sp,
+            modifier = Modifier.padding(10.dp)
+          )
+        }
+      }
+
       if (errorMessage != null) {
         Surface(
           shape = RoundedCornerShape(8.dp),
@@ -728,6 +753,7 @@ fun AutoCaptionsPanel(
 
           errorMessage = null
           statusMessage = null
+          noticeMessage = null
 
           val chosenPreset = CaptionStyleCatalog.findById(selectedPresetId)
           val chosenTemplate = installedTemplates.firstOrNull { it.id == selectedTemplateId }
@@ -755,7 +781,10 @@ fun AutoCaptionsPanel(
                     ""
                   }
                   statusMessage = "Generated ${summary.clipCount} captions in $secStr$spkInfo"
-                  errorMessage = summary.notice
+                  // CP-08: the silence warning from a SUCCESSFUL run goes to the neutral info
+                  // slot, never the red ERROR box (it used to read as if the run had failed).
+                  noticeMessage = summary.notice
+                  errorMessage = null
                   // Full integration: jump straight to the captions list so the result is visible.
                   if (summary.clipCount > 0) activeSectionTab = 1
                 },
@@ -863,8 +892,8 @@ private fun TimelineCaptionsEditorSection(
   onExportSrtFile: () -> Unit,
   onClearAll: () -> Unit
 ) {
-  var editingClipId by remember { mutableStateOf<String?>(null) }
-  var editDraft by remember { mutableStateOf("") }
+  var editingClipId by rememberSaveable { mutableStateOf<String?>(null) }
+  var editDraft by rememberSaveable { mutableStateOf("") }
 
   if (captionClips.isEmpty()) {
     Box(
@@ -1026,8 +1055,8 @@ private fun SpeakerCardsRow(
   onRename: (String, String) -> Unit,
 ) {
   val palette = remember { listOf(0xFF4FC3F7, 0xFFFFB74D, 0xFF81C784, 0xFFF06292, 0xFFBA68C8, 0xFFFFF176) }
-  var editing by remember { mutableStateOf<String?>(null) }
-  var draft by remember { mutableStateOf("") }
+  var editing by rememberSaveable { mutableStateOf<String?>(null) }
+  var draft by rememberSaveable { mutableStateOf("") }
   Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
     speakers.forEach { sp ->
       Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFF151C2C), modifier = Modifier.fillMaxWidth()) {

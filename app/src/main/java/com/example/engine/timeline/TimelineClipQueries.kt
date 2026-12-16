@@ -283,8 +283,14 @@ object TimelineClipQueries {
       timeline.audioClips
         .filter { !it.isHidden && TimelineClipVisibility.isActiveAt(posMs, it.timelineStartMs, it.durationMs) }
         .forEach { clip ->
-          val relMs = posMs - clip.timelineStartMs
-          val sourceMs = clip.sourceStartMs + (relMs * clip.speed).toLong()
+          // TL-07: map the playhead through the clip's own source mapping. The raw
+          // forward formula (sourceStart + rel * speed) ignored AudioClip.isReversed, so a
+          // reversed audio clip started at the source IN point in preview/composition while
+          // the export mixer (AudioMixMath.audioSourceWindow + AudioExportProcessor) walked
+          // the window backwards from the source OUT point. timelineToSourceMs is the same
+          // reverse- and speed-aware helper the split engine uses, so preview and export
+          // now agree (and share one rounding convention).
+          val sourceMs = clip.timelineToSourceMs(posMs)
           val vol = getEffectiveAudioVolumeAt(timeline, clip, posMs)
           list.add(
             AudioSyncInfo(

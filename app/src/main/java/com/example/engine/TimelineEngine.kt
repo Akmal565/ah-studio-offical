@@ -28,6 +28,7 @@ import com.example.engine.timeline.TimelineTrackCommands
 import com.example.engine.timeline.TimelineDefaults
 import com.example.engine.timeline.TimelineTrackRules
 import com.example.engine.timeline.trackElementFor
+import com.example.engine.timeline.clipIdOrNull
 import com.example.engine.timeline.clipView
 import com.example.engine.timeline.edit.TimelineClipEdits
 import com.example.engine.timeline.withClipsShifted
@@ -40,6 +41,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.sample
 import java.util.UUID
+import kotlin.math.roundToLong
 
 class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
@@ -1061,8 +1063,18 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     mimeType: String = TimelineDefaults.DEFAULT_VIDEO_MIME,
     hasAudio: Boolean = true
   ) {
+    // TL-14: validate the selection (and that the clip still exists) BEFORE recording history,
+    // so an empty tap cannot push a no-op undo entry. Same check-then-record order and typed
+    // action the other selected-* ops use (TL-03 pattern, see toggleSelectedClipReverse).
     val selected = _selectedElement.value
-    recordHistory()
+    val targetId = when (selected) {
+      is SelectedTrackElement.Video -> selected.clipId
+        .takeIf { id -> _timeline.value.videoClips.any { it.id == id } } ?: return
+      is SelectedTrackElement.Overlay -> selected.clipId
+        .takeIf { id -> _timeline.value.overlayClips.any { it.id == id } } ?: return
+      else -> return
+    }
+    recordHistory(TimelineActionType.REPLACE_MEDIA, TimelineActionType.REPLACE_MEDIA.displayName, setOf(targetId))
     if (selected is SelectedTrackElement.Video) {
       val list = _timeline.value.videoClips.map { clip ->
         if (clip.id == selected.clipId) {
@@ -1108,8 +1120,25 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
   fun toggleSelectedClipMute() {
     withStateLock {
+      // TL-14: resolve and validate the target first; history is recorded only when a clip is
+      // really going to flip, so an empty tap no longer pollutes undoActionTitle.
       val selected = _selectedElement.value
-      recordHistory()
+      val targetId = when (selected) {
+        is SelectedTrackElement.Video -> selected.clipId
+          .takeIf { id -> _timeline.value.videoClips.any { it.id == id } }
+        is SelectedTrackElement.Overlay -> selected.clipId
+          .takeIf { id -> _timeline.value.overlayClips.any { it.id == id } }
+        else -> null
+      } ?: return@withStateLock
+      val currentlyMuted = when (selected) {
+        is SelectedTrackElement.Video -> _timeline.value.videoClips.firstOrNull { it.id == targetId }?.isMuted ?: false
+        else -> _timeline.value.overlayClips.firstOrNull { it.id == targetId }?.isMuted ?: false
+      }
+      recordHistory(
+        TimelineActionType.AUDIO_VOLUME,
+        if (currentlyMuted) "Unmute Clip" else "Mute Clip",
+        setOf(targetId)
+      )
       if (selected is SelectedTrackElement.Video) {
         val list = _timeline.value.videoClips.map { clip ->
           if (clip.id == selected.clipId) clip.copy(isMuted = !clip.isMuted) else clip
@@ -1528,10 +1557,25 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     splitAllClipsAtPlayhead().isNotEmpty()
   }
 
+  /**
+   * TL-11: one trim = one undo transaction. [trimClipLeft]/[trimClipRight] each record their own
+   * history entry, so this compound trim used to push TWO undo steps for a single action (and a
+   * rejected half-trim left a no-op entry behind). A gesture transaction folds both half-trims
+   * into one before/after pair: a rejected trim (missing/locked clip, invalid range) commits
+   * nothing, and a committed trim restores the exact pre-trim timeline in one Undo press.
+   */
   fun trimClip(clipId: String, newStartMs: Long, newDurationMs: Long) {
-    withStateLock {
-      trimClipLeft(clipId, newStartMs, snap = false)
-      trimClipRight(clipId, newDurationMs, snap = false)
+    val ownsTransaction = !isContinuousActionActive()
+    if (ownsTransaction) beginContinuousAction(TimelineActionType.TRIM_LEFT, "Trim Clip", clipId)
+    try {
+      withStateLock {
+        trimClipLeft(clipId, newStartMs, snap = false)
+        trimClipRight(clipId, newDurationMs, snap = false)
+      }
+      if (ownsTransaction) endContinuousAction(success = true)
+    } catch (t: Throwable) {
+      if (ownsTransaction) endContinuousAction(success = false)
+      throw t
     }
   }
 
@@ -2233,7 +2277,12 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
   fun toggleClipBackgroundRemoval(clipId: String? = null): Boolean {
     val targetId = clipId ?: _selectedClipIds.value.firstOrNull() ?: findClipUnderPlayhead() ?: return false
-    recordHistory()
+    // TL-14: confirm the target exists BEFORE recording history; a tap on an absent clip must
+    // not push an empty undo entry.
+    val targetIsVideo = _timeline.value.videoClips.any { it.id == targetId }
+    val targetIsOverlay = !targetIsVideo && _timeline.value.overlayClips.any { it.id == targetId }
+    if (!targetIsVideo && !targetIsOverlay) return false
+    recordHistory(TimelineActionType.BG_REMOVAL, TimelineActionType.BG_REMOVAL.displayName, setOf(targetId))
     var updated = false
     val newVideos = _timeline.value.videoClips.map {
       if (it.id == targetId) { updated = true; it.copy(isBackgroundRemoved = !it.isBackgroundRemoved) } else it
@@ -2396,6 +2445,47 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       )?.hasVoiceEnhance() ?: false
   }
 
+  /**
+   * TL-08 speed/duration/source invariant: a clip's source window maps linearly through its
+   * speed — `sourceSpanMs = durationMs * speed` (see [com.example.engine.timeline.ClipTrimMath]
+   * and `timelineToSourceMs`) — so a speed change must keep `duration = sourceSpan / speed`.
+   *
+   * When the 200 ms minimum-duration floor demands a LONGER clip than the existing window can
+   * fill at the requested speed (`sourceSpan / requestedSpeed < 200ms`), growing the window is
+   * not always possible (the clip may already be trimmed to the media end), so the SPEED is
+   * recomputed (`sourceSpan / 200ms`) and the floor is honoured exactly: the invariant wins over
+   * the user's requested rate, and the floor wins over nothing else. If even the slowest app
+   * speed ([com.example.engine.timeline.ClipTrimMath.MIN_SPEED]) cannot reach 200 ms (a window
+   * of a few ms), the invariant keeps priority and the clip keeps its window-derived duration.
+   *
+   * Keyframe times are timeline-relative, so they are rescaled by `oldSpeed / newSpeed` (the
+   * same media moment moves to a new timeline offset) and clamped to the new duration.
+   */
+  private data class SpeedChange(val durationMs: Long, val speed: Float)
+
+  private fun resolveSpeedChange(
+    oldDurationMs: Long,
+    oldSpeed: Float,
+    requestedSpeed: Float,
+    sourceSpanMs: Long
+  ): SpeedChange {
+    val computed = ((oldDurationMs.toDouble() * oldSpeed) / requestedSpeed).toLong()
+    if (computed >= ClipTrimMath.MIN_TRIM_DURATION_MS) return SpeedChange(computed, requestedSpeed)
+    val flooredSpeed = (sourceSpanMs.toDouble() / ClipTrimMath.MIN_TRIM_DURATION_MS)
+      .toFloat()
+      .coerceAtLeast(ClipTrimMath.MIN_SPEED)
+    val duration = (sourceSpanMs.toDouble() / flooredSpeed).toLong().coerceAtLeast(1L)
+    return SpeedChange(duration, flooredSpeed)
+  }
+
+  private fun rescaleKeyframes(keyframes: List<ClipKeyframe>, oldSpeed: Float, newSpeed: Float, newDurationMs: Long): List<ClipKeyframe> {
+    if (keyframes.isEmpty()) return keyframes
+    val factor = (oldSpeed.toDouble() / newSpeed.coerceAtLeast(ClipTrimMath.MIN_SPEED).toDouble())
+    return keyframes.map { kf ->
+      kf.copy(timeMs = (kf.timeMs * factor).roundToLong().coerceIn(0L, newDurationMs))
+    }
+  }
+
   fun setClipSpeed(clipId: String? = null, speed: Float): Boolean {
     val targetId = clipId ?: _selectedClipIds.value.firstOrNull() ?: findClipUnderPlayhead() ?: return false
     val element = findTrackElementForClip(targetId)
@@ -2410,9 +2500,13 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         val list = _timeline.value.videoClips.map { clip ->
           if (clip.id == targetId) {
             val oldSpeed = clip.speed
-            val newDuration = ((clip.durationMs * oldSpeed) / clampedSpeed).toLong().coerceAtLeast(200L)
-            durationDelta = newDuration - clip.durationMs
-            clip.copy(speed = clampedSpeed, durationMs = newDuration)
+            val change = resolveSpeedChange(clip.durationMs, oldSpeed, clampedSpeed, clip.sourceEndMs - clip.sourceStartMs)
+            durationDelta = change.durationMs - clip.durationMs
+            clip.copy(
+              speed = change.speed,
+              durationMs = change.durationMs,
+              keyframes = rescaleKeyframes(clip.keyframes, oldSpeed, change.speed, change.durationMs)
+            )
           } else clip
         }.map { clip ->
           // Ripple later main-track clips so speed changes don't leave gaps/overlaps
@@ -2427,8 +2521,12 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         val list = _timeline.value.overlayClips.map { clip ->
           if (clip.id == targetId) {
             val oldSpeed = clip.speed
-            val newDuration = ((clip.durationMs * oldSpeed) / clampedSpeed).toLong().coerceAtLeast(200L)
-            clip.copy(speed = clampedSpeed, durationMs = newDuration)
+            val change = resolveSpeedChange(clip.durationMs, oldSpeed, clampedSpeed, clip.sourceEndMs - clip.sourceStartMs)
+            clip.copy(
+              speed = change.speed,
+              durationMs = change.durationMs,
+              keyframes = rescaleKeyframes(clip.keyframes, oldSpeed, change.speed, change.durationMs)
+            )
           } else clip
         }
         _timeline.value = _timeline.value.copy(overlayClips = list)
@@ -2438,8 +2536,12 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         val list = _timeline.value.audioClips.map { clip ->
           if (clip.id == targetId) {
             val oldSpeed = clip.speed
-            val newDuration = ((clip.durationMs * oldSpeed) / clampedSpeed).toLong().coerceAtLeast(200L)
-            clip.copy(speed = clampedSpeed, durationMs = newDuration)
+            val change = resolveSpeedChange(clip.durationMs, oldSpeed, clampedSpeed, clip.sourceEndMs - clip.sourceStartMs)
+            clip.copy(
+              speed = change.speed,
+              durationMs = change.durationMs,
+              keyframes = rescaleKeyframes(clip.keyframes, oldSpeed, change.speed, change.durationMs)
+            )
           } else clip
         }
         _timeline.value = _timeline.value.copy(audioClips = list)
@@ -2501,6 +2603,15 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         if (tr.clipIndexBefore > index) tr.copy(clipIndexBefore = tr.clipIndexBefore + 2) else tr
       }
       _timeline.value = _timeline.value.copy(videoClips = list, transitions = updatedTransitions)
+      // TL-09: companion tracks follow the freeze insert with the same RIPPLE insert policy the
+      // media insert uses (TL-05): overlays/audio/text/stickers/effects/shapes starting at or
+      // after the freeze point shift right by the freeze duration so they stay with the content
+      // that now plays after the freeze. The video lane itself is NOT re-rippled
+      // (includeMainVideo = false) - it was already shifted above; doing it twice made every
+      // clip from the insert point jump by 2x.
+      if (_isTracksSyncEnabled.value) {
+        rippleDownstreamClips(fromTimeMs = playhead, deltaMs = freezeDurationMs, includeMainVideo = false)
+      }
       selectElement(SelectedTrackElement.Video(freezeClip.id))
       return true
     } else if (selected is SelectedTrackElement.Overlay) {
@@ -4906,11 +5017,48 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     }
   }
 
+  /**
+   * TL-14 helper: the (timeline start, keyframes) of the clip the keyframe tools currently
+   * target, or null when the selection is not a keyframe-capable element or the clip is gone.
+   */
+  private fun selectedKeyframeTarget(selected: SelectedTrackElement): Pair<Long, List<ClipKeyframe>>? {
+    val tl = _timeline.value
+    return when (selected) {
+      is SelectedTrackElement.Video -> tl.videoClips.firstOrNull { it.id == selected.clipId }?.let { it.timelineStartMs to it.keyframes }
+      is SelectedTrackElement.Overlay -> tl.overlayClips.firstOrNull { it.id == selected.clipId }?.let { it.timelineStartMs to it.keyframes }
+      is SelectedTrackElement.Audio -> tl.audioClips.firstOrNull { it.id == selected.clipId }?.let { it.timelineStartMs to it.keyframes }
+      is SelectedTrackElement.Effect -> tl.effectClips.firstOrNull { it.id == selected.clipId }?.let { it.timelineStartMs to it.keyframes }
+      is SelectedTrackElement.Sticker -> tl.stickerClips.firstOrNull { it.id == selected.clipId }?.let { it.timelineStartMs to it.keyframes }
+      is SelectedTrackElement.Text -> tl.textClips.firstOrNull { it.id == selected.clipId }?.let { it.timelineStartMs to it.keyframes }
+      else -> null
+    }
+  }
+
+  /** True when the pending keyframe delete (selected keyframe ids, else the playhead window) removes at least one keyframe. */
+  private fun selectedKeyframeDeleteWouldRemove(selected: SelectedTrackElement, selectedIds: Set<String>): Boolean {
+    val (clipStartMs, keyframes) = selectedKeyframeTarget(selected) ?: return false
+    return if (selectedIds.isNotEmpty()) {
+      keyframes.any { it.id in selectedIds }
+    } else {
+      val relTime = _currentPositionMs.value - clipStartMs
+      keyframes.any { kotlin.math.abs(it.timeMs - relTime) < 200L }
+    }
+  }
+
   fun deleteSelectedKeyframes() {
     withStateLock {
       val selectedIds = _selectedKeyframeIds.value
       val selected = _selectedElement.value
-      recordHistory()
+      // TL-14: history is recorded only after the selection is validated and the delete is
+      // known to remove at least one keyframe, so an empty tap can no longer push a no-op
+      // undo entry that pollutes undoActionTitle.
+      if (selectedKeyframeDeleteWouldRemove(selected, selectedIds)) {
+        recordHistory(
+          TimelineActionType.KEYFRAME_EDIT,
+          TimelineActionType.KEYFRAME_EDIT.displayName,
+          setOfNotNull(selected.clipIdOrNull)
+        )
+      }
 
       when (selected) {
         is SelectedTrackElement.Video -> {
@@ -6653,16 +6801,33 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
   }
 
   /**
+   * TL-11 helper: maps a main-track clip index through a list move (removeAt(from) + add(to)).
+   * The moved clip lands on [toIndex]; every index it passes shifts by one in the move direction.
+   */
+  private fun remapIndexAfterMove(oldIndex: Int, fromIndex: Int, toIndex: Int): Int = when {
+    oldIndex == fromIndex -> toIndex
+    fromIndex < toIndex && oldIndex in (fromIndex + 1)..toIndex -> oldIndex - 1
+    fromIndex > toIndex && oldIndex in toIndex until fromIndex -> oldIndex + 1
+    else -> oldIndex
+  }
+
+  /**
    * Reorders clips within a specific track lane.
+   *
+   * TL-11: the whole reorder is validated and computed into [next] BEFORE history is recorded,
+   * so an invalid request (index outside the lane, unknown track type) can no longer push an
+   * empty undo entry (the old code recorded first and validated per branch afterwards). The
+   * MAIN_VIDEO branch also remaps transition cut indices through the move: re-laying-out the
+   * lane changes which clip sits at each index, so a transition left un-remapped would follow
+   * the wrong clip after the reorder.
    */
   fun reorderTrackClips(trackType: TrackType, trackIndex: Int, fromIndex: Int, toIndex: Int): Boolean = withStateLock {
-    if (fromIndex == toIndex) return false
-    recordHistory(TimelineActionType.MOVE_CLIP, "Reorder Track Clips", emptySet())
-
-    when (trackType) {
+    if (fromIndex == toIndex) return@withStateLock false
+    val current = _timeline.value
+    val next: Timeline = when (trackType) {
       TrackType.MAIN_VIDEO -> {
-        val clips = _timeline.value.videoClips.toMutableList()
-        if (fromIndex !in clips.indices || toIndex !in clips.indices) return false
+        val clips = current.videoClips.toMutableList()
+        if (fromIndex !in clips.indices || toIndex !in clips.indices) return@withStateLock false
         val item = clips.removeAt(fromIndex)
         clips.add(toIndex, item)
         var curStart = 0L
@@ -6670,13 +6835,15 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
           clips[i] = clips[i].copy(timelineStartMs = curStart)
           curStart += clips[i].durationMs
         }
-        _timeline.value = _timeline.value.copy(videoClips = clips)
-        return true
+        val transitions = current.transitions.map { tr ->
+          tr.copy(clipIndexBefore = remapIndexAfterMove(tr.clipIndexBefore, fromIndex, toIndex))
+        }
+        current.copy(videoClips = clips, transitions = transitions)
       }
       TrackType.TEXT, TrackType.CAPTION -> {
-        val trackClips = _timeline.value.textClips.filter { it.trackIndex == trackIndex }.toMutableList()
-        val otherClips = _timeline.value.textClips.filter { it.trackIndex != trackIndex }
-        if (fromIndex !in trackClips.indices || toIndex !in trackClips.indices) return false
+        val trackClips = current.textClips.filter { it.trackIndex == trackIndex }.toMutableList()
+        val otherClips = current.textClips.filter { it.trackIndex != trackIndex }
+        if (fromIndex !in trackClips.indices || toIndex !in trackClips.indices) return@withStateLock false
         val oldStarts = trackClips.map { it.timelineStartMs }
         val item = trackClips.removeAt(fromIndex)
         trackClips.add(toIndex, item)
@@ -6685,13 +6852,12 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
           trackClips[i] = trackClips[i].copy(timelineStartMs = curStart)
           curStart += trackClips[i].durationMs
         }
-        _timeline.value = _timeline.value.copy(textClips = (otherClips + trackClips).sortedBy { it.timelineStartMs })
-        return true
+        current.copy(textClips = (otherClips + trackClips).sortedBy { it.timelineStartMs })
       }
       TrackType.STICKER -> {
-        val trackClips = _timeline.value.stickerClips.filter { it.trackIndex == trackIndex }.toMutableList()
-        val otherClips = _timeline.value.stickerClips.filter { it.trackIndex != trackIndex }
-        if (fromIndex !in trackClips.indices || toIndex !in trackClips.indices) return false
+        val trackClips = current.stickerClips.filter { it.trackIndex == trackIndex }.toMutableList()
+        val otherClips = current.stickerClips.filter { it.trackIndex != trackIndex }
+        if (fromIndex !in trackClips.indices || toIndex !in trackClips.indices) return@withStateLock false
         val oldStarts = trackClips.map { it.timelineStartMs }
         val item = trackClips.removeAt(fromIndex)
         trackClips.add(toIndex, item)
@@ -6700,13 +6866,12 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
           trackClips[i] = trackClips[i].copy(timelineStartMs = curStart)
           curStart += trackClips[i].durationMs
         }
-        _timeline.value = _timeline.value.copy(stickerClips = (otherClips + trackClips).sortedBy { it.timelineStartMs })
-        return true
+        current.copy(stickerClips = (otherClips + trackClips).sortedBy { it.timelineStartMs })
       }
       TrackType.EFFECT -> {
-        val trackClips = _timeline.value.effectClips.filter { it.trackIndex == trackIndex }.toMutableList()
-        val otherClips = _timeline.value.effectClips.filter { it.trackIndex != trackIndex }
-        if (fromIndex !in trackClips.indices || toIndex !in trackClips.indices) return false
+        val trackClips = current.effectClips.filter { it.trackIndex == trackIndex }.toMutableList()
+        val otherClips = current.effectClips.filter { it.trackIndex != trackIndex }
+        if (fromIndex !in trackClips.indices || toIndex !in trackClips.indices) return@withStateLock false
         val oldStarts = trackClips.map { it.timelineStartMs }
         val item = trackClips.removeAt(fromIndex)
         trackClips.add(toIndex, item)
@@ -6715,13 +6880,12 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
           trackClips[i] = trackClips[i].copy(timelineStartMs = curStart)
           curStart += trackClips[i].durationMs
         }
-        _timeline.value = _timeline.value.copy(effectClips = (otherClips + trackClips).sortedBy { it.timelineStartMs })
-        return true
+        current.copy(effectClips = (otherClips + trackClips).sortedBy { it.timelineStartMs })
       }
       TrackType.AUDIO, TrackType.MUSIC, TrackType.SFX -> {
-        val trackClips = _timeline.value.audioClips.filter { it.trackIndex == trackIndex }.toMutableList()
-        val otherClips = _timeline.value.audioClips.filter { it.trackIndex != trackIndex }
-        if (fromIndex !in trackClips.indices || toIndex !in trackClips.indices) return false
+        val trackClips = current.audioClips.filter { it.trackIndex == trackIndex }.toMutableList()
+        val otherClips = current.audioClips.filter { it.trackIndex != trackIndex }
+        if (fromIndex !in trackClips.indices || toIndex !in trackClips.indices) return@withStateLock false
         val oldStarts = trackClips.map { it.timelineStartMs }
         val item = trackClips.removeAt(fromIndex)
         trackClips.add(toIndex, item)
@@ -6730,13 +6894,12 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
           trackClips[i] = trackClips[i].copy(timelineStartMs = curStart)
           curStart += trackClips[i].durationMs
         }
-        _timeline.value = _timeline.value.copy(audioClips = (otherClips + trackClips).sortedBy { it.timelineStartMs })
-        return true
+        current.copy(audioClips = (otherClips + trackClips).sortedBy { it.timelineStartMs })
       }
       TrackType.OVERLAY, TrackType.ADJUSTMENT, TrackType.ELEMENT -> {
-        val trackClips = _timeline.value.overlayClips.filter { it.trackIndex == trackIndex }.toMutableList()
-        val otherClips = _timeline.value.overlayClips.filter { it.trackIndex != trackIndex }
-        if (fromIndex !in trackClips.indices || toIndex !in trackClips.indices) return false
+        val trackClips = current.overlayClips.filter { it.trackIndex == trackIndex }.toMutableList()
+        val otherClips = current.overlayClips.filter { it.trackIndex != trackIndex }
+        if (fromIndex !in trackClips.indices || toIndex !in trackClips.indices) return@withStateLock false
         val oldStarts = trackClips.map { it.timelineStartMs }
         val item = trackClips.removeAt(fromIndex)
         trackClips.add(toIndex, item)
@@ -6745,11 +6908,13 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
           trackClips[i] = trackClips[i].copy(timelineStartMs = curStart)
           curStart += trackClips[i].durationMs
         }
-        _timeline.value = _timeline.value.copy(overlayClips = (otherClips + trackClips).sortedBy { it.timelineStartMs })
-        return true
+        current.copy(overlayClips = (otherClips + trackClips).sortedBy { it.timelineStartMs })
       }
-      else -> return false
+      else -> return@withStateLock false
     }
+    recordHistory(TimelineActionType.MOVE_CLIP, "Reorder Track Clips", emptySet())
+    _timeline.value = next
+    true
   }
 
   fun isTrackChronologicallyOrdered(trackType: TrackType, trackIndex: Int = 0): Boolean {

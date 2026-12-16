@@ -15,11 +15,28 @@ import java.security.MessageDigest
 /**
  * Fast, R8-safe disk cache for speech recognition results keyed by
  * `(providerId, mediaUri, languageTag, startUs, endUs, translateToEnglish)`.
+ *
+ * CP-13: the cache is bounded. Long editing sessions used to accumulate per-window result files
+ * forever (one file per recognized segment). Now:
+ *  - **LRU cap** — at most [maxEntries] result files are kept; the least-recently-used files are
+ *    deleted after each write. Recency is the file's last-modified stamp, bumped on every cache
+ *    hit, so the order survives process restarts without an in-memory index.
+ *  - **TTL** — entries older than [ttlMs] are expired on access and swept when the cache is
+ *    created, so a stale result is never replayed after days of editing.
  */
-class RecognitionCache(private val cacheDir: File) {
+class RecognitionCache(
+  private val cacheDir: File,
+  /** CP-13: maximum number of stored recognition results. */
+  private val maxEntries: Int = 32,
+  /** CP-13: age after which a cached result is considered stale. */
+  private val ttlMs: Long = DEFAULT_TTL_MS,
+) {
   init {
     cacheDir.mkdirs()
+    sweepExpired()
   }
+
+  private val lock = Any()
 
   private fun key(
     uri: android.net.Uri,
@@ -51,6 +68,13 @@ class RecognitionCache(private val cacheDir: File) {
   ): SpeechRecognitionResult? {
     val f = File(cacheDir, key(uri, languageTag, providerId, startUs, endUs, translateToEnglish))
     if (!f.exists() || f.length() == 0L) return null
+    // CP-13: TTL expiry — a result older than the bound is deleted instead of replayed.
+    if (ttlMs > 0L && isExpired(f.lastModified(), System.currentTimeMillis())) {
+      runCatching { f.delete() }
+      return null
+    }
+    // CP-13: LRU recency bump — a hit is what makes this entry worth keeping.
+    runCatching { f.setLastModified(System.currentTimeMillis()) }
     return runCatching {
       DataInputStream(BufferedInputStream(FileInputStream(f))).use { inp ->
         if (inp.readInt() != MAGIC_V1) return null
@@ -131,9 +155,38 @@ class RecognitionCache(private val cacheDir: File) {
         }
       }
     }
+    evictBeyondCap()
   }
+
+  /** CP-13: deletes the least-recently-used result files until at most [maxEntries] remain. */
+  private fun evictBeyondCap() {
+    synchronized(lock) {
+      val files = cacheDir.listFiles { file -> file.isFile && file.name.endsWith(".rc1") } ?: return
+      if (files.size <= maxEntries) return
+      files.sortedBy { it.lastModified() }
+        .take(files.size - maxEntries)
+        .forEach { stale -> runCatching { stale.delete() } }
+    }
+  }
+
+  /** CP-13: startup sweep of entries older than [ttlMs]. */
+  private fun sweepExpired() {
+    if (ttlMs <= 0L) return
+    synchronized(lock) {
+      val now = System.currentTimeMillis()
+      cacheDir.listFiles { file -> file.isFile && file.name.endsWith(".rc1") }
+        ?.forEach { file ->
+          if (isExpired(file.lastModified(), now)) runCatching { file.delete() }
+        }
+    }
+  }
+
+  private fun isExpired(storedAtMs: Long, nowMs: Long): Boolean = nowMs - storedAtMs > ttlMs
 
   private companion object {
     const val MAGIC_V1 = 0x41485231 // "AHR1"
+
+    /** CP-13: one week — results older than this are re-recognized rather than replayed. */
+    const val DEFAULT_TTL_MS = 7L * 24L * 60L * 60L * 1000L
   }
 }

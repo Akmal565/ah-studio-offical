@@ -1,6 +1,7 @@
 package com.ahstudio.captions.recognition
 
 import com.ahstudio.captions.audio.SpeechRegion
+import com.ahstudio.captions.transcript.TranscriptEngine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -69,15 +70,70 @@ class WhisperArtifactFilterTest {
   }
 
   @Test
-  fun `mixed segment containing real words is kept conservatively`() {
-    // "[Music] تحریک" — the marker is part of a segment with real words: the segment must
-    // survive. Word surgery would break text/words consistency; only pure-marker utterances go.
+  fun `mixed segment containing real words keeps the real words and strips the glued marker`() {
+    // "[Music] تحریک" — CP-07: the marker token at the utterance edge is stripped while the real
+    // word survives, and text/words stay consistent (the word list gets the same edge surgery).
     val regions = listOf(SpeechRegion(0L, 10_000_000L))
     val out = WhisperArtifactFilter.filterUtterances(
       listOf(utterance("[Music] تحریک", 0L, 3_000_000L)),
       regions
     )
     assertEquals(1, out.size)
+    assertEquals("تحریک", out[0].text)
+  }
+
+  // ── 1b. CP-07: markers glued to real text at the utterance edges ─────────────────────────
+
+  @Test
+  fun `markers glued to real text are stripped from both edges`() {
+    assertEquals("hey guys", WhisperArtifactFilter.stripEdgeMarkers("[Music] hey guys"))
+    assertEquals("thanks for watching", WhisperArtifactFilter.stripEdgeMarkers("thanks for watching [Applause]"))
+    assertEquals("hello", WhisperArtifactFilter.stripEdgeMarkers("♪ hello"))
+    assertEquals("hello", WhisperArtifactFilter.stripEdgeMarkers("hello ♫"))
+    assertEquals("speak now,", WhisperArtifactFilter.stripEdgeMarkers("[Applause]. speak now, (music)"))
+    // Multiple stacked markers collapse to the real words.
+    assertEquals("real words", WhisperArtifactFilter.stripEdgeMarkers("[Music] [Applause] real words ♪"))
+    // Tolerates punctuation glued to the marker.
+    assertEquals("next line", WhisperArtifactFilter.stripEdgeMarkers("(music), next line"))
+    // Pure markers reduce to empty (and the utterance is dropped downstream).
+    assertEquals("", WhisperArtifactFilter.stripEdgeMarkers("[Music]"))
+    assertEquals("", WhisperArtifactFilter.stripEdgeMarkers("[Music] (applause) ♪"))
+  }
+
+  @Test
+  fun `mid-text and real-word tokens are never stripped`() {
+    // A marker-shaped token in the MIDDLE is left alone (conservative edge-only rule).
+    assertEquals("hey [Music] guys", WhisperArtifactFilter.stripEdgeMarkers("hey [Music] guys"))
+    // Real words in any script are not edge markers.
+    assertFalse(WhisperArtifactFilter.isEdgeMarkerToken("تحریک"))
+    assertFalse(WhisperArtifactFilter.isEdgeMarkerToken("Music"))
+    assertFalse(WhisperArtifactFilter.isEdgeMarkerToken("[Music] playing"))
+    assertFalse(WhisperArtifactFilter.isEdgeMarkerToken("..."))
+    assertTrue(WhisperArtifactFilter.isEdgeMarkerToken("[भजन]"))
+    assertTrue(WhisperArtifactFilter.isEdgeMarkerToken("(драматическая музыка)"))
+    // Urdu/Roman Urdu/English real text passes through normalizeText untouched.
+    assertEquals("Ye video bohat khoobsurat hai", TranscriptEngine.normalizeText("Ye video bohat khoobsurat hai"))
+    assertEquals("آپ کے شہر میں کس چیز کی کمی ہے", TranscriptEngine.normalizeText("آپ کے شہر میں کس چیز کی کمی ہے"))
+    assertEquals("hey guys", TranscriptEngine.normalizeText("[Music] hey guys"))
+  }
+
+  @Test
+  fun `glued marker utterances keep word timestamps consistent`() {
+    val regions = listOf(SpeechRegion(0L, 10_000_000L))
+    val words = listOf(
+      RecognizedWord("[Music]", 0L, 400_000L, 0.9f),
+      RecognizedWord("hey", 500_000L, 800_000L, 0.9f),
+      RecognizedWord("guys", 900_000L, 1_400_000L, 0.9f),
+    )
+    val out = WhisperArtifactFilter.filterUtterances(
+      listOf(RecognizedUtterance(text = "[Music] hey guys", startUs = 0L, endUs = 1_400_000L, words = words)),
+      regions
+    )
+    assertEquals(1, out.size)
+    assertEquals("hey guys", out[0].text)
+    assertEquals(2, out[0].words?.size)
+    assertEquals("hey", out[0].words?.get(0)?.text)
+    assertEquals(500_000L, out[0].words?.get(0)?.startUs)
   }
 
   // ── 2. Silence hallucinations: dropped ONLY without VAD speech evidence ────────────────
@@ -94,10 +150,34 @@ class WhisperArtifactFilterTest {
         utterance("Subscribe to this channel"),
         utterance("Subtitles by the Amara.org community"),
         utterance("amara.org"),
+        // CP-07: the classic short hallucinations.
+        utterance("Okay."),
+        utterance("Okay, okay, okay, okay."),
+        utterance("Bye."),
+        utterance("See you next time"),
+        utterance("I am sorry."),
+        utterance("I'm sorry."),
       ),
       emptyList() // no VAD speech anywhere in this audio
     )
     assertTrue(out.isEmpty())
+  }
+
+  @Test
+  fun `repeated single token over silence is dropped (decoder lock-in)`() {
+    val out = WhisperArtifactFilter.filterUtterances(
+      listOf(
+        utterance("you you you you"),
+        utterance("Okay, okay, okay"),
+        utterance("He he he"),
+      ),
+      emptyList()
+    )
+    assertTrue(out.isEmpty())
+    assertTrue(WhisperArtifactFilter.looksLikeRepetitionHallucination("the the the the"))
+    assertFalse(WhisperArtifactFilter.looksLikeRepetitionHallucination("no no no please stop"))
+    assertFalse(WhisperArtifactFilter.looksLikeRepetitionHallucination("one two three"))
+    assertFalse(WhisperArtifactFilter.looksLikeRepetitionHallucination("آپ کے شہر میں کس چیز کی کمی ہے"))
   }
 
   @Test
@@ -197,11 +277,30 @@ class WhisperArtifactFilterTest {
     assertTrue(WhisperArtifactFilter.looksLikeSilenceHallucination("thank you."))
     assertTrue(WhisperArtifactFilter.looksLikeSilenceHallucination("Please subscribe..."))
     assertTrue(WhisperArtifactFilter.looksLikeSilenceHallucination("Subtitles by the Amara.org community"))
+    // CP-07: the classic short hallucination set.
+    assertTrue(WhisperArtifactFilter.looksLikeSilenceHallucination("Okay."))
+    assertTrue(WhisperArtifactFilter.looksLikeSilenceHallucination("Bye."))
+    assertTrue(WhisperArtifactFilter.looksLikeSilenceHallucination("See you next time."))
+    assertTrue(WhisperArtifactFilter.looksLikeSilenceHallucination("I am sorry."))
+    assertTrue(WhisperArtifactFilter.looksLikeSilenceHallucination("Okay. Okay. Bye."))
     // Sub-phrases that are real sentences must not match:
     assertFalse(WhisperArtifactFilter.looksLikeSilenceHallucination("thank you very much for coming"))
     assertFalse(WhisperArtifactFilter.looksLikeSilenceHallucination("I said thank you to him"))
     assertFalse(WhisperArtifactFilter.looksLikeSilenceHallucination("شکریہ"))
     assertFalse(WhisperArtifactFilter.looksLikeSilenceHallucination(""))
+    // "Okay" inside a longer real sentence never matches (every-sentence rule).
+    assertFalse(WhisperArtifactFilter.looksLikeSilenceHallucination("Okay so today we start the project"))
+  }
+
+  @Test
+  fun `short hallucinations over real speech are kept (VAD gate)`() {
+    val regions = listOf(SpeechRegion(0L, 10_000_000L))
+    val out = WhisperArtifactFilter.filterUtterances(
+      listOf(utterance("Okay, listen to this", 1_000_000L, 9_000_000L)),
+      regions
+    )
+    assertEquals(1, out.size)
+    assertEquals("Okay, listen to this", out[0].text)
   }
 
   // ── 5. End-to-end device trace ────────────────────────────────────────────────────────

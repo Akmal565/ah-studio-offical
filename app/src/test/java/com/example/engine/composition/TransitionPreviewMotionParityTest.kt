@@ -70,7 +70,7 @@ class TransitionPreviewMotionParityTest {
   }
 
   @Test
-  fun `wipe clip windows are monotonic and within 0..1`() {
+  fun `wipe clip windows are monotonic and within 0 to 1`() {
     for (i in 0..100) {
       val p = i / 100f
       val incoming = TransitionPreviewMotion.resolve(TransitionType.WIPE, p, incoming = true)

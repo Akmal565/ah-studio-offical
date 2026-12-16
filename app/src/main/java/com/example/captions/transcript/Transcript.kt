@@ -85,6 +85,14 @@ object TranscriptEngine {
         return out
     }
 
-    fun normalizeText(text: String): String = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC)
-        .replace(Regex("[\\s\\p{Z}]+"), " ").trim()
+    fun normalizeText(text: String): String {
+        val normalized = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFC)
+            .replace(Regex("[\\s\\p{Z}]+"), " ").trim()
+        // CP-07: strip decoder annotation markers glued to the real words at the utterance edges
+        // ("[Music] hey guys" -> "hey guys"). Same conservative shape rule as the recognition-side
+        // filter: only fully bracketed tags / music-note glyph tokens at the START or END are
+        // removed — real words in every language and script (Urdu, Roman Urdu, English) pass
+        // through untouched, and mid-text tokens are never touched.
+        return com.ahstudio.captions.recognition.WhisperArtifactFilter.stripEdgeMarkers(normalized)
+    }
 }

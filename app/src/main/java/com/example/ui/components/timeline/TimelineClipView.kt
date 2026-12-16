@@ -874,16 +874,29 @@ fun TimelineClipView(
                 onTrimLeftStart?.invoke()
               },
               onDragEnd = {
+                // TL-13: a slow drag that never crossed the per-frame threshold must still
+                // commit its accumulated movement - flush the residual (now rounded, matching
+                // the frame loop) before the gesture transaction closes, or it would be lost.
+                val residualMs = Math.round((leftTrimAccumulator * msPerDp).toDouble())
+                if (residualMs != 0L) {
+                  onTrimLeft(residualMs)
+                  leftTrimAccumulator = 0f
+                }
                 onTrimLeftEnd?.invoke()
               },
               onDragCancel = {
+                val residualMs = Math.round((leftTrimAccumulator * msPerDp).toDouble())
+                if (residualMs != 0L) {
+                  onTrimLeft(residualMs)
+                  leftTrimAccumulator = 0f
+                }
                 onTrimLeftEnd?.invoke()
               },
               onDrag = { change, dragAmount ->
                 change.consume()
                 val dragAmountDp = dragAmount.x / density.density
                 leftTrimAccumulator += dragAmountDp
-                val deltaMs = (leftTrimAccumulator * msPerDp).toLong()
+                val deltaMs = Math.round((leftTrimAccumulator * msPerDp).toDouble())
                 if (kotlin.math.abs(deltaMs) >= 15L) {
                   onTrimLeft(deltaMs)
                   leftTrimAccumulator = 0f
@@ -922,16 +935,27 @@ fun TimelineClipView(
                 onTrimRightStart?.invoke()
               },
               onDragEnd = {
+                // TL-13: flush the accumulated residual at gesture end (see the left handle).
+                val residualMs = Math.round((rightTrimAccumulator * msPerDp).toDouble())
+                if (residualMs != 0L) {
+                  onTrimRight(residualMs)
+                  rightTrimAccumulator = 0f
+                }
                 onTrimRightEnd?.invoke()
               },
               onDragCancel = {
+                val residualMs = Math.round((rightTrimAccumulator * msPerDp).toDouble())
+                if (residualMs != 0L) {
+                  onTrimRight(residualMs)
+                  rightTrimAccumulator = 0f
+                }
                 onTrimRightEnd?.invoke()
               },
               onDrag = { change, dragAmount ->
                 change.consume()
                 val dragAmountDp = dragAmount.x / density.density
                 rightTrimAccumulator += dragAmountDp
-                val deltaMs = (rightTrimAccumulator * msPerDp).toLong()
+                val deltaMs = Math.round((rightTrimAccumulator * msPerDp).toDouble())
                 if (kotlin.math.abs(deltaMs) >= 15L) {
                   onTrimRight(deltaMs)
                   rightTrimAccumulator = 0f

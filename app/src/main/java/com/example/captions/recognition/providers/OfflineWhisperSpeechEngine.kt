@@ -64,6 +64,9 @@ class OfflineWhisperSpeechEngine : PcmSpeechRecognitionEngine {
   // Protects cancellation from racing a native handle free.
   private val pointerLock = Any()
 
+  /** CP-11: detected big-core count, probed once per process from cpufreq (null = probe failed). */
+  @Volatile private var cachedBigCoreCount: Int? = null
+
   @Volatile
   private var handlePtr: Long = 0L
 
@@ -448,12 +451,54 @@ class OfflineWhisperSpeechEngine : PcmSpeechRecognitionEngine {
     )
   }
 
+  /**
+   * CP-11: whisper.cpp decode latency is bounded by the SLOWEST thread in the parallel section.
+   * On ARM big.LITTLE-style SoCs an 8+ core device usually exposes only 2-4 performance ("big")
+   * cores — the old fixed "5 threads for 8+ cores" policy scheduled the 5th thread onto a
+   * LITTLE core and the whole parallel decode then waited on it. Budget instead from the actual
+   * big-core tier: probe each core's maximum frequency from cpufreq (once per process, cached)
+   * and cap at 4 decode threads. When the kernel hides per-core frequencies or the SoC is
+   * homogeneous (all cores equal, no tiers to budget around), fall back to the conservative
+   * core-count heuristic — still capped at 4 for 8+ cores, which is big.LITTLE-safe everywhere.
+   * This stays a real hardware-derived heuristic; nothing here is a hardcoded device table.
+   */
   private fun optimalWhisperThreads(): Int {
     val cores = Runtime.getRuntime().availableProcessors()
+    val bigCores = cachedBigCoreCount ?: detectBigCoreCount()?.also { cachedBigCoreCount = it }
     return when {
-      cores >= 8 -> 5 // Big/mid performance cores on ARM big.LITTLE; oversubscribing hurts more than helps
+      // Heterogeneous SoC: one thread per big core, bounded to [2, 4] and to the real core count.
+      bigCores != null -> bigCores.coerceIn(2, 4).coerceAtMost(cores)
+      cores >= 8 -> 4 // was 5: the 5th thread landed on a LITTLE core on big.LITTLE devices
       cores >= 4 -> 4
       else -> max(2, cores)
+    }
+  }
+
+  /**
+   * Big-core count from `/sys/devices/system/cpu/cpuN/cpufreq/cpuinfo_max_freq`, or null when
+   * the frequencies are unavailable or the cluster is homogeneous (no big.LITTLE tiers).
+   */
+  private fun detectBigCoreCount(): Int? {
+    val cores = Runtime.getRuntime().availableProcessors()
+    return try {
+      val freqs = ArrayList<Long>(cores)
+      for (i in 0 until cores) {
+        val f = File("/sys/devices/system/cpu/cpu$i/cpufreq/cpuinfo_max_freq")
+        if (f.isFile) f.readText().trim().toLongOrNull()?.let { if (it > 0) freqs.add(it) }
+      }
+      // Need honest coverage of the cluster; otherwise fall back to the core-count heuristic.
+      if (freqs.size * 2 < cores) return null
+      val maxFreq = freqs.maxOrNull() ?: return null
+      val minFreq = freqs.minOrNull() ?: return null
+      // Homogeneous cluster (frequencies within 10%): no big.LITTLE tiers to budget around.
+      if (maxFreq - minFreq < maxFreq / 10) return null
+      // Cores within 20% of the fastest core count as the big tier. This covers the common
+      // splits: 1x Cortex-X + 3x mid cores at ~83% of the X core (tier = 4), 4x big + 4x LITTLE
+      // (tier = 4) and 2x big + 6x LITTLE mid-SoCs (tier = 2).
+      val threshold = maxFreq * 4 / 5
+      freqs.count { it >= threshold }.takeIf { it in 1..cores }
+    } catch (t: Throwable) {
+      null
     }
   }
 

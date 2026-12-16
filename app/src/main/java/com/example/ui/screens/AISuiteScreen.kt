@@ -17,6 +17,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ai.providers.secure.AISecurityConfig
-import com.example.domain.model.TextClip
 import com.example.ui.AppScreen
 import com.ahstudio.captions.android.CaptionsGraph
 import com.ahstudio.captions.model.WhisperSmallModelManager
@@ -55,7 +55,10 @@ fun AISuiteScreen(
   val smallState by captionsGraph.smallModelManager.state.collectAsState()
   LaunchedEffect(captionsGraph) { captionsGraph.smallModelManager.ensureStarted() }
 
-  var selectedLanguage by remember { mutableStateOf("Auto Detect") }
+  // CP-06: caption language + direct-edit dialog state survive rotation / split-screen /
+  // dark-mode toggles. TextClip itself is not Bundle-saveable, so only the edited clip's id is
+  // saved and the clip is re-derived from the timeline (a deleted clip keeps the dialog closed).
+  var selectedLanguage by rememberSaveable { mutableStateOf("Auto Detect") }
   val languages = listOf("Auto Detect", "Urdu", "Roman Urdu", "English", "Hindi", "Arabic", "Chinese", "Spanish", "French", "German", "Japanese", "Italian", "Portuguese")
 
   var ttsText by remember { mutableStateOf("Welcome to AH Video Studio, the ultimate creative AI suite.") }
@@ -71,10 +74,11 @@ fun AISuiteScreen(
   var alphaMaskBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
   // Caption direct editing dialog state
-  var editingCaption by remember { mutableStateOf<TextClip?>(null) }
-  var editCaptionText by remember { mutableStateOf("") }
-  var editCaptionStartMs by remember { mutableStateOf(0L) }
-  var editCaptionDurationMs by remember { mutableStateOf(2000L) }
+  var editingCaptionId by rememberSaveable { mutableStateOf<String?>(null) }
+  val editingCaption = editingCaptionId?.let { id -> timeline.textClips.firstOrNull { it.id == id } }
+  var editCaptionText by rememberSaveable { mutableStateOf("") }
+  var editCaptionStartMs by rememberSaveable { mutableStateOf(0L) }
+  var editCaptionDurationMs by rememberSaveable { mutableStateOf(2000L) }
 
   val isConfigured = AISecurityConfig.isConfigured(context)
 
@@ -292,7 +296,7 @@ fun AISuiteScreen(
                     modifier = Modifier
                       .fillMaxWidth()
                       .clickable {
-                        editingCaption = clip
+                        editingCaptionId = clip.id
                         editCaptionText = clip.text
                         editCaptionStartMs = clip.timelineStartMs
                         editCaptionDurationMs = clip.durationMs
@@ -582,7 +586,7 @@ fun AISuiteScreen(
   // Caption Direct Editing Dialog
   editingCaption?.let { clip ->
     AlertDialog(
-      onDismissRequest = { editingCaption = null },
+      onDismissRequest = { editingCaptionId = null },
       title = { Text("Edit Caption & Timing", fontWeight = FontWeight.Bold, color = TextPrimary) },
       text = {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -635,7 +639,7 @@ fun AISuiteScreen(
               durationMs = editCaptionDurationMs
             )
             viewModel.timelineEngine.updateTextClip(updated)
-            editingCaption = null
+            editingCaptionId = null
             Toast.makeText(context, "Caption updated!", Toast.LENGTH_SHORT).show()
           },
           colors = ButtonDefaults.buttonColors(containerColor = CyanAccent, contentColor = Color.Black)
@@ -644,7 +648,7 @@ fun AISuiteScreen(
         }
       },
       dismissButton = {
-        TextButton(onClick = { editingCaption = null }) {
+        TextButton(onClick = { editingCaptionId = null }) {
           Text("Cancel", color = TextSecondary)
         }
       },

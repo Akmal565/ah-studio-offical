@@ -181,7 +181,11 @@ class AIToolsService(private val context: Context? = null) {
         }
       }
 
-      onProgress(1f, "Done")
+      // CP-03: NOT "Done"/1f here — the caller (StudioViewModel.generateOfflineAutoCaptions)
+      // still runs post-processing (translation / Roman Urdu conversion) and commits to the
+      // timeline before the real 1f "Done". Reporting 100% here used to make the following
+      // post-processing emissions look like a backward jump on the progress ring.
+      onProgress(0.995f, "Captions formatted...")
       Result.success(TimelineCaptionPlanner.resolveNonOverlappingTimelineClips(assembled))
     } catch (error: kotlinx.coroutines.CancellationException) {
       throw error

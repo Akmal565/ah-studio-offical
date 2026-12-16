@@ -120,8 +120,11 @@ data class RunDiagnostics(
         val rail = railFactory()
         val phaseFactory = AtomicReference<((Float, String) -> CaptionGenerationState)?>()
         val railActive = AtomicBoolean(true)
+        // CP-10: the sink re-checks BOTH the active flag and the rail's terminal latch at
+        // DISPATCH time — an emission already captured into the rail's pending list just before
+        // the run ended is dropped here, so it can never reach the UI after the terminal state.
         val railSink: (Float, String) -> Unit = { fraction, stage ->
-            if (railActive.get()) {
+            if (railActive.get() && !rail.isRunEnded()) {
                 phaseFactory.get()?.let { rebuild -> onState(rebuild(fraction, stage)) }
             }
         }
@@ -138,6 +141,18 @@ data class RunDiagnostics(
         }
         try {
             return runGeneration(mediaUri, options, onState, rail, phaseFactory)
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            // User-initiated cancellation is not a failure: no Failed state, the caller maps
+            // CancellationException to its own cancelled indicator state.
+            throw ce
+        } catch (t: Throwable) {
+            // CP-14: Failed is a real terminal state, not dead code. Surface it through the same
+            // onState channel the UI already consumes, THEN rethrow so the caller's error path
+            // (Result.failure / indicator FAILED phase) still happens — the exception is never
+            // suppressed.
+            rail.markRunEnded()
+            onState(CaptionGenerationState.Failed(t))
+            throw t
         } finally {
             railActive.set(false)
             tickerScope.cancel()
@@ -648,6 +663,10 @@ data class RunDiagnostics(
             loopRetriedWindows = result.loopRetriedWindows,
         )
 
+        // CP-10: latch the rail BEFORE emitting the terminal state. The detached ticker can still
+        // fire one poll after this point; without the latch that stale poll would re-emit the
+        // 99.5% segmenting fraction and flicker the UI ring backward from the completed state.
+        rail.markRunEnded()
         onState(CaptionGenerationState.Completed(project, runWarnings))
         return project
     }

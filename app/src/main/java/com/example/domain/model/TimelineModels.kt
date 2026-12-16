@@ -488,7 +488,10 @@ data class VideoClip(
     }
     val ramp = speedRamp()
     val scaledOffset = if (ramp == null) {
-      (offset * speed).toLong()
+      // TL-13: ROUND (not truncate) the speed-scaled offset - the same convention
+      // AudioClip.timelineToSourceMs already uses. Truncation here vs rounding there made the
+      // video and audio mapping conventions disagree by up to 1ms (0.5ms drift asymmetry).
+      Math.round(offset * speed.toDouble())
     } else {
       ramp.sourceMs(offset, durationMs.coerceAtLeast(1L), durationMs.coerceAtLeast(1L) * speed.toDouble()).toLong()
     }

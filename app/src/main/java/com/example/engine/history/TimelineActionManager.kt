@@ -95,6 +95,14 @@ class TimelineActionManager(
   // Transaction support for continuous gestures (move drag, trim handle drag)
   private var activeTransaction: Transaction? = null
 
+  /**
+   * TL-15: actions finalized while a gesture transaction is open (e.g. a layer-reorder drag that
+   * ends while a preview transform drag is still down) are queued here instead of being dropped
+   * by the transaction early-return, and are committed with the transaction in
+   * [commitTransaction]. [cancelTransaction] discards them together with the revert.
+   */
+  private var queuedDuringTransaction: List<TimelineAction> = emptyList()
+
   private data class Transaction(
     val type: TimelineActionType,
     val description: String,
@@ -121,24 +129,40 @@ class TimelineActionManager(
   fun commitTransaction(finalTimeline: Timeline): Boolean {
     val tx = activeTransaction ?: return false
     activeTransaction = null
-    if (tx.initialTimeline != finalTimeline) {
-      val action = TimelineAction(
+    val queued = queuedDuringTransaction
+    queuedDuringTransaction = emptyList()
+    if (tx.initialTimeline == finalTimeline) {
+      // The gesture itself changed nothing; still commit any sub-actions that were finalized
+      // while the gesture transaction was open (TL-15) so they are not lost.
+      queued.forEach { pushAction(it) }
+      return queued.isNotEmpty()
+    }
+    // TL-15 chain rule: sub-actions recorded while this transaction was open are pushed first,
+    // and the transaction entry starts from the state the last queued sub-action produced, so
+    // undo/redo always walks a chain of real timeline states.
+    val chainStart = queued.lastOrNull()?.afterState ?: tx.initialTimeline
+    queued.forEach { pushAction(it) }
+    pushAction(
+      TimelineAction(
         type = tx.type,
         description = tx.description,
-        beforeState = tx.initialTimeline,
-        afterState = finalTimeline,
+        // TL-12 single-snapshot storage: the after-state is reconstructed by [undo] from the
+        // live timeline, so no post-edit snapshot is retained here.
+        beforeState = chainStart,
+        afterState = chainStart,
         affectedClipIds = if (tx.clipId != null) setOf(tx.clipId) else emptySet()
       )
-      pushAction(action)
-      return true
-    }
-    return false
+    )
+    return true
   }
 
   @Synchronized
   fun cancelTransaction(): Timeline? {
     val tx = activeTransaction ?: return null
     activeTransaction = null
+    // The revert restores the pre-transaction state, so sub-actions queued during it (TL-15)
+    // describe states that no longer exist and are discarded with the gesture.
+    queuedDuringTransaction = emptyList()
     return tx.initialTimeline
   }
 
@@ -150,6 +174,8 @@ class TimelineActionManager(
     clipIds: Set<String> = emptySet()
   ) {
     if (activeTransaction != null) return
+    // TL-12: pre-edit entries already store one snapshot (before == after references the same
+    // instance); [undo] reconstructs the after-state for redo from the live timeline.
     val action = TimelineAction(
       type = type,
       description = description,
@@ -173,16 +199,32 @@ class TimelineActionManager(
     afterState: Timeline,
     clipIds: Set<String> = emptySet()
   ) {
-    if (activeTransaction != null) return
     if (beforeState == afterState) return
-    val action = TimelineAction(
-      type = type,
-      description = description,
-      beforeState = beforeState,
-      afterState = afterState,
-      affectedClipIds = clipIds
+    if (activeTransaction != null) {
+      // TL-15: never drop an action just because a gesture transaction is open - queue it and
+      // commit it with the transaction (see commitTransaction's chain rule).
+      queuedDuringTransaction = queuedDuringTransaction + TimelineAction(
+        type = type,
+        description = description,
+        beforeState = beforeState,
+        afterState = afterState,
+        affectedClipIds = clipIds
+      )
+      return
+    }
+    pushAction(
+      TimelineAction(
+        type = type,
+        description = description,
+        // TL-12 single-snapshot storage: only the pre-edit state is retained; [undo] patches
+        // the after-state from the live timeline (LIFO guarantees it is exact) before the
+        // entry ever reaches the redo stack, so undo/redo behaviour is unchanged while each
+        // entry retains one snapshot instead of two.
+        beforeState = beforeState,
+        afterState = beforeState,
+        affectedClipIds = clipIds
+      )
     )
-    pushAction(action)
   }
 
   private fun pushAction(action: TimelineAction) {
@@ -231,6 +273,7 @@ class TimelineActionManager(
     undoStack.clear()
     redoStack.clear()
     activeTransaction = null
+    queuedDuringTransaction = emptyList()
     _statusMessage.value = null
     updateState()
   }

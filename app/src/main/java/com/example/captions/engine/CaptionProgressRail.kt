@@ -59,6 +59,11 @@ class CaptionProgressRail(
     @Volatile private var lastEmitted: Float = -1f
     @Volatile private var lastEmittedStage: String = ""
     @Volatile private var restartCount: Int = 0
+    /** CP-10: terminal-state latch. Once the run ended (completed or failed), every rail
+     *  emission below 1.0 is suppressed so a late ticker poll — which can still fire for one
+     *  poll interval after the terminal state reached the UI — can never flicker the displayed
+     *  ring backward (e.g. back to 99.5% 'Formatting captions…'). */
+    @Volatile private var runEnded: Boolean = false
 
     private val lock = Any()
 
@@ -83,6 +88,7 @@ class CaptionProgressRail(
         val pending = ArrayList<Pair<Float, String>>(2)
         synchronized(lock) {
             val now = nowMs()
+            if (runEnded && value.coerceIn(0f, 1f) < 1.0f) return
             target = max(target, value.coerceIn(0f, 1f))
             if (boundary) targetIsBoundary = true else if (value > highWater) targetIsBoundary = false
             this.ceiling = max(max(this.ceiling, target), ceiling.coerceIn(0f, 1f))
@@ -109,6 +115,8 @@ class CaptionProgressRail(
         synchronized(lock) {
             val now = nowMs()
             restartCount++
+            // A restart opens a fresh journey mid-run, so any terminal latch is cleared.
+            runEnded = false
             highWater = 0f
             target = 0f
             targetIsBoundary = false
@@ -139,6 +147,19 @@ class CaptionProgressRail(
     fun snapshot(): Snapshot = synchronized(lock) { Snapshot(lastEmitted.coerceAtLeast(0f), lastStage) }
 
     fun restartCount(): Int = synchronized(lock) { restartCount }
+
+    /**
+     * CP-10: marks the run's terminal state (the engine calls this right before emitting
+     * Completed/Failed). From this point [poll] and [emitReal] drop every emission below 1.0:
+     * the ticker must never re-send a pre-completion fraction after the terminal state reached
+     * the UI (poll-race flicker back to the 99.5% segmenting plateau). Only an explicit 1.0
+     * real event still passes through.
+     */
+    fun markRunEnded() {
+        synchronized(lock) { runEnded = true }
+    }
+
+    fun isRunEnded(): Boolean = synchronized(lock) { runEnded }
 
     /**
      * Core advance + emit decision. Caller holds [lock]. Chase and creep are both exponential
@@ -174,6 +195,9 @@ class CaptionProgressRail(
             highWater += creepGap * (1f - exp(-dtMs.toFloat() / tau)).toFloat()
         }
         highWater = highWater.coerceIn(0f, max(ceiling, target).coerceAtMost(1f))
+
+        // CP-10: after the terminal-state latch, below-1.0 emissions are dropped (see markRunEnded).
+        if (runEnded && highWater < 1.0f) return
 
         val shouldEmit = lastEmitted < 0f ||
             (highWater - lastEmitted >= emitDelta) ||

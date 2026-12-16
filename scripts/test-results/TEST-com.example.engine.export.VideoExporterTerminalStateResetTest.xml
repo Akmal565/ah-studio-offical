@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.VideoExporterTerminalStateResetTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:44.690Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.083">
+  <properties/>
+  <testcase name="dismissTerminalExportResult_isIdempotentOnIdle" classname="com.example.engine.export.VideoExporterTerminalStateResetTest" time="4.19"/>
+  <testcase name="dismissTerminalExportResult_resetsSuccessToIdle" classname="com.example.engine.export.VideoExporterTerminalStateResetTest" time="0.134"/>
+  <testcase name="dismissTerminalExportResult_doesNotTouchRenderingState" classname="com.example.engine.export.VideoExporterTerminalStateResetTest" time="0.119"/>
+  <testcase name="beginExternalExport_overwritesStaleSuccessState" classname="com.example.engine.export.VideoExporterTerminalStateResetTest" time="0.088"/>
+  <testcase name="dismissTerminalExportResult_resetsErrorToIdle" classname="com.example.engine.export.VideoExporterTerminalStateResetTest" time="0.085"/>
+  <testcase name="freshExporter_isIdle" classname="com.example.engine.export.VideoExporterTerminalStateResetTest" time="0.105"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

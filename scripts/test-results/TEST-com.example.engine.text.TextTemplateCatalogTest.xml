@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.text.TextTemplateCatalogTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:23.492Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.777">
+  <properties/>
+  <testcase name="parseRejectsBlankOrNamelessEntries" classname="com.example.engine.text.TextTemplateCatalogTest" time="3.601"/>
+  <testcase name="previewRendererDrawsPackagedTemplate" classname="com.example.engine.text.TextTemplateCatalogTest" time="0.88"/>
+  <testcase name="templatePreviewFillsSmallThumbnail" classname="com.example.engine.text.TextTemplateCatalogTest" time="0.168"/>
+  <testcase name="parseKeeps2dTemplatesFlatAndAnimated" classname="com.example.engine.text.TextTemplateCatalogTest" time="0.098"/>
+  <testcase name="applyStyleKeepsUserTextAndCopies3dFields" classname="com.example.engine.text.TextTemplateCatalogTest" time="0.137"/>
+  <testcase name="uteParserReadsThreeDBlock" classname="com.example.engine.text.TextTemplateCatalogTest" time="0.153"/>
+  <testcase name="registerTemplateSkipsDuplicateIds" classname="com.example.engine.text.TextTemplateCatalogTest" time="0.123"/>
+  <testcase name="catalogLoadsUniqueReal3dAnd2dTemplatesFromAssets" classname="com.example.engine.text.TextTemplateCatalogTest" time="0.112"/>
+  <testcase name="parseColorAcceptsRgbAndArgb" classname="com.example.engine.text.TextTemplateCatalogTest" time="0.088"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

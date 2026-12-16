@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.MotionTrackingAttachTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:09.738Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.111">
+  <properties/>
+  <testcase name="liveSeedDoesNotInventKeysAtOtherTimestamps" classname="com.example.engine.ai.MotionTrackingAttachTest" time="0.059"/>
+  <testcase name="facesFromStateUseLiveLockBeforeEmptyTrack" classname="com.example.engine.ai.MotionTrackingAttachTest" time="0.002"/>
+  <testcase name="pickLockRegionPrefersSelectedLiveBox" classname="com.example.engine.ai.MotionTrackingAttachTest" time="0.001"/>
+  <testcase name="previewTrackStaysVisibleWithLiveOrCompletedResult" classname="com.example.engine.ai.MotionTrackingAttachTest" time="0.001"/>
+  <testcase name="liveFaceSeedsAttachableResultOnDetectedBox" classname="com.example.engine.ai.MotionTrackingAttachTest" time="0.001"/>
+  <testcase name="bodyDetectionPinsArFilterToHeadNotTorso" classname="com.example.engine.ai.MotionTrackingAttachTest" time="0.002"/>
+  <testcase name="liveFaceConvertsToTrackedFaceAtSameBox" classname="com.example.engine.ai.MotionTrackingAttachTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

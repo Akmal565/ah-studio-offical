@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.captions.AutoCaptionPipelineTest" tests="21" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:27:20.984Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="1.354">
+  <properties/>
+  <testcase name="null window passes through unchanged" classname="com.example.captions.AutoCaptionPipelineTest" time="0.294"/>
+  <testcase name="projects saved before the marker existed still load with null" classname="com.example.captions.AutoCaptionPipelineTest" time="0.988"/>
+  <testcase name="items without text are skipped instead of failing the batch" classname="com.example.captions.AutoCaptionPipelineTest" time="0.029"/>
+  <testcase name="second-based fields are converted to milliseconds" classname="com.example.captions.AutoCaptionPipelineTest" time="0.001"/>
+  <testcase name="sped up clip divides the caption times" classname="com.example.captions.AutoCaptionPipelineTest" time="0.002"/>
+  <testcase name="speech before the trim start is dropped" classname="com.example.captions.AutoCaptionPipelineTest" time="0.0"/>
+  <testcase name="parses integer timings" classname="com.example.captions.AutoCaptionPipelineTest" time="0.0"/>
+  <testcase name="extracts the array when the model adds prose around it" classname="com.example.captions.AutoCaptionPipelineTest" time="0.0"/>
+  <testcase name="untrimmed clip at zero maps identity" classname="com.example.captions.AutoCaptionPipelineTest" time="0.003"/>
+  <testcase name="extracts the array from markdown fences" classname="com.example.captions.AutoCaptionPipelineTest" time="0.0"/>
+  <testcase name="speech beyond the clip end is dropped" classname="com.example.captions.AutoCaptionPipelineTest" time="0.001"/>
+  <testcase name="auto caption run marker round-trips through the serializer" classname="com.example.captions.AutoCaptionPipelineTest" time="0.003"/>
+  <testcase name="malformed array text degrades to an empty list" classname="com.example.captions.AutoCaptionPipelineTest" time="0.02"/>
+  <testcase name="returns null when no array is present" classname="com.example.captions.AutoCaptionPipelineTest" time="0.001"/>
+  <testcase name="extracts the array from an object wrapper" classname="com.example.captions.AutoCaptionPipelineTest" time="0.001"/>
+  <testcase name="trimmed and shifted clip maps into project time" classname="com.example.captions.AutoCaptionPipelineTest" time="0.0"/>
+  <testcase name="float timings no longer crash the parser" classname="com.example.captions.AutoCaptionPipelineTest" time="0.0"/>
+  <testcase name="extracts a plain json array" classname="com.example.captions.AutoCaptionPipelineTest" time="0.001"/>
+  <testcase name="missing word timings are derived from the text tokens" classname="com.example.captions.AutoCaptionPipelineTest" time="0.0"/>
+  <testcase name="handles brackets inside quoted strings" classname="com.example.captions.AutoCaptionPipelineTest" time="0.001"/>
+  <testcase name="caption straddling the clip end is clamped" classname="com.example.captions.AutoCaptionPipelineTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

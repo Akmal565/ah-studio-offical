@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.media3.PreviewDeferredFlushPolicyTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:58:48.770Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.016">
+  <properties/>
+  <testcase name="retryStepIsImperceptibleButNeverFasterThanADisplayFrame" classname="com.example.engine.effects.media3.PreviewDeferredFlushPolicyTest" time="0.001"/>
+  <testcase name="episodeWindowCoversRealLayoutTransitions" classname="com.example.engine.effects.media3.PreviewDeferredFlushPolicyTest" time="0.001"/>
+  <testcase name="aBoundSurfaceIsFlushedImmediatelyInsteadOfRetried" classname="com.example.engine.effects.media3.PreviewDeferredFlushPolicyTest" time="0.0"/>
+  <testcase name="retriesAreBoundedSoAGoneSurfaceCannotSpinTheJobForever" classname="com.example.engine.effects.media3.PreviewDeferredFlushPolicyTest" time="0.0"/>
+  <testcase name="deferredLookIsRetriedWhileTheSurfaceIsUnavailable" classname="com.example.engine.effects.media3.PreviewDeferredFlushPolicyTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

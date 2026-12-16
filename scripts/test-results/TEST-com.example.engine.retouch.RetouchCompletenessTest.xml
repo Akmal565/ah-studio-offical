@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.RetouchCompletenessTest" tests="37" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:13:23.576Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.423">
+  <properties/>
+  <testcase name="everyCatalogToolHasANonEmptyDescriptionAndRange" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.071"/>
+  <testcase name="disablingTemporalRefreshesHistoryWithRawGeometry" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="temporalHistoryIsNamespacedPerClip" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.021"/>
+  <testcase name="hairMaskToolsRequireColorOrBrush" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="volumeWithoutMaskOrSeedIsAnHonestNoOp" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="faceContourRendersThroughTheMakeupContourChannel" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.093"/>
+  <testcase name="backgroundToolsAreRestrictedOutsideTheFaceBox" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.01"/>
+  <testcase name="everyMakeupToolProducesALayer" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.004"/>
+  <testcase name="naturalEnhanceIsWiredIntoTheSkinPlan" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="lightPassGatesOnTheSemanticFoundationMaskNeverAnEllipseDisc" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.01"/>
+  <testcase name="cleanupStrokesCarryTheirToolIdForTheMaskBuilder" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.059"/>
+  <testcase name="browShapeToolBecomesWarpOpsThroughTheProcessor" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.002"/>
+  <testcase name="teethDetailCatalogIdIsConsumedByTheEngine" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.004"/>
+  <testcase name="bodyCustomStrokesBecomeDirectionalPushOps" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.002"/>
+  <testcase name="bodyPoseToolsNeedAPose" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="everyMaskHairToolProducesItsOwnPlanField" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.005"/>
+  <testcase name="bodyChannelToolsFeedTheWarpChannels" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="temporalSeekBackwardsReseedsFromTheSelectedFrame" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.0"/>
+  <testcase name="temporalRepeatedPausedFrameDoesNotProgressivelyMove" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="cleanupCompositeShaderImplementsDetailReconstruction" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="temporalSmoothsJitterAcrossFrames" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.002"/>
+  <testcase name="lowFrequencyToolIsConsumedByTheSkinShader" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.045"/>
+  <testcase name="faceSculptToolsProduceWarpOps" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.003"/>
+  <testcase name="localRemovalIsPreciseAndObjectEraserGrows" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.01"/>
+  <testcase name="catalogToolIdsAreGloballyUnique" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="everyEyeAndLipToolProducesABeautyPlan" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.009"/>
+  <testcase name="volumeReachesTheHairPlanThroughBuildPlan" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.002"/>
+  <testcase name="temporalDoesNotBlendAcrossShotCuts" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="everySkinPresetProducesANonIdentityRenderablePlan" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.003"/>
+  <testcase name="smartSelectGrowsAColorConsistentRegion" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.012"/>
+  <testcase name="hairStrokesUnderTheBrushToolIdActivateTheHairPlan" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="everyLightingToolProducesALightingPlan" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.003"/>
+  <testcase name="makeupCustomLayerUsesTheBrushChannel" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="temporalForwardTimelineSeekReseedsAfterAPlaybackDiscontinuity" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="hairlineToolBecomesAWarpOpThroughTheProcessor" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="everySkinToolProducesAPlan" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <testcase name="temporalZeroKeepsRawDetection" classname="com.example.engine.retouch.RetouchCompletenessTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

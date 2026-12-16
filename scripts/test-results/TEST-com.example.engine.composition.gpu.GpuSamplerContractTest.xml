@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.composition.gpu.GpuSamplerContractTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:43:36.101Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.068">
+  <properties/>
+  <testcase name="twoDProgramHasNoExternalSampler" classname="com.example.engine.composition.gpu.GpuSamplerContractTest" time="0.05"/>
+  <testcase name="oesProgramMixesExactlyTheTwoKnownSamplerTypes" classname="com.example.engine.composition.gpu.GpuSamplerContractTest" time="0.013"/>
+  <testcase name="oesProgramDeclaresTheExternalImageExtension" classname="com.example.engine.composition.gpu.GpuSamplerContractTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

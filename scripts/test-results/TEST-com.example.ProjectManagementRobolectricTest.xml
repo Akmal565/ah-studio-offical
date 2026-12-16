@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.ProjectManagementRobolectricTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:48:50.463Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="11.493">
+  <properties/>
+  <testcase name="test project serialization preserves all settings, trim ranges, keyframes, and chroma key" classname="com.example.ProjectManagementRobolectricTest" time="9.323"/>
+  <testcase name="test blank project is never listed but a project with a track is" classname="com.example.ProjectManagementRobolectricTest" time="0.969"/>
+  <testcase name="test project CRUD duplicate rename delete" classname="com.example.ProjectManagementRobolectricTest" time="0.066"/>
+  <testcase name="test comprehensive project serialization with captions stickers effects filters transitions and chroma" classname="com.example.ProjectManagementRobolectricTest" time="0.07"/>
+  <testcase name="test missing media detection and relink clip" classname="com.example.ProjectManagementRobolectricTest" time="0.163"/>
+  <testcase name="test backward compatibility with legacy timeline json" classname="com.example.ProjectManagementRobolectricTest" time="0.095"/>
+  <testcase name="test crash recovery session lifecycle" classname="com.example.ProjectManagementRobolectricTest" time="0.072"/>
+  <testcase name="test blank timeline has no track content" classname="com.example.ProjectManagementRobolectricTest" time="0.05"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

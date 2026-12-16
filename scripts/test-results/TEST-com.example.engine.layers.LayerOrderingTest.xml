@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.layers.LayerOrderingTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:06:54.388Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.087">
+  <properties/>
+  <testcase name="panel order matches render order from viewer backwards" classname="com.example.engine.layers.LayerOrderingTest" time="0.067"/>
+  <testcase name="higher lane renders closer to the viewer" classname="com.example.engine.layers.LayerOrderingTest" time="0.002"/>
+  <testcase name="lanesInBand only returns rows of that band" classname="com.example.engine.layers.LayerOrderingTest" time="0.001"/>
+  <testcase name="visibility and lock mirror the clip" classname="com.example.engine.layers.LayerOrderingTest" time="0.001"/>
+  <testcase name="selecting a row maps to the same element the timeline selects" classname="com.example.engine.layers.LayerOrderingTest" time="0.003"/>
+  <testcase name="empty project has no layers and no fake rows" classname="com.example.engine.layers.LayerOrderingTest" time="0.001"/>
+  <testcase name="rows show real names not placeholders" classname="com.example.engine.layers.LayerOrderingTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

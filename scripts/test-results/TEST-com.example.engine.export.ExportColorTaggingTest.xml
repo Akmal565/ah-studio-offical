@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.ExportColorTaggingTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:59:50.397Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="7.363">
+  <properties/>
+  <testcase name="tagsSdrRec709LimitedRange" classname="com.example.engine.export.ExportColorTaggingTest" time="7.005"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

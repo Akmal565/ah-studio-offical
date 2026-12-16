@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.ExportOrientationAndPipelineTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:01.015Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="6.044">
+  <properties/>
+  <testcase name="testAudioTrackPreservedAndInSyncWithVideo" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="4.319"/>
+  <testcase name="testUserRotationCombinedWithNaturalRotation" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.106"/>
+  <testcase name="test1080pAvcNeedsLevel4Macroblocks" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.096"/>
+  <testcase name="testPresentationTimestamp_StrictMonotonicity" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.087"/>
+  <testcase name="testAllStandardResolutionsStayEvenAndMatchRequestedLabel" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.058"/>
+  <testcase name="testExportOrientationPolicy_PortraitAndLandscapeDisplaySize" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.06"/>
+  <testcase name="testCodecCapabilityInspector_HandlesHighResGracefully" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.136"/>
+  <testcase name="test1080pStaysExactly1920x1080And1080x1920" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.116"/>
+  <testcase name="testExported1080pMustNotValidateAs720p" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.084"/>
+  <testcase name="testEncoderPlannerDoesNotDegrade1080pTo720p" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.061"/>
+  <testcase name="test480p720p2k4kPlannerRetainsRequestedSizeAndAlignsCodedCanvas" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.07"/>
+  <testcase name="testExportOrientationPolicy_EncoderBlitMatchesPreviewAndMuxerHintIsZero" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.069"/>
+  <testcase name="testOrientationPolicy_CanvasIsNormalizedUpright" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.061"/>
+  <testcase name="testExportedExact1080pAndPortraitAreAccepted" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.058"/>
+  <testcase name="testResolutionDimensionCalculation_1080p2K4K" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.046"/>
+  <testcase name="testOrientationCalculation_SupportsAllMetadataRotations" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.077"/>
+  <testcase name="testRotationMetadataOnExportIsRejected" classname="com.example.engine.export.ExportOrientationAndPipelineTest" time="0.081"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

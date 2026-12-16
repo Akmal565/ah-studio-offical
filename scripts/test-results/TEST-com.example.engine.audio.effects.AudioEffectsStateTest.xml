@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.audio.effects.AudioEffectsStateTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:59.970Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.334">
+  <properties/>
+  <testcase name="everyCataloguePresetSurvivesThePersistenceRoundTrip" classname="com.example.engine.audio.effects.AudioEffectsStateTest" time="0.088"/>
+  <testcase name="aCorruptOrUnknownPresetIdNeverCrashesTheChain" classname="com.example.engine.audio.effects.AudioEffectsStateTest" time="0.003"/>
+  <testcase name="hostileParameterValuesAreClampedBeforeTheyReachTheDsp" classname="com.example.engine.audio.effects.AudioEffectsStateTest" time="0.001"/>
+  <testcase name="anUntouchedClipResolvesToTheNeutralBypass" classname="com.example.engine.audio.effects.AudioEffectsStateTest" time="0.0"/>
+  <testcase name="theModelIsAPlainDataClassSoMoshiCanSerializeIt" classname="com.example.engine.audio.effects.AudioEffectsStateTest" time="0.064"/>
+  <testcase name="aNeutralOrDisabledPresetLeavesTheExportSamplesUntouched" classname="com.example.engine.audio.effects.AudioEffectsStateTest" time="0.017"/>
+  <testcase name="theEngineReportsTheAppliedPresetForTheUi" classname="com.example.engine.audio.effects.AudioEffectsStateTest" time="0.0"/>
+  <testcase name="resetIsExactlyTheNeutralParameters" classname="com.example.engine.audio.effects.AudioEffectsStateTest" time="0.001"/>
+  <testcase name="previewAndExportRenderTheSameSamplesForTheSamePreset" classname="com.example.engine.audio.effects.AudioEffectsStateTest" time="0.149"/>
+  <testcase name="disablingKeepsTheParametersAndStopsTheProcessing" classname="com.example.engine.audio.effects.AudioEffectsStateTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.AutoReframePlannerTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:35:12.487Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.106">
+  <properties/>
+  <testcase name="panSpeedIsLimited" classname="com.example.AutoReframePlannerTest" time="0.057"/>
+  <testcase name="followsSubjectMovingLeftToRight" classname="com.example.AutoReframePlannerTest" time="0.002"/>
+  <testcase name="jitterInsideDeadZoneDoesNotMoveCamera" classname="com.example.AutoReframePlannerTest" time="0.003"/>
+  <testcase name="verticalPanForPortraitSourceInLandscapeCanvas" classname="com.example.AutoReframePlannerTest" time="0.001"/>
+  <testcase name="subjectStaysInsideFrame" classname="com.example.AutoReframePlannerTest" time="0.016"/>
+  <testcase name="fillScaleMatchesAspectRatio" classname="com.example.AutoReframePlannerTest" time="0.0"/>
+  <testcase name="noSubjectKeepsCentered" classname="com.example.AutoReframePlannerTest" time="0.001"/>
+  <testcase name="keysAreThinned" classname="com.example.AutoReframePlannerTest" time="0.005"/>
+  <testcase name="missingDetectionsAreBridged" classname="com.example.AutoReframePlannerTest" time="0.002"/>
+  <testcase name="noReframeWhenAspectsMatch" classname="com.example.AutoReframePlannerTest" time="0.006"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

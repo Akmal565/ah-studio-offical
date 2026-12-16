@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.ui.components.text.TextAnimateGalleryLayoutTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:28:43.959Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="10.283">
+  <properties/>
+  <testcase name="noGearWhenNoPresetIsSelected" classname="com.example.ui.components.text.TextAnimateGalleryLayoutTest" time="8.56"/>
+  <testcase name="emptyClipStillComposesTheGalleryWithoutFooter" classname="com.example.ui.components.text.TextAnimateGalleryLayoutTest" time="0.255"/>
+  <testcase name="thinDurationLineComposesUnderTheSelectedPresetWithTheRightPercent" classname="com.example.ui.components.text.TextAnimateGalleryLayoutTest" time="0.469"/>
+  <testcase name="animatePanelComposesUnderRealPanelConstraints_withoutInfiniteHeightCrash" classname="com.example.ui.components.text.TextAnimateGalleryLayoutTest" time="0.205"/>
+  <testcase name="settingsGearAppearsOnTheSelectedPresetAndNowhereElse" classname="com.example.ui.components.text.TextAnimateGalleryLayoutTest" time="0.175"/>
+  <testcase name="footerComposesInsideTheSingleScrollGrid" classname="com.example.ui.components.text.TextAnimateGalleryLayoutTest" time="0.192"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

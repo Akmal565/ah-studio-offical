@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:06.059Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.088">
+  <properties/>
+  <testcase name="fingerprintDiffersWhenSkinAdjustChanges" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.022"/>
+  <testcase name="stateIsIdentityFalseWhenOneFaceHasSkinLook" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.0"/>
+  <testcase name="fingerprintStableForEqualStates" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.0"/>
+  <testcase name="faceStateIsIdentityTrueForNoSkinLook" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.001"/>
+  <testcase name="buildForFaceReturnsNonNullPlanForNaturalPreset" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.012"/>
+  <testcase name="encodeProducesNonNullJsonForSkinLookOnlyState" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.039"/>
+  <testcase name="applyPresetWritesSkinLookAndClearsAdjust" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.0"/>
+  <testcase name="applyPresetShortCircuitsWhenReTappingSamePresetWithNoAdjust" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.0"/>
+  <testcase name="faceStateIsIdentityFalseForSkinLookOnly" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.0"/>
+  <testcase name="encodeReturnsNullForFullyIdentityState" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.001"/>
+  <testcase name="fingerprintDiffersWhenSkinLookChanges" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.001"/>
+  <testcase name="resolvedForNaturalPresetCarriesExpectedDefaults" classname="com.example.engine.retouch.skin.RetouchSkinPreviewPipelineTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.ui.components.tracking.TrackingFloatingProgressIndicatorTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:28:55.659Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="10.431">
+  <properties/>
+  <testcase name="staysWithinScreenBoundariesInLandscapeCompact" classname="com.example.ui.components.tracking.TrackingFloatingProgressIndicatorTest" time="8.897"/>
+  <testcase name="displaysLogoRingAndSynchronizedPercentageForAllSixOperations" classname="com.example.ui.components.tracking.TrackingFloatingProgressIndicatorTest" time="0.825"/>
+  <testcase name="failedAndCancelledOperationsDismissWithoutFalseHundredPercent" classname="com.example.ui.components.tracking.TrackingFloatingProgressIndicatorTest" time="0.214"/>
+  <testcase name="staysWithinScreenBoundariesInPortrait" classname="com.example.ui.components.tracking.TrackingFloatingProgressIndicatorTest" time="0.104"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

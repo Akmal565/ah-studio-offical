@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.VideoTransitionsTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:56:13.407Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="4.394">
+  <properties/>
+  <testcase name="testRemoveTransition" classname="com.example.VideoTransitionsTest" time="3.59"/>
+  <testcase name="testApplyTransitionToAllCuts" classname="com.example.VideoTransitionsTest" time="0.116"/>
+  <testcase name="testSetTransitionBetweenClips" classname="com.example.VideoTransitionsTest" time="0.1"/>
+  <testcase name="testAddTransitionSoundEffect" classname="com.example.VideoTransitionsTest" time="0.036"/>
+  <testcase name="testVideoCompositionEngineActiveTransition" classname="com.example.VideoTransitionsTest" time="0.142"/>
+  <testcase name="testChangeTransitionTypeAndDuration" classname="com.example.VideoTransitionsTest" time="0.067"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -184,11 +184,11 @@ debug APK.
 | Check | Result |
 |---|---|
 | `:app:compileDebugKotlin` (every batch) | BUILD SUCCESSFUL (final state) |
-| `:app:assembleDebug` (full APK incl. native C++/CMake, all 3 ABIs) | BUILD SUCCESSFUL — app-debug.apk (148 MB) |
+| `:app:assembleDebug` (full APK incl. native C++/CMake, all 3 ABIs) | BUILD SUCCESSFUL — app-debug.apk (148,892,376 bytes; sha256 `4913bc59…316e8`) |
 | `:app:testDebugUnitTest` targeted: TimelineFormatCompatTest, TimelineSpeedInvariantTest, WhisperArtifactFilterTest, TimelineActionManagerTest, ExpressionTest | BUILD SUCCESSFUL (tests executed, 0 failures) |
 | Native shader parity verifier (`verify_effect_shaders.py`) | 1,163 checks, 0 failures |
 | Dead-package verifier (`check_dead_packages.py`) | exit 0 |
-| Full unit-test suite | see TEST_RESULTS.md (executed; results reported verbatim) |
+| Full unit-test suite (rerun 17 Dec 2026 after sandbox recycle) | 2,638 tests / 0 failures / 10 intentional native-gated skips across 8 chunks — see TEST_RESULTS.md |
 | Robolectric instrumentation on a device/emulator | NOT RUN (no device in sandbox) |
 
 ---

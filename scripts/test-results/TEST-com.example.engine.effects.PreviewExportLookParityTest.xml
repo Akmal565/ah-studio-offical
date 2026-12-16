@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.PreviewExportLookParityTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:57:55.174Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="4.693">
+  <properties/>
+  <testcase name="previewAndExportUploadTheSamePresetMatrix" classname="com.example.engine.effects.PreviewExportLookParityTest" time="3.886"/>
+  <testcase name="aNeutralLookIsNeutralForBothPaths" classname="com.example.engine.effects.PreviewExportLookParityTest" time="0.111"/>
+  <testcase name="aNeutralLookAddsNoMedia3NodeOnTheTransformerExportPath" classname="com.example.engine.effects.PreviewExportLookParityTest" time="0.121"/>
+  <testcase name="thePreviewKeepsOneResidentGradingNodeForEveryLook" classname="com.example.engine.effects.PreviewExportLookParityTest" time="0.089"/>
+  <testcase name="previewAndExportResolveIdenticalUniforms" classname="com.example.engine.effects.PreviewExportLookParityTest" time="0.076"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

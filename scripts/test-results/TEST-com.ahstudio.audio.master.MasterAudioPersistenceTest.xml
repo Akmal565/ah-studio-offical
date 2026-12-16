@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.audio.master.MasterAudioPersistenceTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:44:29.735Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="1.665">
+  <properties/>
+  <testcase name="masterSourceAndSettingsSurviveTimelineRoundTrip" classname="com.ahstudio.audio.master.MasterAudioPersistenceTest" time="1.646"/>
+  <testcase name="olderClipsHaveNoMasterEdit" classname="com.ahstudio.audio.master.MasterAudioPersistenceTest" time="0.012"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

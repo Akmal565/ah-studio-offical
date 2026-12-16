@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:07:11.773Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.012">
+  <properties/>
+  <testcase name="trim preview owns the surface - abort" classname="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" time="0.002"/>
+  <testcase name="export suspended the preview - abort" classname="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" time="0.0"/>
+  <testcase name="stale first-frame event with no surface - still rebinds (freshness window expired)" classname="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" time="0.0"/>
+  <testcase name="deleted effect - surface lost during teardown - rebinds before presenting" classname="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" time="0.0"/>
+  <testcase name="deleted effect - compositor just exited, surface still bound - forces a present" classname="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" time="0.0"/>
+  <testcase name="playing wins over a lost surface" classname="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" time="0.0"/>
+  <testcase name="abort wins over every other signal" classname="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" time="0.0"/>
+  <testcase name="compositor re-activated - abort" classname="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" time="0.0"/>
+  <testcase name="fresh first frame wins over a lost surface" classname="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" time="0.0"/>
+  <testcase name="fresh rendered-first-frame event - done even when paused" classname="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" time="0.0"/>
+  <testcase name="playback actually running - done" classname="com.example.engine.playback.PlayerPresentationRecoveryPolicyTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

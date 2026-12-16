@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.controller.PreviewMixPolicyTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:43:52.785Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.06">
+  <properties/>
+  <testcase name="hiddenVideoClipIsSilentWhileHiddenTrackIsNot" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.043"/>
+  <testcase name="audioLaneHonoursTrackGateClipSoloAndClipMute" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.002"/>
+  <testcase name="defaultTrackStateIsVisibleAndAudible" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.0"/>
+  <testcase name="gainIsClampedToThePlayerVolumeRange" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.001"/>
+  <testcase name="mutedVideoTrackSilencesTheMainLane" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.0"/>
+  <testcase name="volumeKeyframeReplacesTheStaticSlider" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.004"/>
+  <testcase name="videoWithoutRoutedAudioStaysSilentAfterUnmute" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.001"/>
+  <testcase name="hidingAVideoTrackSwitchesThePictureOffButNotTheAudio" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.0"/>
+  <testcase name="soloingAnotherTrackSilencesNonSoloedLanes" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.001"/>
+  <testcase name="soloedMainTrackKeepsPlayingWhileTheOthersAreGated" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.0"/>
+  <testcase name="mixSignatureReactsToFlagChangesOnly" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.001"/>
+  <testcase name="clipMuteWinsOverAnAudibleTrack" classname="com.example.engine.controller.PreviewMixPolicyTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

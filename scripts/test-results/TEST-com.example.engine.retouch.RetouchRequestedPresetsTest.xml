@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.RetouchRequestedPresetsTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:13:45.062Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.091">
+  <properties/>
+  <testcase name="everyRequestedNamedToolHasARealPresetConfiguration" classname="com.example.engine.retouch.RetouchRequestedPresetsTest" time="0.065"/>
+  <testcase name="warmCoolAndPortraitLightingPresetsHaveDifferentRealLightPlans" classname="com.example.engine.retouch.RetouchRequestedPresetsTest" time="0.009"/>
+  <testcase name="brightFacePresetUsesBothLocalExposureAndFill" classname="com.example.engine.retouch.RetouchRequestedPresetsTest" time="0.002"/>
+  <testcase name="heightAdjustmentUsesTrackedKneesAndAnklesAndSkipsWithoutPose" classname="com.example.engine.retouch.RetouchRequestedPresetsTest" time="0.005"/>
+  <testcase name="naturalEyePresetBuildsLocalizedBeautyPlan" classname="com.example.engine.retouch.RetouchRequestedPresetsTest" time="0.002"/>
+  <testcase name="naturalMakeupProducesThreeSemanticLayersAndIntensityControlsThem" classname="com.example.engine.retouch.RetouchRequestedPresetsTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

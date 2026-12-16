@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.thumbnails.EffectThumbnailPipelineCapabilityTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:59:13.007Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.066">
+  <properties/>
+  <testcase name="frame count is 3 seconds of the fps and divides the span exactly" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineCapabilityTest" time="0.026"/>
+  <testcase name="low-RAM devices loop the same span at 4 fps" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineCapabilityTest" time="0.0"/>
+  <testcase name="full capability devices loop at 8 fps" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineCapabilityTest" time="0.001"/>
+  <testcase name="low-RAM halves the render work without changing the span" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineCapabilityTest" time="0.0"/>
+  <testcase name="sampled times stay inside the 3-second effect window at both capabilities" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineCapabilityTest" time="0.005"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

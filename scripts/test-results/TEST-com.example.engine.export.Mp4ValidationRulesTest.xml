@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.Mp4ValidationRulesTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:19.882Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.052">
+  <properties/>
+  <testcase name="zeroOrMissingDimensions_areRejected" classname="com.example.engine.export.Mp4ValidationRulesTest" time="0.012"/>
+  <testcase name="expectedDuration_farOff_isRejected" classname="com.example.engine.export.Mp4ValidationRulesTest" time="0.008"/>
+  <testcase name="tinyFile_isRejected" classname="com.example.engine.export.Mp4ValidationRulesTest" time="0.002"/>
+  <testcase name="missingHasVideo_isRejected" classname="com.example.engine.export.Mp4ValidationRulesTest" time="0.023"/>
+  <testcase name="zeroOrMissingDuration_isRejected" classname="com.example.engine.export.Mp4ValidationRulesTest" time="0.0"/>
+  <testcase name="audioOnlyFile_isRejected_evenWhenLarge" classname="com.example.engine.export.Mp4ValidationRulesTest" time="0.0"/>
+  <testcase name="validVideo_isAccepted" classname="com.example.engine.export.Mp4ValidationRulesTest" time="0.0"/>
+  <testcase name="expectedDuration_withinTolerance_isAccepted" classname="com.example.engine.export.Mp4ValidationRulesTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

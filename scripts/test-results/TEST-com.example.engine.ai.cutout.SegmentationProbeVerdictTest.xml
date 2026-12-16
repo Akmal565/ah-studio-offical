@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.cutout.SegmentationProbeVerdictTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:46.883Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.068">
+  <properties/>
+  <testcase name="playServicesModelIsUsedWhenTheBundledClientFailsToBuild" classname="com.example.engine.ai.cutout.SegmentationProbeVerdictTest" time="0.012"/>
+  <testcase name="everyFailureNamesItsRealCauseInTheReportedOrder" classname="com.example.engine.ai.cutout.SegmentationProbeVerdictTest" time="0.041"/>
+  <testcase name="playServicesModelIsUsedWhenTheBundledModelFailsVerification" classname="com.example.engine.ai.cutout.SegmentationProbeVerdictTest" time="0.001"/>
+  <testcase name="blankReasonsStillProduceAHonestFallbackMessage" classname="com.example.engine.ai.cutout.SegmentationProbeVerdictTest" time="0.001"/>
+  <testcase name="subjectModelNotInstalledIsAHardFailureWhenTheBundledModelAlsoFailed" classname="com.example.engine.ai.cutout.SegmentationProbeVerdictTest" time="0.002"/>
+  <testcase name="notInstalledFlagFromVerificationAloneDisablesTheSubjectEngine" classname="com.example.engine.ai.cutout.SegmentationProbeVerdictTest" time="0.002"/>
+  <testcase name="subjectVerificationNoteIsRecordedButDoesNotDisqualifyTheSubjectModel" classname="com.example.engine.ai.cutout.SegmentationProbeVerdictTest" time="0.0"/>
+  <testcase name="verifiedBundledModelWinsEvenWhenTheSubjectModelErrored" classname="com.example.engine.ai.cutout.SegmentationProbeVerdictTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

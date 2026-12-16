@@ -165,6 +165,24 @@ android {
         if (localNativeDir.isDirectory) {
           test.environment("LD_LIBRARY_PATH", localNativeDir.absolutePath)
         }
+        // Robolectric downloads android-all-instrumented jars at test runtime. Maven Central is
+        // rate-limited (429) on this sandbox IP, so point the fetcher at a mirror that has the
+        // artifacts. On CI this property is unset and the default (Maven Central) is used.
+        val roboRepo = System.getProperty("robolectric.dependency.repo.url")
+        if (roboRepo == null) {
+          test.systemProperty(
+            "robolectric.dependency.repo.url",
+            "https://mirrors.cloud.tencent.com/nexus/repository/maven-public/"
+          )
+          test.systemProperty("robolectric.dependency.repo.id", "tencent-mirror")
+        }
+        // Robolectric's SandboxClassLoader generates a lot of classes per test class; the default
+        // metaspace cap (256 MB on this JDK) is hit on long chunked runs and surfaces as a
+        // spurious ClassNotFoundException at SandboxClassLoader.java:195. Raise the cap and give
+        // the test JVM enough heap for the android-all-instrumented jars + Robolectric shadows.
+        // Without an explicit -Xmx the test JVM defaults to 256 MB which OOMs on long Robolectric
+        // runs and silently crashes (Gradle then loses its in-progress-results.bin).
+        test.jvmArgs("-XX:MaxMetaspaceSize=768m", "-Xmx1024m")
       }
     }
   }

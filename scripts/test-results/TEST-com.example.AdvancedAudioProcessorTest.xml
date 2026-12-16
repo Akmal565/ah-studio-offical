@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.AdvancedAudioProcessorTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:35:06.157Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.327">
+  <properties/>
+  <testcase name="testEqualizerBandsModulation" classname="com.example.AdvancedAudioProcessorTest" time="0.043"/>
+  <testcase name="testVolumeNormalization" classname="com.example.AdvancedAudioProcessorTest" time="0.013"/>
+  <testcase name="testVoiceChangerEffectsProcessing" classname="com.example.AdvancedAudioProcessorTest" time="0.207"/>
+  <testcase name="namedVoiceEffectAlsoAppliesCatalogPitchShift" classname="com.example.AdvancedAudioProcessorTest" time="0.007"/>
+  <testcase name="testNoiseGateRetainsLoudVoiceAndAttenuatesNoise" classname="com.example.AdvancedAudioProcessorTest" time="0.016"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

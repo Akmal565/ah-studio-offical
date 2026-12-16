@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.export.ExportSheetSettingsTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:28:19.874Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.031">
+  <properties/>
+  <testcase name="bitrateSliderBoundsAre1To50MbpsWith12Default" classname="com.example.export.ExportSheetSettingsTest" time="0.002"/>
+  <testcase name="newExportSessionDefaultsTo1080p" classname="com.example.export.ExportSheetSettingsTest" time="0.013"/>
+  <testcase name="newExportSessionDefaultsTo30Fps" classname="com.example.export.ExportSheetSettingsTest" time="0.0"/>
+  <testcase name="sliderValuesClampIntoTheValidRange" classname="com.example.export.ExportSheetSettingsTest" time="0.002"/>
+  <testcase name="resolutionRowListsExactlyTheFiveSpecTiersInScrollOrder" classname="com.example.export.ExportSheetSettingsTest" time="0.0"/>
+  <testcase name="frameRateRowListsExactly24And30And60And120" classname="com.example.export.ExportSheetSettingsTest" time="0.0"/>
+  <testcase name="resolutionChipsHaveCompactLabels" classname="com.example.export.ExportSheetSettingsTest" time="0.001"/>
+  <testcase name="sheetConfigCarriesCustomBitrateVerbatimForTheExistingPlanner" classname="com.example.export.ExportSheetSettingsTest" time="0.006"/>
+  <testcase name="customBitrateOf1MbpsAnd50MbpsAreInsideThePlannerClampRange" classname="com.example.export.ExportSheetSettingsTest" time="0.0"/>
+  <testcase name="bitrateKbpsMappingIsSingleAndLinear" classname="com.example.export.ExportSheetSettingsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

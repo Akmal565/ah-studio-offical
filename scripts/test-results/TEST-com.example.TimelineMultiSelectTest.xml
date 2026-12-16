@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.TimelineMultiSelectTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:55:44.293Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.194">
+  <properties/>
+  <testcase name="testBulkRippleDelete" classname="com.example.TimelineMultiSelectTest" time="0.164"/>
+  <testcase name="testSelectMultipleClipsAndToggle" classname="com.example.TimelineMultiSelectTest" time="0.009"/>
+  <testcase name="testBulkMoveSelectedClips" classname="com.example.TimelineMultiSelectTest" time="0.008"/>
+  <testcase name="testBulkNormalDelete" classname="com.example.TimelineMultiSelectTest" time="0.003"/>
+  <testcase name="testBulkMoveClampedToZero" classname="com.example.TimelineMultiSelectTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

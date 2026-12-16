@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.tracking.TrackingCoreTest" tests="20" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:49.641Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.723">
+  <properties/>
+  <testcase name="featureDetectorRespectsMaskAndSpacing" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.14"/>
+  <testcase name="planeTrackerNotReadyOnFlatRegion" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.048"/>
+  <testcase name="smootherDoesNotSmearRotationAcrossWrap" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.005"/>
+  <testcase name="planeTrackerFollowsPerspectiveChange" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="2.696"/>
+  <testcase name="planeTrackerReportsLostOnUnrelatedFootage" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.318"/>
+  <testcase name="lucasKanadeRecoversSubPixelTranslation" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.019"/>
+  <testcase name="featureDetectorFindsNothingOnFlatImage" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.001"/>
+  <testcase name="planeTrackerFollowsTranslationRotationScale" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="2.177"/>
+  <testcase name="lucasKanadeRejectsMatchesOntoUnrelatedTexture" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.084"/>
+  <testcase name="converterReadsScaleAndRotationFromTransform" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.004"/>
+  <testcase name="smootherRemovesSingleFrameSpike" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.002"/>
+  <testcase name="forwardBackwardCheckRejectsPointsLeavingTheFrame" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.014"/>
+  <testcase name="lucasKanadePyramidHandlesLargeMotion" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.014"/>
+  <testcase name="smootherKeepsLinearMotionWithoutLag" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.003"/>
+  <testcase name="converterIdentityGivesInitialCornerPinAndUnitScale" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.002"/>
+  <testcase name="similarityRansacIgnoresOutliers" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.003"/>
+  <testcase name="homographyInverseRoundTrips" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.0"/>
+  <testcase name="homographyRansacRecoversPerspective" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.002"/>
+  <testcase name="planarTrackMeasuresTopToBottomBandMotionInNdc" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.168"/>
+  <testcase name="stabilizerReducesJitter" classname="com.example.engine.ai.tracking.TrackingCoreTest" time="0.008"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

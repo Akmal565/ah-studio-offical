@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.TimelineEngineModuleDelegationTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:20:56.282Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.161">
+  <properties/>
+  <testcase name="slideTradesNeighbourDurationsAndMovesNonMainClips" classname="com.example.engine.TimelineEngineModuleDelegationTest" time="0.083"/>
+  <testcase name="reorderRepacksMainTrack" classname="com.example.engine.TimelineEngineModuleDelegationTest" time="0.013"/>
+  <testcase name="toggleTrackSettingsAreUndoable" classname="com.example.engine.TimelineEngineModuleDelegationTest" time="0.002"/>
+  <testcase name="sourceTrimOnMainTrackRipplesAndUndoes" classname="com.example.engine.TimelineEngineModuleDelegationTest" time="0.001"/>
+  <testcase name="moveTrackByDeltaKeepsMainTrackAndMovesPlayhead" classname="com.example.engine.TimelineEngineModuleDelegationTest" time="0.007"/>
+  <testcase name="lockedTrackBlocksSourceTrimWithoutRecordingHistory" classname="com.example.engine.TimelineEngineModuleDelegationTest" time="0.002"/>
+  <testcase name="replacingTimelinePrunesSelectionOfRemovedClips" classname="com.example.engine.TimelineEngineModuleDelegationTest" time="0.006"/>
+  <testcase name="videoEndLockClampsTrailingOverlays" classname="com.example.engine.TimelineEngineModuleDelegationTest" time="0.041"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.cutout.BgRemoveContractTest" tests="27" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:14.970Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.195">
+  <properties/>
+  <testcase name="mediaModeWithoutMediaRendersAsTransparent" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.058"/>
+  <testcase name="theMethodIsPartOfTheMatteSignatureAndTheBackgroundIsNot" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.026"/>
+  <testcase name="progressReportsRealCountsAndDedupes" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.007"/>
+  <testcase name="zoomDividesTheFitAndIsClamped" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.002"/>
+  <testcase name="unavailableStatusCarriesTheRealReasonAndRetryClearsIt" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.001"/>
+  <testcase name="legacyFourFieldProjectsStillLoad" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.001"/>
+  <testcase name="defaultsEncodeToNullAndDecodeBack" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.001"/>
+  <testcase name="everyFieldSurvivesAnEncodeDecode" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.027"/>
+  <testcase name="aProjectWrittenBeforeTheMethodStillLoads" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.0"/>
+  <testcase name="garbageNeverProducesANaNOrAnIllegalMode" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.0"/>
+  <testcase name="brushStrokesSurviveAnEncodeDecode" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.0"/>
+  <testcase name="brushCodecRejectsGarbageWithoutThrowing" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.0"/>
+  <testcase name="offsetsAndRotationPassThroughUnchanged" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.0"/>
+  <testcase name="brushSignatureChangesWithEverythingThatAffectsTheTexture" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.001"/>
+  <testcase name="backgroundClipIsAStandInThatTheDecoderPlanCanConsume" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.003"/>
+  <testcase name="resolverOnlyReportsMediaForACutOutClipWithAPicture" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.0"/>
+  <testcase name="backgroundVideoLoopsOverTheClipAndStaysInRange" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.001"/>
+  <testcase name="brushToolArmsOnlyForRestoreOrErase" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.0"/>
+  <testcase name="uriWithSeparatorsAndUnicodeSurvives" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.001"/>
+  <testcase name="everyModeButTransparentDrawsSomething" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.003"/>
+  <testcase name="cacheKeyIsStableAndDiscriminating" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.002"/>
+  <testcase name="anIllegalMethodFallsBackToAuto" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.002"/>
+  <testcase name="aProjectWrittenBeforeTheBrushStillLoads" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.001"/>
+  <testcase name="fitModesFollowTheSamplingConvention" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.001"/>
+  <testcase name="brushStrokesAreSanitisedAndCapped" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.008"/>
+  <testcase name="usesColorKeyIsTrueOnlyForTheColourMethod" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.001"/>
+  <testcase name="exportPreloadsEveryReplacementImageAndNothingElse" classname="com.example.engine.ai.cutout.BgRemoveContractTest" time="0.008"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

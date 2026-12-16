@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.ai.FakeAiToolsRemovedTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:27:06.538Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="1.253">
+  <properties/>
+  <testcase name="userSettingsHaveNoFakeSignedOutIdentity" classname="com.example.ai.FakeAiToolsRemovedTest" time="0.009"/>
+  <testcase name="ttsCatalogDoesNotAdvertiseFakeNeuralVoices" classname="com.example.ai.FakeAiToolsRemovedTest" time="0.038"/>
+  <testcase name="engineHasNoFakeReliabilityHealthReport" classname="com.example.ai.FakeAiToolsRemovedTest" time="0.002"/>
+  <testcase name="fakeSoundFxSynthCatalogStaysRemoved" classname="com.example.ai.FakeAiToolsRemovedTest" time="0.984"/>
+  <testcase name="builtInTemplatesShipNoFakeSoundtracks" classname="com.example.ai.FakeAiToolsRemovedTest" time="0.078"/>
+  <testcase name="aiToolsServiceDoesNotExposeMockHighlightOrAutoEditApis" classname="com.example.ai.FakeAiToolsRemovedTest" time="0.113"/>
+  <testcase name="settingsManagerHasNoFakeProSubscriptionOrCacheApi" classname="com.example.ai.FakeAiToolsRemovedTest" time="0.016"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.face.overlay.ArFilterResetPipelineTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:46:14.787Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.074">
+  <properties/>
+  <testcase name="registryUpdateRemovingClipMakesParamsForReturnNull" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.007"/>
+  <testcase name="legacyFourFieldStringsDecodeWithNeutralOffsetXAndRotation" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.038"/>
+  <testcase name="decodeClampsOutOfRangeValuesToDefaults" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.001"/>
+  <testcase name="neutralOffsetXAndRotationEncodeToExactLegacyString" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.012"/>
+  <testcase name="decodeReturnsNullForNullInput" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.0"/>
+  <testcase name="sixFieldRoundTripPreservesOffsetXAndRotationIndependently" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.003"/>
+  <testcase name="decodeFallsBackToDefaultsForMalformedNumbers" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.0"/>
+  <testcase name="encodeReturnsNullForNullParams" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.0"/>
+  <testcase name="encodeDecodeRoundTripsForValidParams" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.001"/>
+  <testcase name="decodeReturnsNullForBlankInput" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.0"/>
+  <testcase name="encodeReturnsNullForBlankFilterId" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.001"/>
+  <testcase name="decodeClampsOffsetXAndWrapsRotationIntoSignedHalfTurn" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.0"/>
+  <testcase name="registryUpdatePreservingOtherClipsMakesParamsForReturnNullOnlyForRemovedClip" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.0"/>
+  <testcase name="registryParamsForReturnsNullForNullOrBlankClipId" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.0"/>
+  <testcase name="rotationEndpointsRoundTripAndFullTurnsCollapseToZero" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.0"/>
+  <testcase name="registryClearMakesParamsForReturnNullForAllClips" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.0"/>
+  <testcase name="encodeDecodeRoundTripsForDefaultParams" classname="com.ahstudio.face.overlay.ArFilterResetPipelineTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

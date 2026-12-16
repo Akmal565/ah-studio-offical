@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.ClipMotionEngineTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:35:28.806Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.097">
+  <properties/>
+  <testcase name="childBoneFollowsParentRotationWithoutJumpOnLink" classname="com.example.ClipMotionEngineTest" time="0.036"/>
+  <testcase name="brokenExpressionFallsBackToKeyframes" classname="com.example.ClipMotionEngineTest" time="0.019"/>
+  <testcase name="expressionsDriveChannelsFromKeyframedValue" classname="com.example.ClipMotionEngineTest" time="0.014"/>
+  <testcase name="loopsAreRejectedAndCyclicDataIsSafe" classname="com.example.ClipMotionEngineTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

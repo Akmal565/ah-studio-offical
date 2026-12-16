@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.TrackingHealthTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:43.145Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.053">
+  <properties/>
+  <testcase name="failuresAreCountedPerClipWithTheLastReason" classname="com.example.engine.export.TrackingHealthTest" time="0.037"/>
+  <testcase name="resetClearsTheRecord" classname="com.example.engine.export.TrackingHealthTest" time="0.0"/>
+  <testcase name="oneEntryPerClipKeepsALongExportBounded" classname="com.example.engine.export.TrackingHealthTest" time="0.01"/>
+  <testcase name="nothingIsReportedWhileEveryLookupSucceeds" classname="com.example.engine.export.TrackingHealthTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

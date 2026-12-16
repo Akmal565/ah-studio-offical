@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.AudioMixPlanTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:59:14.958Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.103">
+  <properties/>
+  <testcase name="theTailMarginAbsorbsCodecPrimingButStaysSmall" classname="com.example.engine.export.AudioMixPlanTest" time="0.021"/>
+  <testcase name="aTenMinuteTimelineIsChunkedIntoBoundedPieces" classname="com.example.engine.export.AudioMixPlanTest" time="0.002"/>
+  <testcase name="aTrackIsOnlyReadInsideItsOwnTrimWindow" classname="com.example.engine.export.AudioMixPlanTest" time="0.006"/>
+  <testcase name="aStreamingWindowStartsAtOrBeforeTheFirstSampleItsChunkNeeds" classname="com.example.engine.export.AudioMixPlanTest" time="0.043"/>
+  <testcase name="sampleIndexIsTheFormulaTheWholeBufferMixerUsed" classname="com.example.engine.export.AudioMixPlanTest" time="0.001"/>
+  <testcase name="chunkSizeIsFiveSecondsOfTheTargetRateAndNeverTiny" classname="com.example.engine.export.AudioMixPlanTest" time="0.0"/>
+  <testcase name="plainForwardUnitySpeedTracksCanBeDecodedWindowByWindow" classname="com.example.engine.export.AudioMixPlanTest" time="0.003"/>
+  <testcase name="trackStartAndLengthKeepTheRoundingTheMixAlwaysUsed" classname="com.example.engine.export.AudioMixPlanTest" time="0.0"/>
+  <testcase name="chunksCoverEveryTimelineFrameExactlyOnceInOrder" classname="com.example.engine.export.AudioMixPlanTest" time="0.01"/>
+  <testcase name="windowOriginIsTheInPointRelativeSampleASampleMappingStartsFrom" classname="com.example.engine.export.AudioMixPlanTest" time="0.001"/>
+  <testcase name="streamingWindowsAreOrderedAndCoverTheChunkTheyAreFor" classname="com.example.engine.export.AudioMixPlanTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.layers.LayerArrangementTest" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:06:51.895Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.211">
+  <properties/>
+  <testcase name="hideShowAndOrderMayRefreshWithoutSeekingButStructuralAndMixEditsCannot" classname="com.example.engine.layers.LayerArrangementTest" time="0.134"/>
+  <testcase name="duplicateLanesAndMultipleSameTypeLayersRemainIndependent" classname="com.example.engine.layers.LayerArrangementTest" time="0.013"/>
+  <testcase name="persistedOrderSurvivesCopyAndStaleDuplicateIdsAreResolvedSafely" classname="com.example.engine.layers.LayerArrangementTest" time="0.002"/>
+  <testcase name="rearrangingChangesOnlyVisualOrderNotOneClipPropertyOrSourceList" classname="com.example.engine.layers.LayerArrangementTest" time="0.008"/>
+  <testcase name="hiddenLayersKeepTheirStackPosition" classname="com.example.engine.layers.LayerArrangementTest" time="0.004"/>
+  <testcase name="historyRestoresExactOrderAndDoesNotRecordNoOps" classname="com.example.engine.layers.LayerArrangementTest" time="0.009"/>
+  <testcase name="emptySingleMissingAndBoundaryMovesAreNoOps" classname="com.example.engine.layers.LayerArrangementTest" time="0.002"/>
+  <testcase name="laneSpecificLocksRejectOnlyTheirOwnVisualLayers" classname="com.example.engine.layers.LayerArrangementTest" time="0.005"/>
+  <testcase name="shapesUseTheSameTimelineSelectionAndSurviveReorderAndUndoPruning" classname="com.example.engine.layers.LayerArrangementTest" time="0.003"/>
+  <testcase name="selectAllIncludesShapesAndUsesNoPanelSpecificSelection" classname="com.example.engine.layers.LayerArrangementTest" time="0.014"/>
+  <testcase name="frontAndBackCrossEveryTypeBoundary" classname="com.example.engine.layers.LayerArrangementTest" time="0.001"/>
+  <testcase name="audioNeverParticipatesAndMixInputsKeepTheirExactOrder" classname="com.example.engine.layers.LayerArrangementTest" time="0.001"/>
+  <testcase name="clipAndTrackLocksRejectMoves" classname="com.example.engine.layers.LayerArrangementTest" time="0.0"/>
+  <testcase name="forwardAndBackwardAreExactlyOnePositionForEveryVisualType" classname="com.example.engine.layers.LayerArrangementTest" time="0.006"/>
+  <testcase name="canvasOnlyExceptionRequiresAnExplicitlyHiddenStack" classname="com.example.engine.layers.LayerArrangementTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

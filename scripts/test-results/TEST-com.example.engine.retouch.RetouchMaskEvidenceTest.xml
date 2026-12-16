@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.RetouchMaskEvidenceTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:13:30.587Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.405">
+  <properties/>
+  <testcase name="replaceIsIdempotentForTheSameLook" classname="com.example.engine.retouch.RetouchMaskEvidenceTest" time="0.099"/>
+  <testcase name="teethMaskIsLocalizedNotFullFrame" classname="com.example.engine.retouch.RetouchMaskEvidenceTest" time="0.183"/>
+  <testcase name="lookBadgeClearsWhenASliderDriftsTheStateAwayFromThePreset" classname="com.example.engine.retouch.RetouchMaskEvidenceTest" time="0.001"/>
+  <testcase name="nonSkinPresetTapDoesNotTouchTheSkinMap" classname="com.example.engine.retouch.RetouchMaskEvidenceTest" time="0.0"/>
+  <testcase name="skinMaskHasRealLocalizedCoverage" classname="com.example.engine.retouch.RetouchMaskEvidenceTest" time="0.078"/>
+  <testcase name="underEyeBandIsLocalizedNotFullFrame" classname="com.example.engine.retouch.RetouchMaskEvidenceTest" time="0.03"/>
+  <testcase name="replaceKeepsBrushDrivenSkinWorkAndNewPresetKeys" classname="com.example.engine.retouch.RetouchMaskEvidenceTest" time="0.001"/>
+  <testcase name="onePresetTapBadgesOnlyItsOwnCardNotEverySharedComponent" classname="com.example.engine.retouch.RetouchMaskEvidenceTest" time="0.0"/>
+  <testcase name="applyingPresetBReplacesPresetAStateKeys" classname="com.example.engine.retouch.RetouchMaskEvidenceTest" time="0.0"/>
+  <testcase name="nonSkinUnknownAndEmptyStatesNeverBadge" classname="com.example.engine.retouch.RetouchMaskEvidenceTest" time="0.0"/>
+  <testcase name="lookBadgeSurvivesBrushDrivenSkinWork" classname="com.example.engine.retouch.RetouchMaskEvidenceTest" time="0.0"/>
+  <system-out><![CDATA[SKIN_MASK_EVIDENCE edge=256 skinPx=8357 eyePx=308 lipPx=368 browPx=212 underEyePx=2024 leaked=0
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

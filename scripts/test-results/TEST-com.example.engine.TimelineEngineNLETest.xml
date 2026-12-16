@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.TimelineEngineNLETest" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:20:57.407Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.38">
+  <properties/>
+  <testcase name="testTimelineEvaluatorFrameStateParity" classname="com.example.engine.TimelineEngineNLETest" time="0.203"/>
+  <testcase name="testAudioSyncInfoAndTracks" classname="com.example.engine.TimelineEngineNLETest" time="0.023"/>
+  <testcase name="testTrackLockingEnforcement" classname="com.example.engine.TimelineEngineNLETest" time="0.059"/>
+  <testcase name="testMultiSelectionAndBatchDelete" classname="com.example.engine.TimelineEngineNLETest" time="0.013"/>
+  <testcase name="testInsertClipAtAuthoritativeCTI" classname="com.example.engine.TimelineEngineNLETest" time="0.001"/>
+  <testcase name="testRippleDeleteAndKeyframePruning" classname="com.example.engine.TimelineEngineNLETest" time="0.017"/>
+  <testcase name="testClipTrimmingAndSplitting" classname="com.example.engine.TimelineEngineNLETest" time="0.003"/>
+  <testcase name="testUnifiedTimelineIntegration" classname="com.example.engine.TimelineEngineNLETest" time="0.001"/>
+  <testcase name="testMultiTrackClipsAndOrdering" classname="com.example.engine.TimelineEngineNLETest" time="0.002"/>
+  <testcase name="testFrameAccurateMath" classname="com.example.engine.TimelineEngineNLETest" time="0.002"/>
+  <testcase name="testAdvancedNLEEditOperations" classname="com.example.engine.TimelineEngineNLETest" time="0.001"/>
+  <testcase name="testUndoRedoRestoresExactState" classname="com.example.engine.TimelineEngineNLETest" time="0.001"/>
+  <testcase name="testOverlapDetectionAndResolution" classname="com.example.engine.TimelineEngineNLETest" time="0.003"/>
+  <testcase name="testTransitions" classname="com.example.engine.TimelineEngineNLETest" time="0.002"/>
+  <testcase name="testActiveClipsAtTimelinePositions" classname="com.example.engine.TimelineEngineNLETest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

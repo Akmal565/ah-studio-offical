@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.timeline.CompoundClipTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:41.696Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.202">
+  <properties/>
+  <testcase name="undoRedo_createBreakAndChildEdit" classname="com.example.engine.timeline.CompoundClipTest" time="0.142"/>
+  <testcase name="overlayGroupDoesNotMoveMainTrack" classname="com.example.engine.timeline.CompoundClipTest" time="0.002"/>
+  <testcase name="trailingOverhangRipplesMainTrackWithoutAGap" classname="com.example.engine.timeline.CompoundClipTest" time="0.0"/>
+  <testcase name="duplicateAndSplit_areIndependentBlocks" classname="com.example.engine.timeline.CompoundClipTest" time="0.038"/>
+  <testcase name="shellMoveAndKeyframe_treatTheGroupAsOneClip" classname="com.example.engine.timeline.CompoundClipTest" time="0.009"/>
+  <testcase name="rejectsSingleNoncontiguousAndLeadingOverhang" classname="com.example.engine.timeline.CompoundClipTest" time="0.001"/>
+  <testcase name="deleteDropsTheNest_andUndoRestoresIt" classname="com.example.engine.timeline.CompoundClipTest" time="0.003"/>
+  <testcase name="breakApartRestoresChildren_andTrimWindowDropsTheHead" classname="com.example.engine.timeline.CompoundClipTest" time="0.001"/>
+  <testcase name="groupsAcrossTracks_preservesOffsetsLanesAndKeyframes" classname="com.example.engine.timeline.CompoundClipTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

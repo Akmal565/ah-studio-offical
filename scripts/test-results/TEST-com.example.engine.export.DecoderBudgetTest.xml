@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.DecoderBudgetTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:59:16.341Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.031">
+  <properties/>
+  <testcase name="aPinnedDecoderThatTheFrameDrawsIsNeededAfterAll" classname="com.example.engine.export.DecoderBudgetTest" time="0.009"/>
+  <testcase name="nothingIsReleasedWhileEveryOpenDecoderIsOnScreen" classname="com.example.engine.export.DecoderBudgetTest" time="0.013"/>
+  <testcase name="anEmptyFrameNeedsNothingSoEverythingMayBeReleased" classname="com.example.engine.export.DecoderBudgetTest" time="0.0"/>
+  <testcase name="aDecoderThatIsOnlyKeptWarmIsReleasedBeforeALayerWouldBe" classname="com.example.engine.export.DecoderBudgetTest" time="0.0"/>
+  <testcase name="onlyDecodersTheFrameDoesNotNeedMayBeReleased" classname="com.example.engine.export.DecoderBudgetTest" time="0.0"/>
+  <testcase name="theTwoArgumentRuleStillBehavesAsBefore" classname="com.example.engine.export.DecoderBudgetTest" time="0.0"/>
+  <testcase name="theOldestUnneededDecodersAreReportedFirst" classname="com.example.engine.export.DecoderBudgetTest" time="0.001"/>
+  <testcase name="idsThatAreNotOpenAreNotReported" classname="com.example.engine.export.DecoderBudgetTest" time="0.0"/>
+  <testcase name="aPinnedDecoderIsNotReleasedWhileSomethingExpendableIsOpen" classname="com.example.engine.export.DecoderBudgetTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

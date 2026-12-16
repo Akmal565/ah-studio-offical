@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.composition.CompositionLookResolverTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:43:16.961Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.039">
+  <properties/>
+  <testcase name="anEmptyProjectAndAProjectWithoutEffectsResolveToTheDefaults" classname="com.example.engine.composition.CompositionLookResolverTest" time="0.024"/>
+  <testcase name="eachTransitionSideResolvesItsOwnLook" classname="com.example.engine.composition.CompositionLookResolverTest" time="0.005"/>
+  <testcase name="anOverlayFallsBackToTheTimelineNotToTheMainClip" classname="com.example.engine.composition.CompositionLookResolverTest" time="0.001"/>
+  <testcase name="aLayerWithoutALookFallsBackToTheProjectDefault" classname="com.example.engine.composition.CompositionLookResolverTest" time="0.0"/>
+  <testcase name="aLayersOwnLookWinsOverTheProjectDefault" classname="com.example.engine.composition.CompositionLookResolverTest" time="0.001"/>
+  <testcase name="zeroIntensityIsStillTheLayersOwnLook" classname="com.example.engine.composition.CompositionLookResolverTest" time="0.0"/>
+  <testcase name="anOverlayKeepsItsOwnLookUnderBothFallbacks" classname="com.example.engine.composition.CompositionLookResolverTest" time="0.001"/>
+  <testcase name="anUngradedClipInAGradedProjectInheritsTheProjectLook" classname="com.example.engine.composition.CompositionLookResolverTest" time="0.0"/>
+  <testcase name="aDisabledFilterIsStillTheLayersOwnFilter" classname="com.example.engine.composition.CompositionLookResolverTest" time="0.001"/>
+  <testcase name="preResolvingTheMainClipIsIdempotentForTheMainLayerOnly" classname="com.example.engine.composition.CompositionLookResolverTest" time="0.0"/>
+  <testcase name="timelineFallbackIsTheTimelineLookForEveryCaller" classname="com.example.engine.composition.CompositionLookResolverTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

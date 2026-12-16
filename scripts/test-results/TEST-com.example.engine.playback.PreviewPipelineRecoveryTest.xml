@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.playback.PreviewPipelineRecoveryTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:07:12.694Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.146">
+  <properties/>
+  <testcase name="recoveryUsesLastGoodGraphWhenAvailable" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="3.545"/>
+  <testcase name="openingANewProjectMustResetThePipeline" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="0.093"/>
+  <testcase name="processingFailureKeepsThePlayerPathWhenCompositorAlreadyRuns" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="0.094"/>
+  <testcase name="recoveryFallsBackToIdentityWhenNoLastGoodGraph" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="0.095"/>
+  <testcase name="processingFailureDoesNotFlipFlopWhenTheCompositorAlsoFailed" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="0.111"/>
+  <testcase name="identityPassthroughIsARealGraphNode" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="0.104"/>
+  <testcase name="asyncProcessingFailureTakesTheCompositorOver" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="0.081"/>
+  <testcase name="failedApplyOrPlayerErrorRecreatesThePlayer" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="0.101"/>
+  <testcase name="shaderProgramKeepsATwoSlotTexturePool" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="0.058"/>
+  <testcase name="videoProcessingFailureRecreatesThePlayer" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="0.241"/>
+  <testcase name="nonProcessingFailuresNeverTriggerTheTakeover" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="0.117"/>
+  <testcase name="recoveryOrderIsLastGoodThenIdentityThenRecreate" classname="com.example.engine.playback.PreviewPipelineRecoveryTest" time="0.076"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.VideoEffectsTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:56:01.250Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.295">
+  <properties/>
+  <testcase name="testColorMatrixCalculation" classname="com.example.VideoEffectsTest" time="3.791"/>
+  <testcase name="testChangeEffectUpdatesExistingClip" classname="com.example.VideoEffectsTest" time="0.111"/>
+  <testcase name="testLegacyEffectClipAppliesAndRendersConsistently" classname="com.example.VideoEffectsTest" time="0.328"/>
+  <testcase name="testFiltersAndEffectsAreStrictlyClipLocal" classname="com.example.VideoEffectsTest" time="0.241"/>
+  <testcase name="testCanvasRenderingWithoutCrash" classname="com.example.VideoEffectsTest" time="0.251"/>
+  <testcase name="testRemoveEffectFromCurrentClipRestoresOriginal" classname="com.example.VideoEffectsTest" time="0.104"/>
+  <testcase name="testTimelinePlayheadSynchronizedEffects" classname="com.example.VideoEffectsTest" time="0.07"/>
+  <testcase name="testApplyEffectToCurrentClipLinksDurationAndClipId" classname="com.example.VideoEffectsTest" time="0.031"/>
+  <testcase name="testMotionTransformCalculation" classname="com.example.VideoEffectsTest" time="0.048"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

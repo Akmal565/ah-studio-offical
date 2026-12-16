@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.ui.components.filter.LiveLookStatusBarTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:28:42.980Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.091">
+  <properties/>
+  <testcase name="aDefaultLookProducesNoEntries" classname="com.example.ui.components.filter.LiveLookStatusBarTest" time="0.013"/>
+  <testcase name="videoQualityValuesAreListedToo" classname="com.example.ui.components.filter.LiveLookStatusBarTest" time="0.056"/>
+  <testcase name="clearingAnEntryResetsOnlyThatParameter" classname="com.example.ui.components.filter.LiveLookStatusBarTest" time="0.002"/>
+  <testcase name="everyNonDefaultValueIsListed" classname="com.example.ui.components.filter.LiveLookStatusBarTest" time="0.006"/>
+  <testcase name="clearingTheFilterEntryRemovesThePreset" classname="com.example.ui.components.filter.LiveLookStatusBarTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.color.LutAtlasLayoutTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:43.340Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.036">
+  <properties/>
+  <testcase name="columnAndRowMatchTheShaderFormula" classname="com.ahstudio.color.LutAtlasLayoutTest" time="0.001"/>
+  <testcase name="atlasTexelAddressesTheCubeOrderedData" classname="com.ahstudio.color.LutAtlasLayoutTest" time="0.008"/>
+  <testcase name="uniformSizeIsNeverZero" classname="com.ahstudio.color.LutAtlasLayoutTest" time="0.002"/>
+  <testcase name="atlasIsOneTilePerBlueSlice" classname="com.ahstudio.color.LutAtlasLayoutTest" time="0.004"/>
+  <testcase name="everyAtlasTexelMapsToADistinctLutEntry" classname="com.ahstudio.color.LutAtlasLayoutTest" time="0.012"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

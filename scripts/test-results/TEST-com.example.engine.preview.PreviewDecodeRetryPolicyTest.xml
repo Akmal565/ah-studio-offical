@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.preview.PreviewDecodeRetryPolicyTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:07:20.167Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.016">
+  <properties/>
+  <testcase name="ladderTerminatesAtTheAttemptBound" classname="com.example.engine.preview.PreviewDecodeRetryPolicyTest" time="0.003"/>
+  <testcase name="selfRetryBudgetIsBounded" classname="com.example.engine.preview.PreviewDecodeRetryPolicyTest" time="0.001"/>
+  <testcase name="presentationEvidenceIsRealRenderedFramesBeyondTheBaseline" classname="com.example.engine.preview.PreviewDecodeRetryPolicyTest" time="0.001"/>
+  <testcase name="ladderTerminatesAtTheWallClockWindow" classname="com.example.engine.preview.PreviewDecodeRetryPolicyTest" time="0.0"/>
+  <testcase name="playbackStallRequiresRealPlaybackAndEnoughSilence" classname="com.example.engine.preview.PreviewDecodeRetryPolicyTest" time="0.0"/>
+  <testcase name="draftOnlyEffectsStillRequireCompositorRecovery" classname="com.example.engine.preview.PreviewDecodeRetryPolicyTest" time="0.001"/>
+  <testcase name="zeroAndNegativeAttemptsNeverRetry" classname="com.example.engine.preview.PreviewDecodeRetryPolicyTest" time="0.0"/>
+  <testcase name="watchdogIsStrictlyLongerThanTheRetryLadder" classname="com.example.engine.preview.PreviewDecodeRetryPolicyTest" time="0.001"/>
+  <testcase name="retryPulseStaysSmallEnoughForAPausedPreview" classname="com.example.engine.preview.PreviewDecodeRetryPolicyTest" time="0.001"/>
+  <testcase name="firstTransientFailureIsRetriedNotBlacklisted" classname="com.example.engine.preview.PreviewDecodeRetryPolicyTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

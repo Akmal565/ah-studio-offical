@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.timeline.TimelineRepeatedSplitTest" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:45.201Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.24">
+  <properties/>
+  <testcase name="thirdSplitOnAnyResultingClipProducesFour" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.106"/>
+  <testcase name="splitPreservesFilterMaskAndKeyframes" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.003"/>
+  <testcase name="undoRedoRestoresRepeatedSplits" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.002"/>
+  <testcase name="oneSplitProducesTwoContiguousClips" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.001"/>
+  <testcase name="secondSplitAtUnmovedCtiIsRejectedNotCrash" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.001"/>
+  <testcase name="timelineIndexAndEvaluatorSurviveTenSplits" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.005"/>
+  <testcase name="splitShiftsOutgoingTransitionOntoTail" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.002"/>
+  <testcase name="splitDifferentResultingSegmentsIndependently" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.002"/>
+  <testcase name="splitAfterSeekAndAfterPause" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.001"/>
+  <testcase name="secondSplitOnTailProducesThreeClips" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.002"/>
+  <testcase name="splitTextStickersAndEffectsRepeatedly" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.022"/>
+  <testcase name="splitAtClipStartAndEndIsRejected" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.0"/>
+  <testcase name="tenRepeatedSplitsOnSameOriginalLineage" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.021"/>
+  <testcase name="splitVideoAlsoSplitsAlignedLinkedAudio" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.007"/>
+  <testcase name="reversedAndSpedClipsSurviveRepeatedSplits" classname="com.example.engine.timeline.TimelineRepeatedSplitTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

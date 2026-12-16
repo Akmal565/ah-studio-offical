@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.data.local.DatabaseMigrationTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:28:01.948Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="6.528">
+  <properties/>
+  <testcase name="migration1To3_preservesProjectAndAddsDefaults" classname="com.example.data.local.DatabaseMigrationTest" time="5.363"/>
+  <testcase name="noDestructiveFallback_unknownFutureVersion_failsLoudlyNotWipes" classname="com.example.data.local.DatabaseMigrationTest" time="0.616"/>
+  <testcase name="migration2To3_preservesProjectsAndCrashRecovery" classname="com.example.data.local.DatabaseMigrationTest" time="0.117"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.captions.engine.CaptionProgressJourneyTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:44:47.468Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="42.56">
+  <properties/>
+  <testcase name="every phase stays inside its unified journey band" classname="com.ahstudio.captions.engine.CaptionProgressJourneyTest" time="9.31"/>
+  <testcase name="no single emission teleports the bar" classname="com.ahstudio.captions.engine.CaptionProgressJourneyTest" time="5.398"/>
+  <testcase name="transcription keeps emitting while the provider is silent" classname="com.ahstudio.captions.engine.CaptionProgressJourneyTest" time="5.414"/>
+  <testcase name="journey never moves backwards" classname="com.ahstudio.captions.engine.CaptionProgressJourneyTest" time="5.366"/>
+  <testcase name="full-window fallback restarts the rail honestly" classname="com.ahstudio.captions.engine.CaptionProgressJourneyTest" time="5.863"/>
+  <testcase name="provider receives the full decoded window for transcription" classname="com.ahstudio.captions.engine.CaptionProgressJourneyTest" time="5.379"/>
+  <testcase name="journey phases run in order and complete" classname="com.ahstudio.captions.engine.CaptionProgressJourneyTest" time="5.361"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.audio.AutoDuckingTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:57.468Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="1.206">
+  <properties/>
+  <testcase name="duckedLanesNeverTriggerEachOther" classname="com.example.engine.audio.AutoDuckingTest" time="0.025"/>
+  <testcase name="engineEnableDisableAreUndoable" classname="com.example.engine.audio.AutoDuckingTest" time="0.06"/>
+  <testcase name="laneRemovalAndSwapKeepDuckingAttachedToItsLane" classname="com.example.engine.audio.AutoDuckingTest" time="0.002"/>
+  <testcase name="shortGapsStayDuckedLongGapsRecover" classname="com.example.engine.audio.AutoDuckingTest" time="0.007"/>
+  <testcase name="clipEnvelopeIsRelativeToClipAndCoversRamps" classname="com.example.engine.audio.AutoDuckingTest" time="0.004"/>
+  <testcase name="inaudibleOrNonSpeechClipsDoNotTrigger" classname="com.example.engine.audio.AutoDuckingTest" time="0.002"/>
+  <testcase name="settingsSurviveSerialization" classname="com.example.engine.audio.AutoDuckingTest" time="1.084"/>
+  <testcase name="laneRolesOverrideTheVoiceoverFlag" classname="com.example.engine.audio.AutoDuckingTest" time="0.001"/>
+  <testcase name="zeroAttackAndReleaseSwitchInstantly" classname="com.example.engine.audio.AutoDuckingTest" time="0.001"/>
+  <testcase name="laneWithoutDuckingIsUntouched" classname="com.example.engine.audio.AutoDuckingTest" time="0.001"/>
+  <testcase name="attackLooksAheadHoldsAndReleases" classname="com.example.engine.audio.AutoDuckingTest" time="0.0"/>
+  <testcase name="speechRoleTurnsDuckingOffInOneUndoStep" classname="com.example.engine.audio.AutoDuckingTest" time="0.005"/>
+  <testcase name="zeroRatioFadesToSilence" classname="com.example.engine.audio.AutoDuckingTest" time="0.001"/>
+  <testcase name="exportGainAppliesDuckInTimelineTime" classname="com.example.engine.audio.AutoDuckingTest" time="0.002"/>
+  <testcase name="effectiveVolumeMultipliesExistingKeyframes" classname="com.example.engine.audio.AutoDuckingTest" time="0.002"/>
+  <testcase name="engineRejectsInvalidTargetsAndClampsSettings" classname="com.example.engine.audio.AutoDuckingTest" time="0.0"/>
+  <testcase name="primaryVideoAudioTriggersWhenEnabled" classname="com.example.engine.audio.AutoDuckingTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

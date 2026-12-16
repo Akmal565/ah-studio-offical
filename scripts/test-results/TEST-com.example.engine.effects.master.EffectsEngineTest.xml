@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.master.EffectsEngineTest" tests="18" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:58:14.795Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.554">
+  <properties/>
+  <testcase name="categoriesAreIndependentAcrossVideoPhotoBodyAndAi" classname="com.example.engine.effects.master.EffectsEngineTest" time="3.971"/>
+  <testcase name="commitTargetsTheClipAndItsExactWindow" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.127"/>
+  <testcase name="commitReplacesOnlyTheSameCategory" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.117"/>
+  <testcase name="bodyEffectOnAShortClipIsClampedToTheClipDuration" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.057"/>
+  <testcase name="bodyEffectWindowIsClipRelativeThreeSeconds" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.095"/>
+  <testcase name="multipleCategoriesProduceDeterministicEffectOrdering" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.099"/>
+  <testcase name="noneRemovesTheCategoryEffectAndOnlyIt" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.07"/>
+  <testcase name="warpPresetScalesWithIntensityAndPersistsThroughTheCodec" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.087"/>
+  <testcase name="definitionFromAnotherCategoryIsRejected" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.05"/>
+  <testcase name="warpPresetAndClipEffectReplaceEachOtherWithinTheCategory" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.071"/>
+  <testcase name="aiEffectTogglesBackgroundRemoval" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.088"/>
+  <testcase name="bodyEffectCoexistsWithVideoPhotoAndAi" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.05"/>
+  <testcase name="committingSameEffectTwiceUpdatesInPlaceWithoutDuplicates" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.087"/>
+  <testcase name="repeatedBodyCommitsNeverDuplicateTheTrack" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.055"/>
+  <testcase name="bodyMaskEffectCommitsAsTargetedEffectClipWithColour" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.022"/>
+  <testcase name="selectionSurvivesACommit" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.02"/>
+  <testcase name="bodyEffectRemovalClearsBothPresetAndClipEffectAndNeverOtherCategories" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.02"/>
+  <testcase name="unknownClipFailsWithoutCorruptingState" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.042"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

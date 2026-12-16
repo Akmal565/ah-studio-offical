@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.ExportPerformanceFixTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:08.734Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="4.84">
+  <properties/>
+  <testcase name="encoderSpeedHintsRequestFasterThanRealtime" classname="com.example.engine.export.ExportPerformanceFixTest" time="3.986"/>
+  <testcase name="progressMovesWithSubmittedFramesEvenIfEncoderOutputLags" classname="com.example.engine.export.ExportPerformanceFixTest" time="0.092"/>
+  <testcase name="pcmByteSinkEstimatesStayBounded" classname="com.example.engine.export.ExportPerformanceFixTest" time="0.104"/>
+  <testcase name="pcmByteSinkRoundTripsLittleEndianSamplesWithoutBoxing" classname="com.example.engine.export.ExportPerformanceFixTest" time="0.06"/>
+  <testcase name="synthesizedAudioMixCompletesQuicklyForShortTimeline" classname="com.example.engine.export.ExportPerformanceFixTest" time="0.173"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

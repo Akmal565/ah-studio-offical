@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.TimelineSerializerSafetyTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:55:47.584Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="10.39">
+  <properties/>
+  <testcase name="garbageInput_isReportedAsUnreadable_notEmpty" classname="com.example.TimelineSerializerSafetyTest" time="9.086"/>
+  <testcase name="garbageInput_legacyFromJson_stillReturnsEmpty_forNonProjectCallers" classname="com.example.TimelineSerializerSafetyTest" time="0.136"/>
+  <testcase name="roundTrip_preservesClipFilterAndPlayhead" classname="com.example.TimelineSerializerSafetyTest" time="0.175"/>
+  <testcase name="emptyInput_isAnEmptyTimeline" classname="com.example.TimelineSerializerSafetyTest" time="0.027"/>
+  <testcase name="roundTrip_preservesClipFields" classname="com.example.TimelineSerializerSafetyTest" time="0.108"/>
+  <testcase name="garbagePackage_isNull" classname="com.example.TimelineSerializerSafetyTest" time="0.086"/>
+  <testcase name="roundTrip_preservesCompoundNest_andSkipsShellUriAsMedia" classname="com.example.TimelineSerializerSafetyTest" time="0.079"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

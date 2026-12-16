@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.captions.MfccDiarizationEngineTest" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:27:40.695Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="1.129">
+  <properties/>
+  <testcase name="speakers are numbered in order of first appearance" classname="com.example.captions.MfccDiarizationEngineTest" time="0.36"/>
+  <testcase name="kmeans separates two obvious groups" classname="com.example.captions.MfccDiarizationEngineTest" time="0.001"/>
+  <testcase name="silhouette tolerates a cluster that the sample misses" classname="com.example.captions.MfccDiarizationEngineTest" time="0.006"/>
+  <testcase name="digital silence yields one speaker" classname="com.example.captions.MfccDiarizationEngineTest" time="0.005"/>
+  <testcase name="mfcc differs clearly between two voices and is stable for the same voice" classname="com.example.captions.MfccDiarizationEngineTest" time="0.107"/>
+  <testcase name="silhouette with a single cluster does not throw and reports undefined" classname="com.example.captions.MfccDiarizationEngineTest" time="0.0"/>
+  <testcase name="same input and seed give the same result" classname="com.example.captions.MfccDiarizationEngineTest" time="0.191"/>
+  <testcase name="word order text and timing are preserved" classname="com.example.captions.MfccDiarizationEngineTest" time="0.085"/>
+  <testcase name="each detected speaker gets its own colour" classname="com.example.captions.MfccDiarizationEngineTest" time="0.094"/>
+  <testcase name="silhouette is high for clean clusters" classname="com.example.captions.MfccDiarizationEngineTest" time="0.001"/>
+  <testcase name="missing audio yields one speaker for every word" classname="com.example.captions.MfccDiarizationEngineTest" time="0.001"/>
+  <testcase name="two alternating voices are split into two speakers" classname="com.example.captions.MfccDiarizationEngineTest" time="0.106"/>
+  <testcase name="maxSpeakers of one never splits" classname="com.example.captions.MfccDiarizationEngineTest" time="0.116"/>
+  <testcase name="empty word list yields the single-speaker fallback" classname="com.example.captions.MfccDiarizationEngineTest" time="0.023"/>
+  <testcase name="mfcc of a too-short buffer is the zero vector" classname="com.example.captions.MfccDiarizationEngineTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

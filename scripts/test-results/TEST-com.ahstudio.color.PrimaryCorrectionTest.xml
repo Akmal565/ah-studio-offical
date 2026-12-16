@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.color.PrimaryCorrectionTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:44.753Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.05">
+  <properties/>
+  <testcase name="hslWeightsNormalized_andRedBandShiftsRed" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.017"/>
+  <testcase name="warmWhiteBalanceRaisesRedOverBlue" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.008"/>
+  <testcase name="exposurePlusOneDoublesLinear" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.009"/>
+  <testcase name="qualifierMaskCenterOne_farZero_invertFlips" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.001"/>
+  <testcase name="monotoneSplineNoOvershoot_andInterpolatesControls" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.001"/>
+  <testcase name="whiteBalanceZeroIsUnityGains" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.0"/>
+  <testcase name="shadowsDropDark_notBright" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.001"/>
+  <testcase name="highlightsLiftBright_notDark" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.0"/>
+  <testcase name="saturationMinusOneGivesLuma" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.001"/>
+  <testcase name="liftWheelAffectsShadowsMoreThanHighlights" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.001"/>
+  <testcase name="exposureZeroIsIdentity" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.0"/>
+  <testcase name="contrastZeroIdentity_andPivotInvariant" classname="com.ahstudio.color.PrimaryCorrectionTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

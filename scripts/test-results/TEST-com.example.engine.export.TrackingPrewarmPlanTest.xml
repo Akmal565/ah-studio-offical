@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.TrackingPrewarmPlanTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:43.836Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.041">
+  <properties/>
+  <testcase name="severalClipsShareTheBudget" classname="com.example.engine.export.TrackingPrewarmPlanTest" time="0.03"/>
+  <testcase name="samplesMapEveryFrameToItsSourceTime" classname="com.example.engine.export.TrackingPrewarmPlanTest" time="0.001"/>
+  <testcase name="speedScalesTheSourceTime" classname="com.example.engine.export.TrackingPrewarmPlanTest" time="0.001"/>
+  <testcase name="aShorterThanOneFrameClipStillSamplesItsFirstPicture" classname="com.example.engine.export.TrackingPrewarmPlanTest" time="0.0"/>
+  <testcase name="aFreezeFrameIsSampledOnceWhateverTheTimelinePosition" classname="com.example.engine.export.TrackingPrewarmPlanTest" time="0.001"/>
+  <testcase name="noClipsMeansNoWork" classname="com.example.engine.export.TrackingPrewarmPlanTest" time="0.001"/>
+  <testcase name="samplesAreBoundedButKeepTheLastFrame" classname="com.example.engine.export.TrackingPrewarmPlanTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

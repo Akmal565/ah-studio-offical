@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.VoiceEnhancePipelineTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:56:18.605Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.168">
+  <properties/>
+  <testcase name="offlineStageIgnoresZeroAndNegativeGain" classname="com.example.VoiceEnhancePipelineTest" time="0.004"/>
+  <testcase name="togglingOffPreservesVoiceChangerSettings" classname="com.example.VoiceEnhancePipelineTest" time="0.048"/>
+  <testcase name="veryQuietClipGetsTheExtraLoudnessLift" classname="com.example.VoiceEnhancePipelineTest" time="0.009"/>
+  <testcase name="videoClipToggleTurnsTheFullChainOnThenOff" classname="com.example.VoiceEnhancePipelineTest" time="0.004"/>
+  <testcase name="midLevelClipGainsTheRequestedLoudness" classname="com.example.VoiceEnhancePipelineTest" time="0.003"/>
+  <testcase name="undoRollsBackTheEnhanceToggle" classname="com.example.VoiceEnhancePipelineTest" time="0.002"/>
+  <testcase name="processPcmBufferAppliesTheEnhanceStageEndToEnd" classname="com.example.VoiceEnhancePipelineTest" time="0.009"/>
+  <testcase name="boostedSignalNeverClips" classname="com.example.VoiceEnhancePipelineTest" time="0.029"/>
+  <testcase name="unknownClipReturnsFalse" classname="com.example.VoiceEnhancePipelineTest" time="0.003"/>
+  <testcase name="enhanceGainDrivesTheActiveFlags" classname="com.example.VoiceEnhancePipelineTest" time="0.0"/>
+  <testcase name="audioClipToggleWorksTheSameWay" classname="com.example.VoiceEnhancePipelineTest" time="0.001"/>
+  <testcase name="overlayClipIsEnhancedToo" classname="com.example.VoiceEnhancePipelineTest" time="0.002"/>
+  <testcase name="silenceStaysSilence" classname="com.example.VoiceEnhancePipelineTest" time="0.004"/>
+  <testcase name="streamingStageNeverClipsAcrossBlocks" classname="com.example.VoiceEnhancePipelineTest" time="0.012"/>
+  <testcase name="streamingResetClearsTheEnvelope" classname="com.example.VoiceEnhancePipelineTest" time="0.002"/>
+  <testcase name="streamingStageMatchesTheOfflineTarget" classname="com.example.VoiceEnhancePipelineTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

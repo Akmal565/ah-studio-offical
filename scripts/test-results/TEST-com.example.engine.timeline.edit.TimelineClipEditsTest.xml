@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.timeline.edit.TimelineClipEditsTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:48.873Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.078">
+  <properties/>
+  <testcase name="trimRightShortensClipWithoutMovingStart" classname="com.example.engine.timeline.edit.TimelineClipEditsTest" time="0.026"/>
+  <testcase name="lockedClipIsRejected" classname="com.example.engine.timeline.edit.TimelineClipEditsTest" time="0.0"/>
+  <testcase name="shiftClipsKeepsRelativeSpacing" classname="com.example.engine.timeline.edit.TimelineClipEditsTest" time="0.006"/>
+  <testcase name="rippleDeleteClosesTheGapOnTheSameLane" classname="com.example.engine.timeline.edit.TimelineClipEditsTest" time="0.026"/>
+  <testcase name="slipClipMovesSourceWindowNotTimelineStart" classname="com.example.engine.timeline.edit.TimelineClipEditsTest" time="0.002"/>
+  <testcase name="trimLeftOnFirstMainClipPinsZeroPoint" classname="com.example.engine.timeline.edit.TimelineClipEditsTest" time="0.001"/>
+  <testcase name="normalDeleteLeavesAGapOnTheMainTrack" classname="com.example.engine.timeline.edit.TimelineClipEditsTest" time="0.0"/>
+  <testcase name="moveClipNeverGoesBeforeZero" classname="com.example.engine.timeline.edit.TimelineClipEditsTest" time="0.001"/>
+  <testcase name="rippleDownstreamShiftsLaterClipsTogether" classname="com.example.engine.timeline.edit.TimelineClipEditsTest" time="0.004"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

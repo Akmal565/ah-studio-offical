@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.captions.OfflineAutoCaptionsLogicTest" tests="16" skipped="1" failures="0" errors="0" timestamp="2026-12-16T21:27:42.685Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="9.307">
+  <properties/>
+  <testcase name="streamingResamplerPreservesExact16kSampleCountWithout3xDrift" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="7.407"/>
+  <testcase name="vadSpeechChunkerStripsDeadAirAndSplitsLongMonologuesCleanly" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.12"/>
+  <testcase name="whisperNativeBridgeLoadsAndExecutesRealNativeWhisperCpp" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.109">
+    <skipped/>
+  </testcase>
+  <testcase name="streamingResamplerProcessRetainsPhaseAcrossIrregularBlocks" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.092"/>
+  <testcase name="urduFullStopPunctuationTriggersCleanSentenceSegmentation" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.073"/>
+  <testcase name="importedAndEditedWordEstimatesStayWithinOriginalCue" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.098"/>
+  <testcase name="mfccFftDiarizerSeparatesDistinctPitchVoicesDirectlyFromPcm" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.234"/>
+  <testcase name="timelineCaptionPlannerPrioritizesSpokenVideoMapsSpeedAndPreventsOverlap" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.096"/>
+  <testcase name="chunkerPacksNearbySpeechWithoutDroppingRegionsOrLongSilences" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.067"/>
+  <testcase name="autoAndExplicitSourcesKeepMutedAndUnmutedVideosInTimelineOrder" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.029"/>
+  <testcase name="cacheSeparatesProvidersAndTranslationRequests" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.097"/>
+  <testcase name="offlineCaptionTranslatorConvertsUrduAndHindiToRomanUrduPreservingWordTimings" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.076"/>
+  <testcase name="autoCaptionEngineRunsSinglePassOfflinePcmFastPathAndWindowedCache" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.163"/>
+  <testcase name="captionStyleCatalogAppliesUrduNastaliqRtlAndAllSevenBuiltInPresets" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.06"/>
+  <testcase name="whisperResultParserDecodesMultilingualUtf8WordsAndOffsets" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.077"/>
+  <testcase name="translationIsRejectedWhenProviderCannotTranslate" classname="com.example.captions.OfflineAutoCaptionsLogicTest" time="0.046"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

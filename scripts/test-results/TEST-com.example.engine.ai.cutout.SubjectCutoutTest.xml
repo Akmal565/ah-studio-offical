@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.cutout.SubjectCutoutTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:47.582Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.07">
+  <properties/>
+  <testcase name="flipRowsReversesRowOrder" classname="com.example.engine.ai.cutout.SubjectCutoutTest" time="0.002"/>
+  <testcase name="registryEpochChangesOnlyWhenClipSetChanges" classname="com.example.engine.ai.cutout.SubjectCutoutTest" time="0.018"/>
+  <testcase name="rotateThenInverseRotateIsIdentity" classname="com.example.engine.ai.cutout.SubjectCutoutTest" time="0.004"/>
+  <testcase name="codecRoundTrips" classname="com.example.engine.ai.cutout.SubjectCutoutTest" time="0.037"/>
+  <testcase name="defaultParamsEncodeToNull" classname="com.example.engine.ai.cutout.SubjectCutoutTest" time="0.0"/>
+  <testcase name="readbackConversionFlipsRowsAndCompositesOverBlack" classname="com.example.engine.ai.cutout.SubjectCutoutTest" time="0.0"/>
+  <testcase name="compositeForegroundUsesMaskAlphaAndDoesNotInventCoverage" classname="com.example.engine.ai.cutout.SubjectCutoutTest" time="0.0"/>
+  <testcase name="rotate90MatchesClockwiseDefinition" classname="com.example.engine.ai.cutout.SubjectCutoutTest" time="0.001"/>
+  <testcase name="decodeClampsAndToleratesGarbage" classname="com.example.engine.ai.cutout.SubjectCutoutTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

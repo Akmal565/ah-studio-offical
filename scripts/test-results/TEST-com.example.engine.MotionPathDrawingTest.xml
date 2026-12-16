@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.MotionPathDrawingTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:20:52.301Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.176">
+  <properties/>
+  <testcase name="strokeRespectsNodeBudgetOnWildScribbles" classname="com.example.engine.MotionPathDrawingTest" time="0.099"/>
+  <testcase name="simplifyKeepsEndpointsAndDropsCollinearPoints" classname="com.example.engine.MotionPathDrawingTest" time="0.002"/>
+  <testcase name="strokeSpansTheWholeClip" classname="com.example.engine.MotionPathDrawingTest" time="0.002"/>
+  <testcase name="evenResamplingHitsExactArcPositions" classname="com.example.engine.MotionPathDrawingTest" time="0.001"/>
+  <testcase name="dotStrokeConvertsToNothingSoATapCannotDestroyThePath" classname="com.example.engine.MotionPathDrawingTest" time="0.001"/>
+  <testcase name="simplifyKeepsCorners" classname="com.example.engine.MotionPathDrawingTest" time="0.001"/>
+  <testcase name="twoPointStrokeBecomesExactlyTwoKeyframes" classname="com.example.engine.MotionPathDrawingTest" time="0.001"/>
+  <testcase name="strokeFollowsTheDrawnArcShape" classname="com.example.engine.MotionPathDrawingTest" time="0.015"/>
+  <testcase name="constantSpeedEqualArcSpacingGetsEqualTimeSpacing" classname="com.example.engine.MotionPathDrawingTest" time="0.004"/>
+  <testcase name="convertedPathIsRenderableByTheEngine" classname="com.example.engine.MotionPathDrawingTest" time="0.009"/>
+  <testcase name="simplifyRemovesPencilJitterOnAStraightStroke" classname="com.example.engine.MotionPathDrawingTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

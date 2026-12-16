@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.InstantNewProjectPickerAndAutoAspectTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:35:59.234Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.037">
+  <properties/>
+  <testcase name="testAllRequiredAspectRatios_PromptSpecifications" classname="com.example.InstantNewProjectPickerAndAutoAspectTest" time="0.014"/>
+  <testcase name="testRealMediaMetadata_detectedAspectRatio" classname="com.example.InstantNewProjectPickerAndAutoAspectTest" time="0.004"/>
+  <testcase name="testVideoClipCreation_SetsMainTrackTimelineCorrectly" classname="com.example.InstantNewProjectPickerAndAutoAspectTest" time="0.011"/>
+  <testcase name="testResolveEffectiveDimensions_WithRotationMetadata" classname="com.example.InstantNewProjectPickerAndAutoAspectTest" time="0.0"/>
+  <testcase name="testOrientationAwareRotationCalculation" classname="com.example.InstantNewProjectPickerAndAutoAspectTest" time="0.0"/>
+  <testcase name="testAspectRatioDetection_StandardRatios" classname="com.example.InstantNewProjectPickerAndAutoAspectTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

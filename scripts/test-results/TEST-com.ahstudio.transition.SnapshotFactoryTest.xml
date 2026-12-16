@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.transition.SnapshotFactoryTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:46:19.135Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.058">
+  <properties/>
+  <testcase name="inactive before start at end and after" classname="com.ahstudio.transition.SnapshotFactoryTest" time="0.025"/>
+  <testcase name="determinism equal snapshots for equal inputs" classname="com.ahstudio.transition.SnapshotFactoryTest" time="0.007"/>
+  <testcase name="disabled instance is inactive" classname="com.ahstudio.transition.SnapshotFactoryTest" time="0.001"/>
+  <testcase name="ready inside window with clamped parameters" classname="com.ahstudio.transition.SnapshotFactoryTest" time="0.0"/>
+  <testcase name="invalid output size fails" classname="com.ahstudio.transition.SnapshotFactoryTest" time="0.006"/>
+  <testcase name="unknown parameter override produces warning not failure" classname="com.ahstudio.transition.SnapshotFactoryTest" time="0.009"/>
+  <testcase name="zero duration fails" classname="com.ahstudio.transition.SnapshotFactoryTest" time="0.003"/>
+  <testcase name="seek determinism across sample points" classname="com.ahstudio.transition.SnapshotFactoryTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

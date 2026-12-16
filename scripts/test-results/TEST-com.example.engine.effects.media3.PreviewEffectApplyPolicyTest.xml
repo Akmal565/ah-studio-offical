@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:58:49.699Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.001">
+  <properties/>
+  <testcase name="forceOpaqueAlphaKeepsRgbAndForcesATo255" classname="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" time="3.837"/>
+  <testcase name="recoveryEffectsFallBackToIdentityWhenLastGoodIsEmpty" classname="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" time="0.091"/>
+  <testcase name="liveSnapshotPublishesWithoutChangingConstructorIdentity" classname="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" time="0.085"/>
+  <testcase name="combinedFilterAdjustmentAndQualityStillNeedOneGradingNode" classname="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" time="0.075"/>
+  <testcase name="sliderTicksDoNotRebuildGraph" classname="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" time="0.097"/>
+  <testcase name="emptyGraphMustNotEnableEffectsRenderer" classname="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" time="0.045"/>
+  <testcase name="graphSignatureIgnoresColorAndQualitySliderValues" classname="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" time="0.088"/>
+  <testcase name="addingOrClearingALookRebuildsGraph" classname="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" time="0.067"/>
+  <testcase name="looksAreDeferredUntilAPreviewSurfaceIsBound" classname="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" time="0.043"/>
+  <testcase name="videoProcessingFailureCodesAreRecognized" classname="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" time="0.092"/>
+  <testcase name="previewQualityDoesNotChangeDecoderGraphWhenAlreadyGrading" classname="com.example.engine.effects.media3.PreviewEffectApplyPolicyTest" time="0.029"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

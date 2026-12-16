@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.audio.master.effects.LiveAudioEffectChainTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:44:43.496Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="3.11">
+  <properties/>
+  <testcase name="malformedNestedValuesAreBoundedBeforeDspAllocates" classname="com.ahstudio.audio.master.effects.LiveAudioEffectChainTest" time="0.043"/>
+  <testcase name="cancellationInterruptsTheStatefulOfflineDspBetweenBlocks" classname="com.ahstudio.audio.master.effects.LiveAudioEffectChainTest" time="0.025"/>
+  <testcase name="gainGestureRampsAndKeepsTheAlreadyBufferedEcho" classname="com.ahstudio.audio.master.effects.LiveAudioEffectChainTest" time="0.007"/>
+  <testcase name="allFortyPresetsChangePcmAndMatchTheAlignedOfflineSignal" classname="com.ahstudio.audio.master.effects.LiveAudioEffectChainTest" time="3.013"/>
+  <testcase name="rapidPresetSwitchWarmsTheNewChainAndResetDropsTheOldTail" classname="com.ahstudio.audio.master.effects.LiveAudioEffectChainTest" time="0.019"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

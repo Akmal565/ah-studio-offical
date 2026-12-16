@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:43:13.779Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="1.104">
+  <properties/>
+  <testcase name="chromaKey_background_persists_after_project_restore" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="1.075"/>
+  <testcase name="chromaKey_background_cache_resets_when_foreground_changes" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="0.008"/>
+  <testcase name="chromaKey_background_not_limited_to_3_seconds" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="0.001"/>
+  <testcase name="chromaKey_background_no_black_frames_after_3_seconds" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="0.003"/>
+  <testcase name="chromaKey_preview_export_duration_parity" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="0.0"/>
+  <testcase name="chromaKey_background_survives_timeline_seeking" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="0.003"/>
+  <testcase name="chromaKey_video_background_continuous_playback" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="0.001"/>
+  <testcase name="chromaKey_background_survives_pause_resume" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="0.001"/>
+  <testcase name="chromaKey_background_duration_updates_after_trim" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="0.0"/>
+  <testcase name="chromaKey_video_duration_zero_fallback_resynchronizes_when_duration_arrives" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="0.001"/>
+  <testcase name="chromaKey_background_no_texture_disposal_during_playback" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="0.004"/>
+  <testcase name="chromaKey_image_covers_full_foreground_duration" classname="com.example.engine.composition.ChromaKeyBackgroundRegressionTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

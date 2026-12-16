@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.color.gpu.ColorVariantShaderContractTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:46.698Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="8.312">
+  <properties/>
+  <testcase name="survivingSamplersMatchThePinnedUnitContract" classname="com.ahstudio.color.gpu.ColorVariantShaderContractTest" time="5.012"/>
+  <testcase name="everyVariantSurvivesAStrictPreprocessor" classname="com.ahstudio.color.gpu.ColorVariantShaderContractTest" time="3.268"/>
+  <testcase name="valueTestedFlagsAreAlwaysDefinedWithAValue" classname="com.ahstudio.color.gpu.ColorVariantShaderContractTest" time="0.001"/>
+  <testcase name="oesVariantDeclaresTheExternalSamplerAndExtensionFirst" classname="com.ahstudio.color.gpu.ColorVariantShaderContractTest" time="0.02"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

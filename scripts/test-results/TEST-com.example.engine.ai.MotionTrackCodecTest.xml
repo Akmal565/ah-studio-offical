@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.MotionTrackCodecTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:06.294Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="2.176">
+  <properties/>
+  <testcase name="convertWithoutHostClipKeepsLegacyUsToMs" classname="com.example.engine.ai.MotionTrackCodecTest" time="0.048"/>
+  <testcase name="applyToMaskFollowsTrackAtSourceTime" classname="com.example.engine.ai.MotionTrackCodecTest" time="0.043"/>
+  <testcase name="roundTripPreservesKeyframesLandmarksAndCategory" classname="com.example.engine.ai.MotionTrackCodecTest" time="0.004"/>
+  <testcase name="malformedInputIsNull" classname="com.example.engine.ai.MotionTrackCodecTest" time="0.0"/>
+  <testcase name="convertUsesHostClipSourceMapping" classname="com.example.engine.ai.MotionTrackCodecTest" time="0.034"/>
+  <testcase name="planarBandsSurviveAlongsideCornerPinAndOldFramesStillLoad" classname="com.example.engine.ai.MotionTrackCodecTest" time="0.004"/>
+  <testcase name="timelinePersistsMotionTrackJson" classname="com.example.engine.ai.MotionTrackCodecTest" time="2.027"/>
+  <testcase name="attachmentTargetsIncludeTransformAndEffect" classname="com.example.engine.ai.MotionTrackCodecTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

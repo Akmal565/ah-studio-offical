@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.captions.UrduRomanZipVectorTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:27:55.754Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.051">
+  <properties/>
+  <testcase name="proper noun cities keep their standard spellings" classname="com.example.captions.UrduRomanZipVectorTest" time="0.031"/>
+  <testcase name="eastern digits and punctuation map to latin" classname="com.example.captions.UrduRomanZipVectorTest" time="0.0"/>
+  <testcase name="no words are ever added or removed" classname="com.example.captions.UrduRomanZipVectorTest" time="0.001"/>
+  <testcase name="pronoun main is chosen after a connective" classname="com.example.captions.UrduRomanZipVectorTest" time="0.0"/>
+  <testcase name="karaoke words agree with the converted clip text" classname="com.example.captions.UrduRomanZipVectorTest" time="0.006"/>
+  <testcase name="spec example converts word for word" classname="com.example.captions.UrduRomanZipVectorTest" time="0.001"/>
+  <testcase name="locative mein is chosen inside a noun phrase" classname="com.example.captions.UrduRomanZipVectorTest" time="0.0"/>
+  <testcase name="pronoun main is chosen at sentence start" classname="com.example.captions.UrduRomanZipVectorTest" time="0.001"/>
+  <testcase name="latin loan words pass through untouched" classname="com.example.captions.UrduRomanZipVectorTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

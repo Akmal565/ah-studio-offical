@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.master.MasterEffectRegistryTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:58:26.609Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="4.924">
+  <properties/>
+  <testcase name="everyGpuEntryMapsToARealShaderAndPassesThePostProcessGate" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="3.844"/>
+  <testcase name="everyCategoryHasAtLeastTheHonestMinimum" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.122"/>
+  <testcase name="noneIsProvidedByThePanelNotTheRegistry" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.032"/>
+  <testcase name="removedLegacyBodyPresetsAreNoLongerRegistered" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.052"/>
+  <testcase name="newBodyEffectTypesNeverRouteThroughTheGenericEffectStages" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.025"/>
+  <testcase name="allTenNewBodyEffectsAreRegisteredWithRealProcessors" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.025"/>
+  <testcase name="noEffectTypeIsRegisteredInTwoCategories" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.047"/>
+  <testcase name="unknownIdsAreHandledWithoutCrashing" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.052"/>
+  <testcase name="everyCanvasEntryIsInTheProceduralOverlaySet" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.07"/>
+  <testcase name="idsAreUniqueAcrossTheWholeRegistry" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.077"/>
+  <testcase name="searchFiltersByRealNameOrStableIdWithinTheActiveCategory" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.044"/>
+  <testcase name="routeOnlyCardsNeverClaimTheirOwnRendering" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.073"/>
+  <testcase name="mediaFlagsAreHonest" classname="com.example.engine.effects.master.MasterEffectRegistryTest" time="0.073"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

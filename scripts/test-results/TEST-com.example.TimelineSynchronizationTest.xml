@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.TimelineSynchronizationTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:55:58.858Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.115">
+  <properties/>
+  <testcase name="testPlayheadUsesExactMillisecondPosition" classname="com.example.TimelineSynchronizationTest" time="0.075"/>
+  <testcase name="testExplicitSynchronizedMovementStillMovesAllUnlockedTracks" classname="com.example.TimelineSynchronizationTest" time="0.011"/>
+  <testcase name="testDirectClipMovementDoesNotMoveUnrelatedTracks" classname="com.example.TimelineSynchronizationTest" time="0.004"/>
+  <testcase name="testMoveSelectedClipToPlayheadAlignsStartAtCti" classname="com.example.TimelineSynchronizationTest" time="0.006"/>
+  <testcase name="testSplitAllTracksAtPlayhead" classname="com.example.TimelineSynchronizationTest" time="0.009"/>
+  <testcase name="testTrimClipRightToPlayheadEndsExactlyAtCti" classname="com.example.TimelineSynchronizationTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

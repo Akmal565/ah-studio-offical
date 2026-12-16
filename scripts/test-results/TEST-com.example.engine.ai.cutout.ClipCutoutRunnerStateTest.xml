@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.cutout.ClipCutoutRunnerStateTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:18.547Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="7.95">
+  <properties/>
+  <testcase name="aRealFailureIsReportedAndNotRetriedForever" classname="com.example.engine.ai.cutout.ClipCutoutRunnerStateTest" time="7.0"/>
+  <testcase name="aVideoNeverUsesTheClipLevelPath" classname="com.example.engine.ai.cutout.ClipCutoutRunnerStateTest" time="0.077"/>
+  <testcase name="theRecordSurvivesAProcessRestartThroughTheClip" classname="com.example.engine.ai.cutout.ClipCutoutRunnerStateTest" time="0.051"/>
+  <testcase name="aReplacedPictureIsReprocessed" classname="com.example.engine.ai.cutout.ClipCutoutRunnerStateTest" time="0.071"/>
+  <testcase name="retryReArmsAFailedClip" classname="com.example.engine.ai.cutout.ClipCutoutRunnerStateTest" time="0.04"/>
+  <testcase name="extendingTrimmingAndMovingTheClipKeepTheMatte" classname="com.example.engine.ai.cutout.ClipCutoutRunnerStateTest" time="0.082"/>
+  <testcase name="aMissingMatteFileIsRepairedInsteadOfCompositingNothing" classname="com.example.engine.ai.cutout.ClipCutoutRunnerStateTest" time="0.083"/>
+  <testcase name="aBackgroundSettingReusesTheMatteButAMatteSettingReprocesses" classname="com.example.engine.ai.cutout.ClipCutoutRunnerStateTest" time="0.077"/>
+  <testcase name="theSameMatteIsReusedAtEveryTimelinePosition" classname="com.example.engine.ai.cutout.ClipCutoutRunnerStateTest" time="0.054"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

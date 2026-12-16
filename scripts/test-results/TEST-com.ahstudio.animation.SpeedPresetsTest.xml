@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.animation.SpeedPresetsTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:44:27.189Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.081">
+  <properties/>
+  <testcase name="everyPresetIsContinuousMonotoneAndNormalised" classname="com.ahstudio.animation.SpeedPresetsTest" time="0.069"/>
+  <testcase name="customBezierUsesPoints" classname="com.ahstudio.animation.SpeedPresetsTest" time="0.001"/>
+  <testcase name="outputInvertsSource" classname="com.ahstudio.animation.SpeedPresetsTest" time="0.001"/>
+  <testcase name="standardIsNull" classname="com.ahstudio.animation.SpeedPresetsTest" time="0.0"/>
+  <testcase name="montageIsSlowInTheMiddle" classname="com.ahstudio.animation.SpeedPresetsTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

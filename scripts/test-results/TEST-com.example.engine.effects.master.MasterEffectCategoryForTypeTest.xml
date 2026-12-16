@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.master.MasterEffectCategoryForTypeTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:58:21.208Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="4.476">
+  <properties/>
+  <testcase name="every registered preset maps back to its own category" classname="com.example.engine.effects.master.MasterEffectCategoryForTypeTest" time="3.696"/>
+  <testcase name="catalogue size is the full active preset set" classname="com.example.engine.effects.master.MasterEffectCategoryForTypeTest" time="0.105"/>
+  <testcase name="removed legacy body types are NOT mapped (the sweep keeps them out of the active catalog)" classname="com.example.engine.effects.master.MasterEffectCategoryForTypeTest" time="0.085"/>
+  <testcase name="a body draft replaces committed body effects and nothing else (the merge filter's contract)" classname="com.example.engine.effects.master.MasterEffectCategoryForTypeTest" time="0.111"/>
+  <testcase name="no effect type is registered in two categories" classname="com.example.engine.effects.master.MasterEffectCategoryForTypeTest" time="0.081"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

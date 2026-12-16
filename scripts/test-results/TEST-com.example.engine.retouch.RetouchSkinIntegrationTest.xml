@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.RetouchSkinIntegrationTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:13:45.751Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.185">
+  <properties/>
+  <testcase name="brushKeyIsStrokeContentOnlySliderEditsCannotFlickerPaintedRegions" classname="com.example.engine.retouch.RetouchSkinIntegrationTest" time="0.042"/>
+  <testcase name="maskGeometryToleranceIsBelowTheVisibleRasterStep" classname="com.example.engine.retouch.RetouchSkinIntegrationTest" time="0.0"/>
+  <testcase name="masterStrengthScalesSkinUniformsAdaptiveStaysShapingOnly" classname="com.example.engine.retouch.RetouchSkinIntegrationTest" time="0.004"/>
+  <testcase name="skinSliderValuesClampToTheSpecRange" classname="com.example.engine.retouch.RetouchSkinIntegrationTest" time="0.028"/>
+  <testcase name="nullRetouchJsonDecodesToIdentitySoRemovedEffectsStopRendering" classname="com.example.engine.retouch.RetouchSkinIntegrationTest" time="0.005"/>
+  <testcase name="identitySkinBuildsNoPlanAndResetRemovesTheToolKey" classname="com.example.engine.retouch.RetouchSkinIntegrationTest" time="0.001"/>
+  <testcase name="maskGeometryCacheServesJitterAndFollowsRealMotion" classname="com.example.engine.retouch.RetouchSkinIntegrationTest" time="0.005"/>
+  <testcase name="everySkinPresetRoutesItsOwnPlanFieldAndUniform" classname="com.example.engine.retouch.RetouchSkinIntegrationTest" time="0.034"/>
+  <testcase name="skinUniformsCoverExactlyTheShaderPlanUniforms" classname="com.example.engine.retouch.RetouchSkinIntegrationTest" time="0.023"/>
+  <testcase name="skinStateRoundTripsThroughTheCodecForProjectReopen" classname="com.example.engine.retouch.RetouchSkinIntegrationTest" time="0.034"/>
+  <testcase name="localizedPresetCarriesTheBrushSlotOthersDoNot" classname="com.example.engine.retouch.RetouchSkinIntegrationTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

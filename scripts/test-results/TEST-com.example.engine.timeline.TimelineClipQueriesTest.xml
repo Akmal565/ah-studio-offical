@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.timeline.TimelineClipQueriesTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:42.470Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.088">
+  <properties/>
+  <testcase name="hasOverlapOnTrackDetectsCollision" classname="com.example.engine.timeline.TimelineClipQueriesTest" time="0.058"/>
+  <testcase name="audioSyncUsesTheSameClockAsVideo" classname="com.example.engine.timeline.TimelineClipQueriesTest" time="0.005"/>
+  <testcase name="activeSnapshotIsEndExclusiveAndIncludesOverlays" classname="com.example.engine.timeline.TimelineClipQueriesTest" time="0.017"/>
+  <testcase name="overlapAndTransitionQueries" classname="com.example.engine.timeline.TimelineClipQueriesTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

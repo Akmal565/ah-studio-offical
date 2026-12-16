@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.audio.master.effects.AudioEffectChainTest" tests="30" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:44:35.271Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="7.621">
+  <properties/>
+  <testcase name="resetClearsTheStateSoASecondRenderIsIdentical" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.211"/>
+  <testcase name="renderedOutputIsSampleAlignedWithTheInput" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.473"/>
+  <testcase name="shortsHelperRoundTripsAndNeverOverflows" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.005"/>
+  <testcase name="formantShiftMovesTheSpectralEnvelopeIndependentlyOfPitch" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.91"/>
+  <testcase name="characterVoicesDoNotChangeSpeed" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="1.061"/>
+  <testcase name="multiChannelSourcesOnlyProcessTheFrontPair" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.004"/>
+  <testcase name="envelopeReflectsTheDynamicsThePresetApplies" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.009"/>
+  <testcase name="bassBoostRaisesLowFrequencyAndNotHighFrequency" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.008"/>
+  <testcase name="characterVoicesKeepTonalPurity" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.37"/>
+  <testcase name="everyPresetKeepsTheExactClipLength" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.878"/>
+  <testcase name="stereoPresetsAreActuallyStereoAndMonoSafe" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.02"/>
+  <testcase name="reverbPresetsProduceAnAudibleTailAfterTheInputStops" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.059"/>
+  <testcase name="processingIsBlockSizeIndependent" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.053"/>
+  <testcase name="shortAndEmptyBlocksAreSafe" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.001"/>
+  <testcase name="telephoneRemovesMostOfTheLowAndHighBands" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.01"/>
+  <testcase name="echoSpaceRepeatsTheBurstAtThePresetDelay" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.036"/>
+  <testcase name="neutralParametersAreABitExactBypass" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.004"/>
+  <testcase name="noiseReductionCutsBroadbandNoiseButKeepsTheVoice" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.056"/>
+  <testcase name="rePreparingForANewSampleRateDoesNotCorruptTheSpectralStage" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.004"/>
+  <testcase name="vintageRadioCutsLowsAndAddsAudibleNoise" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.006"/>
+  <testcase name="compressorsReduceDynamicRange" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.017"/>
+  <testcase name="responseCurveMatchesTheFiltersTheChainRuns" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.002"/>
+  <testcase name="trebleBoostRaisesHighFrequencyOnly" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.006"/>
+  <testcase name="everyPresetStaysInsideTheLimiterCeiling" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.463"/>
+  <testcase name="everyFilterPresetChangesTheSignalInItsOwnWay" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.088"/>
+  <testcase name="robotAndAlienUseModulationNotJustPitch" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.005"/>
+  <testcase name="gatedPresetsSilenceTheNoiseFloorBetweenPhrases" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.03"/>
+  <testcase name="pitchShiftMatchesThePresetInSemitones" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="1.327"/>
+  <testcase name="resetRestoresTheExactInitialStateIncludingTheNoiseBed" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="0.004"/>
+  <testcase name="everyPresetRunsFasterThanRealTimeOnOneCore" classname="com.ahstudio.audio.master.effects.AudioEffectChainTest" time="1.49"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

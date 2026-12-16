@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.color.ColorUndoRedoTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:42.679Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.054">
+  <properties/>
+  <testcase name="differentSessionsCreateSeparateEntries" classname="com.ahstudio.color.ColorUndoRedoTest" time="0.026"/>
+  <testcase name="coalescingSinkReleasesOnSessionEnd" classname="com.ahstudio.color.ColorUndoRedoTest" time="0.023"/>
+  <testcase name="sliderDragCoalescesToSingleUndoEntry" classname="com.ahstudio.color.ColorUndoRedoTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

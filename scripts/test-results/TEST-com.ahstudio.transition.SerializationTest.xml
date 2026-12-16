@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.transition.SerializationTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:46:18.207Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.233">
+  <properties/>
+  <testcase name="round trip preserves everything" classname="com.ahstudio.transition.SerializationTest" time="0.153"/>
+  <testcase name="schema version present and current" classname="com.ahstudio.transition.SerializationTest" time="0.001"/>
+  <testcase name="future schema version fails safely" classname="com.ahstudio.transition.SerializationTest" time="0.01"/>
+  <testcase name="corrupt json fails safely" classname="com.ahstudio.transition.SerializationTest" time="0.001"/>
+  <testcase name="unknown alignment fails safely" classname="com.ahstudio.transition.SerializationTest" time="0.005"/>
+  <testcase name="migrator hook applied for old versions" classname="com.ahstudio.transition.SerializationTest" time="0.028"/>
+  <testcase name="unknown param type dropped with warning" classname="com.ahstudio.transition.SerializationTest" time="0.006"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

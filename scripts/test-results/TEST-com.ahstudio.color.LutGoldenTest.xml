@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.color.LutGoldenTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:44.046Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.047">
+  <properties/>
+  <testcase name="lut1dInterpolation" classname="com.ahstudio.color.LutGoldenTest" time="0.004"/>
+  <testcase name="cacheEvictsOldest" classname="com.ahstudio.color.LutGoldenTest" time="0.005"/>
+  <testcase name="corruptInputsAreRejected_notCrashes" classname="com.ahstudio.color.LutGoldenTest" time="0.032"/>
+  <testcase name="knownChannelBoostLut" classname="com.ahstudio.color.LutGoldenTest" time="0.001"/>
+  <testcase name="parsesIdentity_andSamplesIdentity" classname="com.ahstudio.color.LutGoldenTest" time="0.001"/>
+  <testcase name="domainMappingRespected" classname="com.ahstudio.color.LutGoldenTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

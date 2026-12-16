@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.AudioExportWindowTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:59:13.692Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.061">
+  <properties/>
+  <testcase name="reversedClipIsAnchoredToTheSourceEnd" classname="com.example.engine.export.AudioExportWindowTest" time="0.037"/>
+  <testcase name="fastMotionNeedsMoreSourceMaterial" classname="com.example.engine.export.AudioExportWindowTest" time="0.001"/>
+  <testcase name="windowIsNeverEmpty" classname="com.example.engine.export.AudioExportWindowTest" time="0.001"/>
+  <testcase name="volumeKeyframeReplacesStaticVolume" classname="com.example.engine.export.AudioExportWindowTest" time="0.015"/>
+  <testcase name="staticVolumeKeepsLinearFadeWhenThereAreNoKeyframes" classname="com.example.engine.export.AudioExportWindowTest" time="0.0"/>
+  <testcase name="untrimmedClipDecodesOnlyTheUsedSpan" classname="com.example.engine.export.AudioExportWindowTest" time="0.0"/>
+  <testcase name="explicitSourceEndStillClampsTheWindow" classname="com.example.engine.export.AudioExportWindowTest" time="0.001"/>
+  <testcase name="slowMotionNeedsLessSourceMaterial" classname="com.example.engine.export.AudioExportWindowTest" time="0.0"/>
+  <testcase name="trimmedClipStartsAtItsInPoint" classname="com.example.engine.export.AudioExportWindowTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

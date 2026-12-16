@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" tests="30" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:17.355Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.245">
+  <properties/>
+  <testcase name="backgroundSettingsDoNotInvalidateTheMatte" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.033"/>
+  <testcase name="missingOrForeignTextDecodesToNothing" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.011"/>
+  <testcase name="aRealMatteIsRecognisedAsSuch" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.001"/>
+  <testcase name="onlyStillImagesUseTheClipLevelPath" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.029"/>
+  <testcase name="sourceSignatureIgnoresTimelinePositionDurationAndPlayhead" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.001"/>
+  <testcase name="unavailableRecordKeepsItsRealFailureMessage" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.006"/>
+  <testcase name="mattePlacementKeepsTheOrientationOfTheSubject" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.005"/>
+  <testcase name="aDuplicatedClipGetsItsOwnRecordButTheSameMatte" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.001"/>
+  <testcase name="aTruncatedStoredRecordIsRejected" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.001"/>
+  <testcase name="matteCodecHandlesTheExtremes" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.005"/>
+  <testcase name="aCenteredPictureOnlyPaintsItsOwnRectAndNothingOutside" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.001"/>
+  <testcase name="matteCodecIsLosslessOnRandomNoise" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.01"/>
+  <testcase name="aMirroredPictureReadsTheMatteBackToFront" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.002"/>
+  <testcase name="invalidNumbersInTheStoredRecordDoNotThrow" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.0"/>
+  <testcase name="analysisSizeKeepsTheClusterCaseSmallAndTheAspect" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.0"/>
+  <testcase name="aClipOnlyAcceptsItsOwnRecord" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.0"/>
+  <testcase name="anIdleRecordWithNothingToSayIsNotStored" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.0"/>
+  <testcase name="matteSettingsDoInvalidateTheMatte" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.096"/>
+  <testcase name="aSmallPictureLeavesTheRestOfTheFrameTransparent" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.003"/>
+  <testcase name="brushStrokesAreMovedIntoThePicturesOwnSpace" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.003"/>
+  <testcase name="degenerateGeometryNeverProducesAMaskOutsideTheFrame" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.001"/>
+  <testcase name="sourceSignatureChangesWhenThePixelsChange" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.001"/>
+  <testcase name="corruptMatteDecodesToNullNeverToGarbage" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.005"/>
+  <testcase name="failureTextWithSeparatorsAndUnicodeSurvives" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.001"/>
+  <testcase name="validityRequiresTheSameSourceParamsAndEngine" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.0"/>
+  <testcase name="recordSurvivesASerializeDeserializeRoundTrip" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.002"/>
+  <testcase name="placementOfRecoversTheFitAndTheMirror" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.0"/>
+  <testcase name="aRotatedPictureTurnsTheMatteWithIt" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.004"/>
+  <testcase name="matteCodecIsLosslessOnRealShapedData" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.009"/>
+  <testcase name="aFullFramePictureUsesTheWholeMatte" classname="com.example.engine.ai.cutout.ClipCutoutPersistenceTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

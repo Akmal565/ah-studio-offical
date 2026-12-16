@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.audio.master.MasterDspTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:44:32.453Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.516">
+  <properties/>
+  <testcase name="loudnessSumsStereoChannelPowers" classname="com.ahstudio.audio.master.MasterDspTest" time="0.043"/>
+  <testcase name="antiphaseStereoStillProducesNoiseProfile" classname="com.ahstudio.audio.master.MasterDspTest" time="0.018"/>
+  <testcase name="pitchShiftAndSlowTempoKeepAnAudibleTail" classname="com.ahstudio.audio.master.MasterDspTest" time="0.12"/>
+  <testcase name="noiseReducerUnityStrengthPreservesAlignmentAndStereo" classname="com.ahstudio.audio.master.MasterDspTest" time="0.121"/>
+  <testcase name="waveformUsesRealSamplesAcrossTheEntireClip" classname="com.ahstudio.audio.master.MasterDspTest" time="0.002"/>
+  <testcase name="eqAndCompressorAffectSamples" classname="com.ahstudio.audio.master.MasterDspTest" time="0.053"/>
+  <testcase name="tempoChangesDuration" classname="com.ahstudio.audio.master.MasterDspTest" time="0.012"/>
+  <testcase name="deEsserIsBlockIndependentAndActuallyReducesSibilance" classname="com.ahstudio.audio.master.MasterDspTest" time="0.032"/>
+  <testcase name="shortClipTempoDoesNotTurnItsTailIntoSilence" classname="com.ahstudio.audio.master.MasterDspTest" time="0.001"/>
+  <testcase name="noiseReductionAttenuatesProfiledNoise" classname="com.ahstudio.audio.master.MasterDspTest" time="0.078"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

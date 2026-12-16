@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.timeline.TimelineSourceEditsTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:46.763Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.037">
+  <properties/>
+  <testcase name="slipMovesSourceWindowAndKeepsItsLength" classname="com.example.engine.timeline.TimelineSourceEditsTest" time="0.024"/>
+  <testcase name="mainTrackSourceRangeWithoutRippleLeavesNeighboursAlone" classname="com.example.engine.timeline.TimelineSourceEditsTest" time="0.003"/>
+  <testcase name="mainTrackSourceRangeRipplesLaterClips" classname="com.example.engine.timeline.TimelineSourceEditsTest" time="0.0"/>
+  <testcase name="slipNeverMovesBeforeSourceStart" classname="com.example.engine.timeline.TimelineSourceEditsTest" time="0.001"/>
+  <testcase name="clampSourceRangeKeepsMinimumSpanInsideMedia" classname="com.example.engine.timeline.TimelineSourceEditsTest" time="0.0"/>
+  <testcase name="clampSourceRangeScalesDurationBySpeed" classname="com.example.engine.timeline.TimelineSourceEditsTest" time="0.0"/>
+  <testcase name="fullSourceDurationFallsBackToTrimmedEnd" classname="com.example.engine.timeline.TimelineSourceEditsTest" time="0.001"/>
+  <testcase name="slideIsLimitedByNeighbourMinimumAndRejectsEdgeClips" classname="com.example.engine.timeline.TimelineSourceEditsTest" time="0.0"/>
+  <testcase name="slideTradesDurationBetweenNeighboursAndKeepsTotalLength" classname="com.example.engine.timeline.TimelineSourceEditsTest" time="0.002"/>
+  <testcase name="overlaySourceRangeIsBoundedByKnownMediaLength" classname="com.example.engine.timeline.TimelineSourceEditsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

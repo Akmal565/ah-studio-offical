@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.audio.WavDurationTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:59.291Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.05">
+  <properties/>
+  <testcase name="nonWaveReturnsNull" classname="com.example.engine.audio.WavDurationTest" time="0.003"/>
+  <testcase name="oddSizedChunkBeforeDataIsSkipped" classname="com.example.engine.audio.WavDurationTest" time="0.037"/>
+  <testcase name="pcmStereoOneSecondIsOneThousandMs" classname="com.example.engine.audio.WavDurationTest" time="0.001"/>
+  <testcase name="fileRoundTripMatchesDeclaredDataSize" classname="com.example.engine.audio.WavDurationTest" time="0.004"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

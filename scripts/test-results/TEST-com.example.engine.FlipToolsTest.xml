@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.FlipToolsTest" tests="22" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:20:49.269Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="1.881">
+  <properties/>
+  <testcase name="rapidRepeatedTapsStayConsistent" classname="com.example.engine.FlipToolsTest" time="0.113"/>
+  <testcase name="flipAppliesToOverlayClip" classname="com.example.engine.FlipToolsTest" time="0.002"/>
+  <testcase name="audioSelectionIsNotTransformed" classname="com.example.engine.FlipToolsTest" time="0.0"/>
+  <testcase name="transformsSurviveProjectSerializationRoundTrip" classname="com.example.engine.FlipToolsTest" time="1.667"/>
+  <testcase name="rotateLeftIsCounterClockwiseAndNormalized" classname="com.example.engine.FlipToolsTest" time="0.001"/>
+  <testcase name="rotate180PreservesFlips" classname="com.example.engine.FlipToolsTest" time="0.001"/>
+  <testcase name="resetIsUndoable" classname="com.example.engine.FlipToolsTest" time="0.003"/>
+  <testcase name="rotationChangeIsNotALookOnlyChangeSoThePreviewIsRebuilt" classname="com.example.engine.FlipToolsTest" time="0.002"/>
+  <testcase name="transformTargetClipFollowsTheSameResolutionAsTheOps" classname="com.example.engine.FlipToolsTest" time="0.001"/>
+  <testcase name="transformationsAreIsolatedPerClip" classname="com.example.engine.FlipToolsTest" time="0.001"/>
+  <testcase name="resetOnIdentityRecordsNoHistoryEntry" classname="com.example.engine.FlipToolsTest" time="0.003"/>
+  <testcase name="legacyProjectWithoutTransformFieldsLoadsAtIdentity" classname="com.example.engine.FlipToolsTest" time="0.008"/>
+  <testcase name="resetClearsOnlyTransformFields" classname="com.example.engine.FlipToolsTest" time="0.001"/>
+  <testcase name="flipsUndoAndRedoExactly" classname="com.example.engine.FlipToolsTest" time="0.001"/>
+  <testcase name="flipHorizontalTogglesOnAndOff" classname="com.example.engine.FlipToolsTest" time="0.002"/>
+  <testcase name="preexistingRotationIsNormalizedAfterOperations" classname="com.example.engine.FlipToolsTest" time="0.001"/>
+  <testcase name="rotateRightWalksClockwiseAndStaysNormalized" classname="com.example.engine.FlipToolsTest" time="0.001"/>
+  <testcase name="overlayFlipChangeIsNotALookOnlyChange" classname="com.example.engine.FlipToolsTest" time="0.001"/>
+  <testcase name="flipThenRotateThenFlipThenUndoUndoRedoIsMathematicallyCorrect" classname="com.example.engine.FlipToolsTest" time="0.002"/>
+  <testcase name="imageClipRetainsFlipAndRotationForNonCompositorPreview" classname="com.example.engine.FlipToolsTest" time="0.001"/>
+  <testcase name="composedOverlayRetainsClipFlipAndRotationForRenderers" classname="com.example.engine.FlipToolsTest" time="0.045"/>
+  <testcase name="flipChangeIsNotALookOnlyChangeSoThePreviewIsRebuilt" classname="com.example.engine.FlipToolsTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.data.local.CropTimelineSerializationTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:27:59.853Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="1.247">
+  <properties/>
+  <testcase name="committedCropRoundTripsThroughTheExistingTimelineSerializer" classname="com.example.data.local.CropTimelineSerializationTest" time="1.243"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.VideoFiltersTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:56:07.470Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.063">
+  <properties/>
+  <testcase name="testFilterApplicationIsNonDestructiveToOtherTracks" classname="com.example.VideoFiltersTest" time="3.695"/>
+  <testcase name="testColorGradingGlEffectAppliesVideoQualityAndToneFields" classname="com.example.VideoFiltersTest" time="0.121"/>
+  <testcase name="testAllRequestedFilterTypesExist" classname="com.example.VideoFiltersTest" time="0.085"/>
+  <testcase name="testApplyFilterToAllClipsWritesEveryVideoAndOverlay" classname="com.example.VideoFiltersTest" time="0.072"/>
+  <testcase name="testCombinedMatrixIntegration" classname="com.example.VideoFiltersTest" time="0.082"/>
+  <testcase name="testPreviewFilterEffectsPreferClipFilterOverTimelineFilter" classname="com.example.VideoFiltersTest" time="0.053"/>
+  <testcase name="testPreviewFilterEffectsBuildRealColorGradingForSelectedLook" classname="com.example.VideoFiltersTest" time="0.103"/>
+  <testcase name="testColorFilterGeneratorProducesValidMatrices" classname="com.example.VideoFiltersTest" time="0.089"/>
+  <testcase name="testPreviewFilterEffectsIncludeLutLookInSignature" classname="com.example.VideoFiltersTest" time="0.341"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.tracking.TrackingProgressControllerTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:56.048Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.027">
+  <properties/>
+  <testcase name="completedSessionAutoDismissDoesNotDismissNewSessionStartedDuringDelay" classname="com.example.engine.ai.tracking.TrackingProgressControllerTest" time="0.008"/>
+  <testcase name="cancelledOperationDismissesSafelyAndIgnoresLateUpdates" classname="com.example.engine.ai.tracking.TrackingProgressControllerTest" time="0.001"/>
+  <testcase name="reducerFiltersMicroUpdatesToPreventExcessiveRecompositions" classname="com.example.engine.ai.tracking.TrackingProgressControllerTest" time="0.0"/>
+  <testcase name="failedOperationNeverShowsHundredPercentAndDismissesImmediately" classname="com.example.engine.ai.tracking.TrackingProgressControllerTest" time="0.001"/>
+  <testcase name="allSixOperationsStartFromZeroAndShowRealPercentages" classname="com.example.engine.ai.tracking.TrackingProgressControllerTest" time="0.011"/>
+  <testcase name="olderOperationCannotUpdateCompleteOrDismissNewerOperation" classname="com.example.engine.ai.tracking.TrackingProgressControllerTest" time="0.001"/>
+  <testcase name="pauseAndResumePreserveExactProgressAndDoNotRewind" classname="com.example.engine.ai.tracking.TrackingProgressControllerTest" time="0.0"/>
+  <testcase name="categoryAndEngineStateMapToCorrectDetectionAndTrackingOperations" classname="com.example.engine.ai.tracking.TrackingProgressControllerTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

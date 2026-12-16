@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.media3.PreviewLiveInvalidationRoutingTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:58:56.161Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.044">
+  <properties/>
+  <testcase name="structuralEditsStillRebuildPlayback" classname="com.example.engine.effects.media3.PreviewLiveInvalidationRoutingTest" time="0.021"/>
+  <testcase name="missingResidentGradingNodeAlwaysForcesTheInstall" classname="com.example.engine.effects.media3.PreviewLiveInvalidationRoutingTest" time="0.008"/>
+  <testcase name="switchingFilterPresetsIsALookOnlyChange" classname="com.example.engine.effects.media3.PreviewLiveInvalidationRoutingTest" time="0.002"/>
+  <testcase name="changingColorSlidersIsALookOnlyChange" classname="com.example.engine.effects.media3.PreviewLiveInvalidationRoutingTest" time="0.0"/>
+  <testcase name="resettingALookIsALookOnlyChangeToo" classname="com.example.engine.effects.media3.PreviewLiveInvalidationRoutingTest" time="0.001"/>
+  <testcase name="selectingAFilterWhilePausedIsALookOnlyChange" classname="com.example.engine.effects.media3.PreviewLiveInvalidationRoutingTest" time="0.0"/>
+  <testcase name="colorGradingWheelsAndHslEditsAreLookOnlyChanges" classname="com.example.engine.effects.media3.PreviewLiveInvalidationRoutingTest" time="0.001"/>
+  <testcase name="deferredApplyKeepsTheLookInstallableOnceTheSurfaceReturns" classname="com.example.engine.effects.media3.PreviewLiveInvalidationRoutingTest" time="0.0"/>
+  <testcase name="resolvedSnapshotMatchesTheEditedClipValues" classname="com.example.engine.effects.media3.PreviewLiveInvalidationRoutingTest" time="0.003"/>
+  <testcase name="sliderTickWithResidentGradingNodeMustNotCallSetVideoEffects" classname="com.example.engine.effects.media3.PreviewLiveInvalidationRoutingTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

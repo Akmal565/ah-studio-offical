@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.RetouchDetectionFallbackTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:13:25.271Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.087">
+  <properties/>
+  <testcase name="real mesh result is used and the box source is not consulted" classname="com.example.engine.retouch.RetouchDetectionFallbackTest" time="0.01"/>
+  <testcase name="empty mesh result engages the box-level fallback" classname="com.example.engine.retouch.RetouchDetectionFallbackTest" time="0.011"/>
+  <testcase name="no sources at all is honestly empty" classname="com.example.engine.retouch.RetouchDetectionFallbackTest" time="0.034"/>
+  <testcase name="fallback geometry is real detection-driven layout with distinct regions" classname="com.example.engine.retouch.RetouchDetectionFallbackTest" time="0.022"/>
+  <testcase name="degenerate mesh result does NOT block the box-level fallback" classname="com.example.engine.retouch.RetouchDetectionFallbackTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.ui.components.effects.EffectThumbnailControllerTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:28:35.351Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="6.136">
+  <properties/>
+  <testcase name="resolveSource caches per clip identity" classname="com.example.ui.components.effects.EffectThumbnailControllerTest" time="4.632"/>
+  <testcase name="route-only cards never request a render" classname="com.example.ui.components.effects.EffectThumbnailControllerTest" time="0.434"/>
+  <testcase name="resetSession drops all state so a changed session re-renders" classname="com.example.ui.components.effects.EffectThumbnailControllerTest" time="0.159"/>
+  <testcase name="presets are independent entries in the state map" classname="com.example.ui.components.effects.EffectThumbnailControllerTest" time="0.086"/>
+  <testcase name="a Failed state for the same source is final for the session (no retry spam)" classname="com.example.ui.components.effects.EffectThumbnailControllerTest" time="0.085"/>
+  <testcase name="no visible render honestly lands on Failed (no fake thumbnail)" classname="com.example.ui.components.effects.EffectThumbnailControllerTest" time="0.088"/>
+  <testcase name="resolveSource without a clip yields the null-frame source (bundled fallback keying)" classname="com.example.ui.components.effects.EffectThumbnailControllerTest" time="0.077"/>
+  <testcase name="a new source frame re-renders (sourceKey recycling guard)" classname="com.example.ui.components.effects.EffectThumbnailControllerTest" time="0.104"/>
+  <testcase name="every real catalogue preset is requestable through the same seam" classname="com.example.ui.components.effects.EffectThumbnailControllerTest" time="0.044"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

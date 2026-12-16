@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.data.local.TimelineFormatCompatTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:28:09.450Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="7.712">
+  <properties/>
+  <testcase name="golden_projectPackage_roundTripsTimelineAndSettings" classname="com.example.data.local.TimelineFormatCompatTest" time="6.696"/>
+  <testcase name="historicalTimelineJson_parsesToExpectedModel" classname="com.example.data.local.TimelineFormatCompatTest" time="0.224"/>
+  <testcase name="historicalTimelineJson_roundTripsThroughCurrentWriter_withoutLoss" classname="com.example.data.local.TimelineFormatCompatTest" time="0.153"/>
+  <testcase name="historicalV2PackageWrapperJson_unwrapsInnerTimeline" classname="com.example.data.local.TimelineFormatCompatTest" time="0.094"/>
+  <testcase name="golden_representativeTimeline_roundTripsThroughCurrentStack" classname="com.example.data.local.TimelineFormatCompatTest" time="0.116"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

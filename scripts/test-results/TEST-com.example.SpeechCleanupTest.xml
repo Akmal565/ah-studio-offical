@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.SpeechCleanupTest" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:49:13.979Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.102">
+  <properties/>
+  <testcase name="rangesKeepAGuardAroundNeighbours" classname="com.example.SpeechCleanupTest" time="0.068"/>
+  <testcase name="editingAWordChangesTextAndTiming" classname="com.example.SpeechCleanupTest" time="0.002"/>
+  <testcase name="deletingTheLastWordTrimsTheTail" classname="com.example.SpeechCleanupTest" time="0.002"/>
+  <testcase name="longPauseIsShortenedNotDeleted" classname="com.example.SpeechCleanupTest" time="0.001"/>
+  <testcase name="youKnowIsOneFillerPair" classname="com.example.SpeechCleanupTest" time="0.001"/>
+  <testcase name="deletingEveryWordGivesNull" classname="com.example.SpeechCleanupTest" time="0.004"/>
+  <testcase name="likeIsOnlyRemovedWhenAsked" classname="com.example.SpeechCleanupTest" time="0.0"/>
+  <testcase name="deletingWordsKeepsTheRestInSyncAndTrimsTheClip" classname="com.example.SpeechCleanupTest" time="0.007"/>
+  <testcase name="tinyFillerIsSkippedRatherThanCutToNothing" classname="com.example.SpeechCleanupTest" time="0.001"/>
+  <testcase name="findsFillersIgnoringCaseAndPunctuation" classname="com.example.SpeechCleanupTest" time="0.001"/>
+  <testcase name="wordsAreMappedToTimelineTime" classname="com.example.SpeechCleanupTest" time="0.0"/>
+  <testcase name="shortGapsAreLeftAlone" classname="com.example.SpeechCleanupTest" time="0.001"/>
+  <testcase name="realWordsAreNeverFillers" classname="com.example.SpeechCleanupTest" time="0.0"/>
+  <testcase name="retimeCannotOverlapNeighboursOrLeaveTheClip" classname="com.example.SpeechCleanupTest" time="0.001"/>
+  <testcase name="blankEditChangesNothing" classname="com.example.SpeechCleanupTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

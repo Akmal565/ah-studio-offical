@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.transition.ParameterCoercionTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:46:17.476Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.075">
+  <properties/>
+  <testcase name="value below min clamps" classname="com.ahstudio.transition.ParameterCoercionTest" time="0.013"/>
+  <testcase name="type mismatch flagged" classname="com.ahstudio.transition.ParameterCoercionTest" time="0.007"/>
+  <testcase name="value above max clamps" classname="com.ahstudio.transition.ParameterCoercionTest" time="0.0"/>
+  <testcase name="enum index out of range rejected" classname="com.ahstudio.transition.ParameterCoercionTest" time="0.015"/>
+  <testcase name="default within range unchanged" classname="com.ahstudio.transition.ParameterCoercionTest" time="0.001"/>
+  <testcase name="normalized clamps" classname="com.ahstudio.transition.ParameterCoercionTest" time="0.001"/>
+  <testcase name="color components clamp to 0-1" classname="com.ahstudio.transition.ParameterCoercionTest" time="0.001"/>
+  <testcase name="angle wraps to 0-360" classname="com.ahstudio.transition.ParameterCoercionTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

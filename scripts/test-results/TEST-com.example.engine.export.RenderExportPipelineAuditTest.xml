@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.RenderExportPipelineAuditTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:34.859Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.987">
+  <properties/>
+  <testcase name="placeholderUrisAreNotExportable" classname="com.example.engine.export.RenderExportPipelineAuditTest" time="4.742"/>
+  <testcase name="nativeComposeLayersDefaultToTexture2dNotOes" classname="com.example.engine.export.RenderExportPipelineAuditTest" time="0.118"/>
+  <testcase name="exportProgressMappingStaysInTheLiveRing" classname="com.example.engine.export.RenderExportPipelineAuditTest" time="0.118"/>
+  <testcase name="canvasPaintAlphaScalesKeyframeOpacityInsteadOfReplacingIt" classname="com.example.engine.export.RenderExportPipelineAuditTest" time="0.087"/>
+  <testcase name="templatesDoNotSeedInventedCaptionsOrFakeAudio" classname="com.example.engine.export.RenderExportPipelineAuditTest" time="0.171"/>
+  <testcase name="hasActiveAudioIgnoresCatalogPlaceholdersAndMutedTracks" classname="com.example.engine.export.RenderExportPipelineAuditTest" time="0.11"/>
+  <testcase name="hiddenAudioTrackStillEvaluatesAudibleClips" classname="com.example.engine.export.RenderExportPipelineAuditTest" time="0.191"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.media3.Media3EffectPipelineTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:58:39.507Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="8.525">
+  <properties/>
+  <testcase name="testColorGradingGlEffect_convertsColorMatrixToOpenGL" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="7.116"/>
+  <testcase name="testColorGradingGlEffect_videoQualityAndFadeAreNotNoOp" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.085"/>
+  <testcase name="testPreviewFilterEffects_selectedPresetIsNotNoOp" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.084"/>
+  <testcase name="testColorGradingGlEffect_detectsActiveAdjustments" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.049"/>
+  <testcase name="testMedia3EffectPipeline_mlStyleTransfers" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.082"/>
+  <testcase name="testBuildRealtimePreviewEffects_includesCustomLut" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.19"/>
+  <testcase name="testMedia3EffectPipeline_buildClipEffects" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.067"/>
+  <testcase name="testLutGlEffect_generators" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.087"/>
+  <testcase name="testLutGlEffect_cinematicTealOrange" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.031"/>
+  <testcase name="testLutStripBaker_identityCubeIsVerticalStrip" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.062"/>
+  <testcase name="testColorGradingGlEffect_withPresetFilter" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.026"/>
+  <testcase name="testIdentityPassthroughIsInstalledWhenEffectGraphMustStayAlive" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.042"/>
+  <testcase name="testMedia3EffectPipeline_customShaders" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.074"/>
+  <testcase name="testMedia3EffectPipeline_buildRealtimePreviewEffects" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.03"/>
+  <testcase name="testMedia3EffectPipeline_buildVideoEffects" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.047"/>
+  <testcase name="testLutGlEffect_formatsAndLengths" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.025"/>
+  <testcase name="testColorGradingGlEffect_isNoOpForDefaultAdjustments" classname="com.example.engine.effects.media3.Media3EffectPipelineTest" time="0.052"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

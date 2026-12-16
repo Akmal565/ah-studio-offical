@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.AudioMixMathTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:59:14.365Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.02">
+  <properties/>
+  <testcase name="loudMixHasNoJumpAtFullScaleAndDoesNotImmediatelyRail" classname="com.example.engine.export.AudioMixMathTest" time="0.002"/>
+  <testcase name="overRangeFloatsSaturateInsteadOfWrapping" classname="com.example.engine.export.AudioMixMathTest" time="0.002"/>
+  <testcase name="decodeCacheDistinguishesAllPersistedControlValues" classname="com.example.engine.export.AudioMixMathTest" time="0.008"/>
+  <testcase name="floatFullScaleMapsToTheRails" classname="com.example.engine.export.AudioMixMathTest" time="0.001"/>
+  <testcase name="floatMidScaleMapsProportionally" classname="com.example.engine.export.AudioMixMathTest" time="0.0"/>
+  <testcase name="floatZeroMapsToDigitalZero" classname="com.example.engine.export.AudioMixMathTest" time="0.0"/>
+  <testcase name="notANumberClampsToZero" classname="com.example.engine.export.AudioMixMathTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

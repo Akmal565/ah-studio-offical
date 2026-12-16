@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.ui.components.ar.ArAdjustmentSliderUiTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:28:21.449Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="12.099">
+  <properties/>
+  <testcase name="perRowResetDoubleTapAndResetAllRestoreRealDefaults" classname="com.example.ui.components.ar.ArAdjustmentSliderUiTest" time="9.821"/>
+  <testcase name="reshapeRowsUseSameSpacingAndIndependentCallbacksOnSmallScreens" classname="com.example.ui.components.ar.ArAdjustmentSliderUiTest" time="0.386"/>
+  <testcase name="rtlLayoutKeepsRowsNonOverlappingAndReadoutsAccurate" classname="com.example.ui.components.ar.ArAdjustmentSliderUiTest" time="0.419"/>
+  <testcase name="adjustingOneParameterUpdatesOnlyItsOwnReadoutAndNeverResizesTrack" classname="com.example.ui.components.ar.ArAdjustmentSliderUiTest" time="0.38"/>
+  <testcase name="tapOnTrackSeeksToTouchedPosition" classname="com.example.ui.components.ar.ArAdjustmentSliderUiTest" time="0.292"/>
+  <testcase name="filterRowsDoNotOverlapAndTracksStayAlignedAcrossScreenWidths" classname="com.example.ui.components.ar.ArAdjustmentSliderUiTest" time="0.302"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

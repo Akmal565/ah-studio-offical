@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.ExportOrientationPolicyTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:07.801Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.044">
+  <properties/>
+  <testcase name="displaySizeCoversPortraitLandscapeSquareAndBothTransposingRotations" classname="com.example.engine.export.ExportOrientationPolicyTest" time="0.036"/>
+  <testcase name="encoderAndPreviewBlitTheSameOrientation" classname="com.example.engine.export.ExportOrientationPolicyTest" time="0.001"/>
+  <testcase name="mirroredSourcesKeepTheirOwnOrientationMath" classname="com.example.engine.export.ExportOrientationPolicyTest" time="0.0"/>
+  <testcase name="metadataRotationIsAppliedClockwiseInGlCoordinates" classname="com.example.engine.export.ExportOrientationPolicyTest" time="0.0"/>
+  <testcase name="orientationIsBakedOnceAndTheContainerClaimsNone" classname="com.example.engine.export.ExportOrientationPolicyTest" time="0.0"/>
+  <testcase name="normalizationAcceptsNegativeAndWrappedMetadata" classname="com.example.engine.export.ExportOrientationPolicyTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

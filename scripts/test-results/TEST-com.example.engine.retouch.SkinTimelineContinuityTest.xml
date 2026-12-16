@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.SkinTimelineContinuityTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:13:52.905Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="7.845">
+  <properties/>
+  <testcase name="setRetouchOnAllClipsAndSplitPreserveSkinRetouchAcrossWholeTimeline" classname="com.example.engine.retouch.SkinTimelineContinuityTest" time="7.001"/>
+  <testcase name="warmedTimelineCoversEveryPointOfClipWithoutDroppingPast250ms" classname="com.example.engine.retouch.SkinTimelineContinuityTest" time="0.13"/>
+  <testcase name="genuineNoFaceSceneCutHonorsEmptyResultWithinHoldWindow" classname="com.example.engine.retouch.SkinTimelineContinuityTest" time="0.129"/>
+  <testcase name="previewQuantizationCollapsesPlaybackJitterOntoCachedBucket" classname="com.example.engine.retouch.SkinTimelineContinuityTest" time="0.056"/>
+  <testcase name="longClipWarmScheduleStaysBoundedInSampleCount" classname="com.example.engine.retouch.SkinTimelineContinuityTest" time="0.074"/>
+  <testcase name="faceIdentityTrackerSurvivesBackwardScrubsSymmetrically" classname="com.example.engine.retouch.SkinTimelineContinuityTest" time="0.08"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

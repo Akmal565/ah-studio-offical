@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.color.TransferFunctionTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:46.063Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.027">
+  <properties/>
+  <testcase name="hlgRoundTrip" classname="com.ahstudio.color.TransferFunctionTest" time="0.005"/>
+  <testcase name="rec709RoundTrip" classname="com.ahstudio.color.TransferFunctionTest" time="0.001"/>
+  <testcase name="srgbDecodeGolden" classname="com.ahstudio.color.TransferFunctionTest" time="0.0"/>
+  <testcase name="byIdRestoresFunctions" classname="com.ahstudio.color.TransferFunctionTest" time="0.011"/>
+  <testcase name="pqGolden100Nits" classname="com.ahstudio.color.TransferFunctionTest" time="0.001"/>
+  <testcase name="hlgGolden75Percent" classname="com.ahstudio.color.TransferFunctionTest" time="0.001"/>
+  <testcase name="pqRoundTrip" classname="com.ahstudio.color.TransferFunctionTest" time="0.001"/>
+  <testcase name="srgbRoundTrip" classname="com.ahstudio.color.TransferFunctionTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

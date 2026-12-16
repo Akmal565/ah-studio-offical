@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.captions.LocalWhisperAccuracyBenchmarkTest" tests="1" skipped="1" failures="0" errors="0" timestamp="2026-12-16T21:27:40.043Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.024">
+  <properties/>
+  <testcase name="runLocalBenchmarkAcrossModelsAndConfigs" classname="com.example.captions.LocalWhisperAccuracyBenchmarkTest" time="0.021">
+    <skipped/>
+  </testcase>
+  <system-out><![CDATA[BENCH-DIAG|soExists=false|libLoaded=false
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

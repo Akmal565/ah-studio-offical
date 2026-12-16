@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.TimelineSpeedInvariantTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:21:01.301Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.088">
+  <properties/>
+  <testcase name="reversedAudioClip_mapsPlayheadBackwardsThroughSourceWindow" classname="com.example.engine.TimelineSpeedInvariantTest" time="0.061"/>
+  <testcase name="forwardAudioClip_keepsForwardMapping" classname="com.example.engine.TimelineSpeedInvariantTest" time="0.001"/>
+  <testcase name="setClipSpeed_floorRecomputesSpeedInsteadOfBreakingInvariant" classname="com.example.engine.TimelineSpeedInvariantTest" time="0.008"/>
+  <testcase name="setClipSpeed_keepsSourceWindowInvariant" classname="com.example.engine.TimelineSpeedInvariantTest" time="0.001"/>
+  <testcase name="setClipSpeed_rescalesKeyframeTimes" classname="com.example.engine.TimelineSpeedInvariantTest" time="0.005"/>
+  <testcase name="trimClip_recordsExactlyOneUndoStep" classname="com.example.engine.TimelineSpeedInvariantTest" time="0.009"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

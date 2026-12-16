@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.media.reverse.ReverseFrameOrderTest" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:07:10.355Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.078">
+  <properties/>
+  <testcase name="frameOrderCheckAcceptsAReversedFileAndRejectsAForwardOne" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.004"/>
+  <testcase name="expectedFrameCountMatchesDurationAndFrameRate" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.001"/>
+  <testcase name="intermediateStorageIsLosslessFirstAndJpegOnlyAsALastResort" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.013"/>
+  <testcase name="pcmFrameReversalKeepsChannelsTogether" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.009"/>
+  <testcase name="reverseAudioModesRoundTrip" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.001"/>
+  <testcase name="requestWindowDurationIsNeverZero" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.002"/>
+  <testcase name="averageFrameRateIsMeasuredFromTimestamps" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.0"/>
+  <testcase name="mirroringReversesFrameOrderAndKeepsDuration" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.001"/>
+  <testcase name="timestampsAreStrictlyIncreasingEvenWithDuplicateSourceTimestamps" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.001"/>
+  <testcase name="singleFrameAndEmptyInputsAreSafe" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.001"/>
+  <testcase name="audioBlocksWalkThePcmBackwards" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.002"/>
+  <testcase name="qualityLadderDegradesInsteadOfOverflowingTheDisk" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.0"/>
+  <testcase name="failuresCarryTheirPipelineStage" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.011"/>
+  <testcase name="mirroringPreservesVariableFrameRateSpacing" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.022"/>
+  <testcase name="storageEstimateGrowsWithQualityAndPixels" classname="com.example.engine.media.reverse.ReverseFrameOrderTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

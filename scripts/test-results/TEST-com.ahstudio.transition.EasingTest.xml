@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.transition.EasingTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:46:16.788Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.057">
+  <properties/>
+  <testcase name="overshoot types exceed 1 but return to 1" classname="com.ahstudio.transition.EasingTest" time="0.007"/>
+  <testcase name="symmetric bezier hits midpoint exactly" classname="com.ahstudio.transition.EasingTest" time="0.002"/>
+  <testcase name="bezier linear controls equal linear" classname="com.ahstudio.transition.EasingTest" time="0.001"/>
+  <testcase name="determinism repeated evaluation" classname="com.ahstudio.transition.EasingTest" time="0.003"/>
+  <testcase name="endpoints exact for all types" classname="com.ahstudio.transition.EasingTest" time="0.0"/>
+  <testcase name="bezier rejects x controls outside 0-1" classname="com.ahstudio.transition.EasingTest" time="0.027"/>
+  <testcase name="input clamped outside 0-1" classname="com.ahstudio.transition.EasingTest" time="0.0"/>
+  <testcase name="non overshoot types are monotonic" classname="com.ahstudio.transition.EasingTest" time="0.011"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

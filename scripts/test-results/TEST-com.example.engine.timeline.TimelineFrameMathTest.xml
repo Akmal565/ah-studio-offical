@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.timeline.TimelineFrameMathTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:43.892Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.051">
+  <properties/>
+  <testcase name="timecodeUnderAnHourIsMinutesSecondsFrames" classname="com.example.engine.timeline.TimelineFrameMathTest" time="0.005"/>
+  <testcase name="microsecondFrameIndexSurvivesRoundTripAtCommonRates" classname="com.example.engine.timeline.TimelineFrameMathTest" time="0.031"/>
+  <testcase name="frameToMsRoundsAndNeverGoesNegative" classname="com.example.engine.timeline.TimelineFrameMathTest" time="0.0"/>
+  <testcase name="truncatingMicrosConversionsFloor" classname="com.example.engine.timeline.TimelineFrameMathTest" time="0.001"/>
+  <testcase name="frameDurationsAreClampedForInvalidRates" classname="com.example.engine.timeline.TimelineFrameMathTest" time="0.006"/>
+  <testcase name="msToFrameRoundsToNearestFrame" classname="com.example.engine.timeline.TimelineFrameMathTest" time="0.0"/>
+  <testcase name="alignToFrameSnapsToTheNearestFrameBoundary" classname="com.example.engine.timeline.TimelineFrameMathTest" time="0.001"/>
+  <testcase name="timecodeFromAnHourIncludesHours" classname="com.example.engine.timeline.TimelineFrameMathTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

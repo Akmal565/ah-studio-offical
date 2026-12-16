@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.tracking.TrackingSamplerTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:56.685Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.077">
+  <properties/>
+  <testcase name="detectionBudgetBeatsNaive24FpsScan" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.048"/>
+  <testcase name="analyzeProgressNeverRewindsAfterLock" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.001"/>
+  <testcase name="initialScanDoesNotWalkPastClipEnd" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.012"/>
+  <testcase name="shouldRedetectOnlyOnIntervalConfidenceJumpOrLoss" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.0"/>
+  <testcase name="fallbackScanSkipsUltraShortRangesAlreadyCoveredByTheInitialScan" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.0"/>
+  <testcase name="initialScanIsSparseAndStartsAtPlayhead" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.0"/>
+  <testcase name="stabilizerUsesSourceCadenceEvenOnLongClips" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.0"/>
+  <testcase name="adaptiveFpsDropsOnLongClips" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.001"/>
+  <testcase name="progressGateThrottlesSameState" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.001"/>
+  <testcase name="predictBoxUsesConstantVelocity" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.0"/>
+  <testcase name="fallbackScanIsBoundedStrictlyInsideTheRange" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.0"/>
+  <testcase name="fallbackScanClampsSampleCount" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.0"/>
+  <testcase name="lostLockDoesNotAbortRemainingDuration" classname="com.example.engine.ai.tracking.TrackingSamplerTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

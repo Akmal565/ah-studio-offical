@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.captions.CaptionsCoreUnitTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:27:39.249Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.132">
+  <properties/>
+  <testcase name="CueToWords distributes word timestamps evenly across cue duration" classname="com.example.captions.CaptionsCoreUnitTest" time="0.032"/>
+  <testcase name="SubtitleExporter produces correct SRT and VTT string formatting" classname="com.example.captions.CaptionsCoreUnitTest" time="0.05"/>
+  <testcase name="VttParser parses WebVTT header and timestamps correctly" classname="com.example.captions.CaptionsCoreUnitTest" time="0.02"/>
+  <testcase name="AssParser parses Advanced SubStation Alpha format dialogue" classname="com.example.captions.CaptionsCoreUnitTest" time="0.001"/>
+  <testcase name="SrtParser parses valid multi-cue SRT format accurately" classname="com.example.captions.CaptionsCoreUnitTest" time="0.002"/>
+  <testcase name="CaptionSegmentationEngine segments words based on length and timing constraints" classname="com.example.captions.CaptionsCoreUnitTest" time="0.012"/>
+  <testcase name="SubtitleImporter detects SRT, VTT, and plain TXT automatically" classname="com.example.captions.CaptionsCoreUnitTest" time="0.004"/>
+  <testcase name="Roundtrip test - export and import subtitles preserves content" classname="com.example.captions.CaptionsCoreUnitTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

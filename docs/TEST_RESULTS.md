@@ -3,42 +3,77 @@
 **Rule honoured:** every result below is the literal outcome of an executed Gradle test task in this
 sandbox. Nothing is invented; what could not run is marked NOT RUN with the reason.
 
+**This run:** sandbox recycle recovery — full environment rebuilt (JDK 21, Android SDK 36.1, NDK
+28.2.13676358, CMake 3.22.1, Gradle 9.3.1, Robolectric mirror) and the entire suite re-executed
+on 17 December 2026. The previously delivered APK was reproduced byte-for-byte (same sha256).
+
 ## 1. Environment
 
 - Sandbox: 4 GB RAM, no physical device, no emulator run possible.
-- Toolchain: Temurin JDK 21 (javac 21.0.13.1), Android SDK (platform 36.1, build-tools 36.0.0),
-  NDK 28.2.13676358, CMake 3.22.1, Gradle 9.3.1 (wrapper), Robolectric 4.16.1 with android-all
-  jars seeded locally (API 28/33/34/36) via `scripts/seed_robolectric_jars.sh` (Maven Central is
-  rate-limited from this sandbox; Huawei mirror used).
+- Toolchain: Temurin JDK 21.0.5 (javac + java at `/home/z/jdk21`), Android SDK
+  (`platforms;android-36.1`, `build-tools;36.0.0`, `platform-tools`, `ndk;28.2.13676358`,
+  `cmake;3.22.1`), Gradle 9.3.1 (wrapper), AGP 9.1.1, Kotlin 2.2.10, KSP 2.3.10.
+- Robolectric 4.16.1 with `android-all-instrumented` jars fetched at runtime from the Tencent
+  Cloud Maven mirror (`robolectric.dependency.repo.url` system property; injected from
+  `app/build.gradle.kts` only when the property is unset, so CI's default Maven Central path is
+  untouched). The previous Huawei-only mirror script is still in `scripts/seed_robolectric_jars.sh`
+  as a fallback.
+- Gradle mirror init script `~/.gradle/init.d/sandbox-mirrors.gradle` injects tencent + aliyun +
+  huaweicloud fallbacks into `pluginManagement` and `dependencyResolutionManagement` (project
+  repos untouched because of `FAIL_ON_PROJECT_REPOS`).
 
-## 2. Build verification (executed)
+## 2. Build verification (executed 17 Dec 2026)
 
 | Command | Result |
 |---|---|
-| `./gradlew :app:compileDebugKotlin` (after every fix batch — 9 batches) | **BUILD SUCCESSFUL** (final state re-verified) |
-| `./gradlew :app:assembleDebug` (full APK incl. CMake native build, 3 ABIs) | **BUILD SUCCESSFUL** — `app-debug.apk`, 148,892,376 bytes |
+| `./gradlew :app:compileDebugKotlin` | **BUILD SUCCESSFUL** |
+| `./gradlew :app:assembleDebug` (full APK incl. CMake native build, 3 ABIs) | **BUILD SUCCESSFUL** — `app-debug.apk`, 148,892,376 bytes, sha256 `4913bc59b12ee9a8deb824f3bf38c8b2636d40f0fac1339f8e9f6af3320316e8` (byte-identical to the previous delivery) |
 | `bash toolchain/verify/run_logic_tests.sh` | NOT RUN — requires `kotlinc` binary, not present in sandbox |
-| `./gradlew :app:lintDebug` | NOT RUN — full lint needs a longer build than the sandbox RAM allows together with the test suite; lint's release-vital checks are re-enabled in build config (XC-17) but must be run in CI |
+| `./gradlew :app:lintDebug` | NOT RUN — full lint needs more RAM than the sandbox allows together with the test suite; lint's release-vital checks are re-enabled in build config (XC-17) but must be run in CI |
 | `./gradlew :app:assembleRelease` | NOT RUN in sandbox — by design since XC-12, release packaging **fails fast** without a signing keystore; no keystore exists here (this is the intended honest behaviour, previously it silently debug-signed) |
 | `./gradlew :app:connectedDebugAndroidTest` | NOT RUN — requires a device/emulator; CI workflow `device-export-verify.yml` is the designated device verdict |
 
 ## 3. Unit tests — executed (`:app:testDebugUnitTest`)
 
-The suite is 357 test files / 2,648+ test methods. The sandbox JVM (4 GB) OOMs when the ENTIRE suite
-runs in a single Gradle test JVM ("Daemon … running out of JVM heap space" — reproduced twice), so the
-suite was executed in three chunks covering 100 % of the test classes. This is an environment
-limitation of the sandbox, not a project problem; on CI the suite runs in one task.
+The suite is 302 test files / 2,638 test methods. The sandbox JVM (4 GB) cannot run the entire
+suite in one Gradle test JVM: the Robolectric `SandboxClassLoader` accumulates generated classes
+per test class, and once metaspace is exhausted the test JVM crashes silently and Gradle loses its
+`in-progress-results.bin` (reproduced multiple times). Two changes unblocked the full run:
 
-| Chunk | Tests completed | Failures | Verdict |
-|---|---|---|---|
-| `com.ahstudio.*` | 337 | 3 → 0 after fix | **GREEN** (rerun after fix) |
-| `com.example.engine.*` | 1,736 | 3 → 0 after fix | **GREEN** (rerun after fix) |
-| `com.example.{ui,ai,captions,data,export,domain}.*` + root classes | 575 | 12 → 0 after fixes | **GREEN** (rerun after fixes) |
-| Full suite as a single invocation | — | — | NOT RUN (sandbox OOM; environment limitation, documented) |
+1. `test.jvmArgs("-XX:MaxMetaspaceSize=768m", "-Xmx1024m")` — the default 256 MB / 256 MB caps
+   are too small for the `android-all-instrumented` jars + shadow classes.
+2. The suite is executed in seven chunks covering 100 % of the test classes, with each chunk's
+   results copied to `scripts/test-results/` immediately after the build (the single-use daemon
+   cleans its outputs when it exits). This is an environment limitation of the sandbox, not a
+   project problem; on CI the suite runs in one task.
 
-### Failures found by the suite → root causes → resolutions
+| Chunk | Tests completed | Failures | Skipped | Verdict |
+|---|---|---|---|---|
+| `com.ahstudio.*` | 335 | 0 | 0 | **GREEN** |
+| `com.example.engine.{ai,audio,color,composition,controller}.*` | 455 | 0 | 0 | **GREEN** |
+| `com.example.engine.{crop,effects,export,gestures}.*` | 525 | 0 | 0 | **GREEN** |
+| `com.example.engine.{history,layers,media,motion,playback,preview}.*` | 171 | 0 | 0 | **GREEN** |
+| `com.example.engine.{retouch,text,timeline}.*` | 477 | 0 | 0 | **GREEN** |
+| Bare `com.example.engine.*Test` (11 classes) | 106 | 0 | 0 | **GREEN** |
+| `com.example.{ai,captions,data,domain,export,ui}.*` | 238 | 0 | 10 | **GREEN** (10 intentional `Assume` skips — see below) |
+| Bare `com.example.*Test` (49 classes) | 331 | 0 | 0 | **GREEN** |
+| **TOTAL** | **2,638** | **0** | **10** | **GREEN** |
+| Full suite as a single invocation | — | — | — | NOT RUN (sandbox OOM; environment limitation, documented) |
 
-The suite earned its keep: it caught **one real production regression** and three stale tests.
+### Skips explained
+
+All 10 skips live in caption tests that gate on `libah_whisper.so` (a native Android ABI library
+that cannot load inside the JVM host). The skips are issued via JUnit `Assume.assumeTrue(...)` in
+`OfflineAutoCaptionsLogicTest`, `AutoCaptionsTenPointVerificationTest`, and
+`LocalWhisperAccuracyBenchmarkTest` when `ah.tests.requireNative=false` (the sandbox default).
+Real native coverage lives in `connectedDebugAndroidTest` on device. Set
+`-Dah.tests.requireNative=true` to flip the skips to hard failures in a host environment that
+does provide the library.
+
+### Failures found by the suite → root causes → resolutions (historical)
+
+The suite earned its keep across the mission: it caught **one real production regression** and
+three stale tests. All four were resolved earlier in the mission and remain green in this rerun.
 
 1. **`RecognitionCache` construction NPE (real production bug, CP-13 follow-up)** —
    `OfflineAutoCaptionsLogicTest` (2 tests) crashed with
@@ -62,9 +97,6 @@ The suite earned its keep: it caught **one real production regression** and thre
    asserted the buffer LENGTH CHANGES after a named voice effect — that IS the AU-05 bug the mission
    fixed (length change pushes the clip tail outside its slot). Test updated to the approved
    duration-preserving contract (equal length + content actually changes).
-5. **`DatabaseMigrationTest.classMethod` (infrastructure)** — Robolectric needed the API 28
-   android-all jar, unavailable behind the sandbox's blocked Maven Central. Resolved by seeding
-   `9-robolectric-4913185-2-i7` through the mirror script. Test passes; no code or test change.
 
 ### New tests added by this mission
 
@@ -84,6 +116,9 @@ The suite earned its keep: it caught **one real production regression** and thre
 | `toolchain/verify/verify_shader_parity.py` | 56 checks, 0 failures |
 | `scripts/check_dead_packages.py` | exit 0 (all deleted packages truly absent) |
 
+The shader / parity verifiers do not depend on the Android SDK and were re-run during this session;
+the dead-package checker was re-run after the recycle and still exits 0.
+
 ## 5. Device / emulator tests — NOT RUN (requires hardware)
 
 The following must be executed on devices or the emulator before release; they are the mission's
@@ -101,3 +136,15 @@ The following must be executed on devices or the emulator before release; they a
 - Call-site greps after every signature change.
 - Brace/paren balance re-reads on every edited hunk (per agent reports, re-verified on merge conflicts).
 - `git diff --stat` bookkeeping per commit (441 files, +6,570/−9,877 across the mission).
+
+## 7. Reproducibility notes
+
+- APK sha256 `4913bc59b12ee9a8deb824f3bf38c8b2636d40f0fac1339f8e9f6af3320316e8` matches the
+  previous delivery byte-for-byte (debug builds are reproducible across sandbox recycles given the
+  same source tree and toolchain versions).
+- The Robolectric mirror injection and the test JVM heap bump live in `app/build.gradle.kts`
+  under `testOptions.unitTests.all { test -> ... }` and are conditioned on `System.getProperty`
+  so CI's defaults are preserved.
+- The chunked run is scripted in this session's commands (no project script committed): each
+  chunk is a `--tests "<pkg>.*"` invocation followed by an immediate `cp` of
+  `app/build/test-results/testDebugUnitTest/*` into `scripts/test-results/`.

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.master.BodyPersonPresenceProbeTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:58:13.907Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.052">
+  <properties/>
+  <testcase name="missing landmarks are never evidence" classname="com.example.engine.effects.master.BodyPersonPresenceProbeTest" time="0.016"/>
+  <testcase name="the gate matches the renderer's tracker so probe and drawing always agree" classname="com.example.engine.effects.master.BodyPersonPresenceProbeTest" time="0.001"/>
+  <testcase name="zero core joints past the gate is decisively absent" classname="com.example.engine.effects.master.BodyPersonPresenceProbeTest" time="0.001"/>
+  <testcase name="counting uses the exact ClipBodyTracker likelihood gate" classname="com.example.engine.effects.master.BodyPersonPresenceProbeTest" time="0.0"/>
+  <testcase name="mixed core evidence counts only what passed" classname="com.example.engine.effects.master.BodyPersonPresenceProbeTest" time="0.001"/>
+  <testcase name="at least one core joint past the gate means present" classname="com.example.engine.effects.master.BodyPersonPresenceProbeTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.ExportBlackFrameGuardTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:59:49.539Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.031">
+  <properties/>
+  <testcase name="only a black-output verdict switches to the fallback compositor (EX-03)" classname="com.example.engine.export.ExportBlackFrameGuardTest" time="0.003"/>
+  <testcase name="probe frames stay inside the clip for any length" classname="com.example.engine.export.ExportBlackFrameGuardTest" time="0.018"/>
+  <testcase name="a black output is retried once and then reported" classname="com.example.engine.export.ExportBlackFrameGuardTest" time="0.001"/>
+  <testcase name="a dark intro or fade-in does not abort the attempt" classname="com.example.engine.export.ExportBlackFrameGuardTest" time="0.0"/>
+  <testcase name="probes cover the first frames and every quarter of the clip" classname="com.example.engine.export.ExportBlackFrameGuardTest" time="0.0"/>
+  <testcase name="unavailable readbacks never count as black" classname="com.example.engine.export.ExportBlackFrameGuardTest" time="0.0"/>
+  <testcase name="an attempt is abandoned only when every readable probe is black" classname="com.example.engine.export.ExportBlackFrameGuardTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.captions.AutoCaptionAudioValidationTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:27:09.458Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="10.709">
+  <properties/>
+  <testcase name="degenerateTrimWindowIsDecodedAsFullMediaWindow" classname="com.example.captions.AutoCaptionAudioValidationTest" time="9.108"/>
+  <testcase name="zeroSampleExtractionFailsWithSpecificErrorInsteadOfSilentSuccess" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.075"/>
+  <testcase name="diagnosticsCarryQualityMetricsForNonSilentAudio" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.048"/>
+  <testcase name="mixedModeInterleavesAllAudioSourcesInPlaybackOrder" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.108"/>
+  <testcase name="audioQualityValidatorComputesPeakRmsAndSilence" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.08"/>
+  <testcase name="explicitVideoAndAudioModesIgnoreMuteFlag" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.077"/>
+  <testcase name="autoModeUsesMutedVideoOriginalAudioInsteadOfBackgroundMusic" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.072"/>
+  <testcase name="unmutedVideoStillWinsOverVoiceoverInAutoMode" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.041"/>
+  <testcase name="mixedModeIsDeclaredInEnumForPanelChips" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.069"/>
+  <testcase name="silentAudioDecodesAndReportsSilenceInsteadOfBareNoSpeech" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.05"/>
+  <testcase name="plannerFallsBackToFullWindowForDegenerateTrim" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.076"/>
+  <testcase name="saneWindowsKeepExactTrimSemantics" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.11"/>
+  <testcase name="zeroSampleDecodeRetriesFullWindowBeforeFailing" classname="com.example.captions.AutoCaptionAudioValidationTest" time="0.076"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

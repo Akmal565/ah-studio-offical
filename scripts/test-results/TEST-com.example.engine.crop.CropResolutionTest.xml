@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.crop.CropResolutionTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:57:35.584Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.08">
+  <properties/>
+  <testcase name="resolvingTheCommittedCropNormalizesWithoutChangingTheClip" classname="com.example.engine.crop.CropResolutionTest" time="0.061"/>
+  <testcase name="clearingADraftRevealsTheCommittedWindow" classname="com.example.engine.crop.CropResolutionTest" time="0.002"/>
+  <testcase name="previewSessionNeverChangesTheExportRead" classname="com.example.engine.crop.CropResolutionTest" time="0.004"/>
+  <testcase name="previewSessionSuppressesDraftAndCommittedCropForThatClipOnly" classname="com.example.engine.crop.CropResolutionTest" time="0.0"/>
+  <testcase name="missingAndFullFrameCropsResolveToNoCrop" classname="com.example.engine.crop.CropResolutionTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

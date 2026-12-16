@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.text.TextAnimatePresetsTest" tests="25" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:07.595Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.139">
+  <properties/>
+  <testcase name="secondWavePresetsFollowInExactlyTheRequestedOrder" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.044"/>
+  <testcase name="comboPresetsBindAnEntryAndAnExitKey" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.006"/>
+  <testcase name="typewriterOutRemovesCharactersProgressively" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.019"/>
+  <testcase name="shrinkOutScalesTowardZero" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.002"/>
+  <testcase name="entranceOnlyWindowIsClampedToTheClipDuration" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.0"/>
+  <testcase name="secondWaveThumbnailsRenderTheAhsSpecimenOriginalsKeepAbcd" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.001"/>
+  <testcase name="legacyStoredAnimationValuesKeepAnimating" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.003"/>
+  <testcase name="everyComboPresetPlaysAnEntryPhaseAndAnExitPhase" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.005"/>
+  <testcase name="animationOutPersistsOnTheClipForProjectSaveAndReopen" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.001"/>
+  <testcase name="everyInPresetSettlesToTheFullTextAfterTheEntrance" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.003"/>
+  <testcase name="everyInPresetReallyAnimatesAtMidEntrance" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.003"/>
+  <testcase name="blurOutGrowsBlurTowardTheEnd" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.001"/>
+  <testcase name="wordStaggerShowsEvenOnTheSingleWordAbcdSpecimen" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.001"/>
+  <testcase name="upOutMovesTheTextUpwardWhileFading" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.001"/>
+  <testcase name="windowsNeverExceedTheClipDuration" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.003"/>
+  <testcase name="exitPresetsReachNearZeroOpacityAtTheVeryEnd" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.006"/>
+  <testcase name="secondWavePresetsArePairwiseDistinctAtMidEntrance" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.003"/>
+  <testcase name="shortClipEntryFinishesBeforeExitStarts" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.001"/>
+  <testcase name="evaluationIsDeterministicForPreviewAndExportParity" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.001"/>
+  <testcase name="downOutMovesTheTextDownward" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.0"/>
+  <testcase name="blurInStartsBlurredAndClears" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.001"/>
+  <testcase name="everyOutPresetIsStaticBeforeItsWindowAndAnimatesAtTheEnd" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.003"/>
+  <testcase name="typewriterInTypesCharactersProgressively" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.022"/>
+  <testcase name="defaultAnimationDurationIsHalfASecond" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.0"/>
+  <testcase name="galleryRegistryMatchesTheSpecifiedContents" classname="com.example.engine.text.TextAnimatePresetsTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

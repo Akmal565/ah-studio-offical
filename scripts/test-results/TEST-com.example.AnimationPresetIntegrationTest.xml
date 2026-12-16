@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.AnimationPresetIntegrationTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:35:08.677Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.289">
+  <properties/>
+  <testcase name="threeD_normalPreset_producesPerspectiveState" classname="com.example.AnimationPresetIntegrationTest" time="0.123"/>
+  <testcase name="everyComboPreset_roundTrips_onText_withoutFallingBackToNone" classname="com.example.AnimationPresetIntegrationTest" time="0.064"/>
+  <testcase name="inAndOut_areIndependent_onEveryObjectType" classname="com.example.AnimationPresetIntegrationTest" time="0.003"/>
+  <testcase name="legacyTextClip_withStringAnimation_stillResolvesAndAnimates" classname="com.example.AnimationPresetIntegrationTest" time="0.001"/>
+  <testcase name="none_isSelectedOnlyWhenExplicitlyChosen" classname="com.example.AnimationPresetIntegrationTest" time="0.0"/>
+  <testcase name="motionPath_keyframes_moveTheSelectedObjectOnly" classname="com.example.AnimationPresetIntegrationTest" time="0.002"/>
+  <testcase name="everyInPreset_roundTrips_onSticker_withoutFallingBackToNone" classname="com.example.AnimationPresetIntegrationTest" time="0.019"/>
+  <testcase name="sharedEvaluator_fadeInOut_andZoomChangeScaleAndOpacity" classname="com.example.AnimationPresetIntegrationTest" time="0.001"/>
+  <testcase name="everyOutPreset_roundTrips_onSticker_withoutFallingBackToNone" classname="com.example.AnimationPresetIntegrationTest" time="0.033"/>
+  <testcase name="stickerPanelLegacyPick_syncsWithSettingsBlock" classname="com.example.AnimationPresetIntegrationTest" time="0.001"/>
+  <testcase name="durationSlider_changesTheRealAnimationTiming" classname="com.example.AnimationPresetIntegrationTest" time="0.002"/>
+  <testcase name="sharedEvaluator_loopPresets_actuallyMoveTheObject" classname="com.example.AnimationPresetIntegrationTest" time="0.0"/>
+  <testcase name="sharedEvaluator_directionCorrect_forAllSlideDirections" classname="com.example.AnimationPresetIntegrationTest" time="0.002"/>
+  <testcase name="sharedEvaluator_slideInLeft_movesObjectFromLeft_forStickerTextAndVideo" classname="com.example.AnimationPresetIntegrationTest" time="0.001"/>
+  <testcase name="legacyStickerLoop_stillApplies_withoutSettingsBlock" classname="com.example.AnimationPresetIntegrationTest" time="0.001"/>
+  <testcase name="everyInPreset_roundTrips_onText_and_onVideo" classname="com.example.AnimationPresetIntegrationTest" time="0.022"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

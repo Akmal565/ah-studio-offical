@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.face.FaceWarpMapperTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:46:12.008Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.081">
+  <properties/>
+  <testcase name="mirrorFlipsHorizontalPlacementAndDirection" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.021"/>
+  <testcase name="matrixPlacementMatchesClipPlacementForRotationsAndMirror" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.012"/>
+  <testcase name="inactiveParamsProduceNoOps" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.001"/>
+  <testcase name="portraitVideoWithContainerRotationMapsCornersCorrectly" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.001"/>
+  <testcase name="rotation90RotatesDirectionVector" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.001"/>
+  <testcase name="codecRoundTripsAndTreatsEmptyAsInactive" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.008"/>
+  <testcase name="slimMovesContentInwardOnBothSides" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.001"/>
+  <testcase name="registryDropsInactiveClips" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.001"/>
+  <testcase name="eachSliderProducesOps" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.004"/>
+  <testcase name="zoomScalesRadiusAndMovesCenterAboutViewportCentre" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.002"/>
+  <testcase name="centerIsFlippedToTextureSpaceAndRadiusScalesWithFrame" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.0"/>
+  <testcase name="jawPushMovesContentDownInTextureSpace" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.0"/>
+  <testcase name="keyframePositionAndScaleFollowTheClip" classname="com.ahstudio.face.FaceWarpMapperTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

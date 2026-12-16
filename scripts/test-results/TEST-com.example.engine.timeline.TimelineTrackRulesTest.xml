@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.timeline.TimelineTrackRulesTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:48.182Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.078">
+  <properties/>
+  <testcase name="shiftTracksMovesSelectedTracksOnly" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.049"/>
+  <testcase name="withTrackSettingsCreatesMissingEntries" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.001"/>
+  <testcase name="reorderMainTrackMovesClipAndRepacks" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.0"/>
+  <testcase name="rippleSkipsLockedTracksAndClampsAtZero" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.002"/>
+  <testcase name="rippleShiftsOnlyClipsAtOrAfterTheEditPoint" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.002"/>
+  <testcase name="clampToMainTrackEndDropsAndTrimsClipsPastTheEnd" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.002"/>
+  <testcase name="shiftTracksWithSortAllReordersUntouchedLists" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.001"/>
+  <testcase name="packMainTrackReturnsNullWhenAlreadyPacked" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.0"/>
+  <testcase name="shiftDeltaStopsTheEarliestClipAtZero" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.001"/>
+  <testcase name="cutPositionsAreSortedDistinctEdges" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.006"/>
+  <testcase name="earliestStartIgnoresLockedTracks" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.006"/>
+  <testcase name="packMainTrackRemovesGapsInListOrder" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.0"/>
+  <testcase name="clampToMainTrackEndIsNullWhenEverythingFits" classname="com.example.engine.timeline.TimelineTrackRulesTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

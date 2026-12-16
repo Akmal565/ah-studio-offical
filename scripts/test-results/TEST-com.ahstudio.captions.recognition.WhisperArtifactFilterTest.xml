@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" tests="21" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:38.576Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.102">
+  <properties/>
+  <testcase name="mid-text and real-word tokens are never stripped" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.057"/>
+  <testcase name="hallucinated phrases over silence are dropped" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.012"/>
+  <testcase name="normal speech utterances pass through untouched" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.001"/>
+  <testcase name="tiny numerical overlap is not speech evidence" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.002"/>
+  <testcase name="real speech in any language always survives" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.001"/>
+  <testcase name="bracketed sound event markers are dropped" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.001"/>
+  <testcase name="repeated single token over silence is dropped (decoder lock-in)" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.001"/>
+  <testcase name="hallucinated phrases over non-speech audio are dropped" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.0"/>
+  <testcase name="hallucination predicate normalizes punctuation and case" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.001"/>
+  <testcase name="glued marker utterances keep word timestamps consistent" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.003"/>
+  <testcase name="device trace - music video with hallucinated outro keeps only real captions" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.001"/>
+  <testcase name="mixed segment containing real words keeps the real words and strips the glued marker" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.0"/>
+  <testcase name="blank text is dropped" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.001"/>
+  <testcase name="real overlap above threshold is speech evidence" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.0"/>
+  <testcase name="markers glued to real text are stripped from both edges" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.001"/>
+  <testcase name="empty regions mean no speech evidence" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.0"/>
+  <testcase name="genuine spoken thank-you over real speech is kept" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.0"/>
+  <testcase name="filter is a no-op on an empty list" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.001"/>
+  <testcase name="short hallucinations over real speech are kept (VAD gate)" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.0"/>
+  <testcase name="music note glyphs and punctuation-only segments are dropped" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.0"/>
+  <testcase name="non-speech marker predicate" classname="com.ahstudio.captions.recognition.WhisperArtifactFilterTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

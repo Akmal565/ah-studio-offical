@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.master.BodyEffectsRepairContractTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:58:07.506Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="4.994">
+  <properties/>
+  <testcase name="sameTypeRecommitRepairsAWindowThatLeftTheClip" classname="com.example.engine.effects.master.BodyEffectsRepairContractTest" time="4.056"/>
+  <testcase name="removedBodyTypesIncludeTheAncientVfxBodyCatalogCodes" classname="com.example.engine.effects.master.BodyEffectsRepairContractTest" time="0.099"/>
+  <testcase name="selectionEpochAdvancesOnEveryUserSelection" classname="com.example.engine.effects.master.BodyEffectsRepairContractTest" time="0.09"/>
+  <testcase name="emptyMaskGuardThresholdIsTheHonestNoPersonVerdict" classname="com.example.engine.effects.master.BodyEffectsRepairContractTest" time="0.114"/>
+  <testcase name="poseGateFallsBackToShoulderAnchorsOnCroppedFraming" classname="com.example.engine.effects.master.BodyEffectsRepairContractTest" time="0.053"/>
+  <testcase name="sameTypeRecommitKeepsAWindowThatStillOverlapsTheClip" classname="com.example.engine.effects.master.BodyEffectsRepairContractTest" time="0.095"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

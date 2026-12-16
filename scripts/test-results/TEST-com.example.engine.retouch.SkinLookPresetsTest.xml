@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.SkinLookPresetsTest" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:13:46.568Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.186">
+  <properties/>
+  <testcase name="intensityScalesTextureAndCrossFadesTheToneGrade" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.031"/>
+  <testcase name="everyAdjustmentChangesTheRenderedUniformsOfTheSelectedPreset" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.033"/>
+  <testcase name="adjustmentsAreClampedToTheirRanges" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.0"/>
+  <testcase name="eachFaceKeepsItsOwnPresetAndBothRender" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.03"/>
+  <testcase name="intensityZeroUnbadgesButKeepsTheSelection" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.002"/>
+  <testcase name="allRequestedSkinLooksExistInPanelOrder" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.001"/>
+  <testcase name="everyLookUniformIsDeclaredAndUsedByTheSkinShader" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.027"/>
+  <testcase name="thePresetAndItsAdjustmentsSurviveAProjectRoundTrip" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.04"/>
+  <testcase name="adjustingWithoutAPresetChangesNothing" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.0"/>
+  <testcase name="intensityFullMatchesTheConfiguredRecipe" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.001"/>
+  <testcase name="thePresetStaysActiveOnEveryFrameOfTheSelectedClip" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.003"/>
+  <testcase name="everyPresetProducesADistinctRenderedConfiguration" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.001"/>
+  <testcase name="tappingASecondPresetReplacesTheFirstOne" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.001"/>
+  <testcase name="intensityZeroProducesNoSkinPassSoThePixelsAreOriginal" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.004"/>
+  <testcase name="noPresetKeepsTheHistoricalPerToolPlanUntouched" classname="com.example.engine.retouch.SkinLookPresetsTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.TimelineEngineCropTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:20:54.986Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.095">
+  <properties/>
+  <testcase name="cropCommitIsOneUndoStepAndLeavesSourceAndTimelineTimingUntouched" classname="com.example.engine.TimelineEngineCropTest" time="0.079"/>
+  <testcase name="cropCanBeCommittedOnAnOverlayAndLockedClipsRejectEdits" classname="com.example.engine.TimelineEngineCropTest" time="0.006"/>
+  <testcase name="untouchedFreeCropClearsInsteadOfCreatingAHistoryEntry" classname="com.example.engine.TimelineEngineCropTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

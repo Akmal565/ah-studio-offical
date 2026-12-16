@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.EffectsPipelineVerificationTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:35:39.862Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="6.084">
+  <properties/>
+  <testcase name="verifyAll16AiCatalogEffectsAreSupported" classname="com.example.EffectsPipelineVerificationTest" time="4.791"/>
+  <testcase name="verifyUntargetedGlobalTimelineEffects" classname="com.example.EffectsPipelineVerificationTest" time="0.24"/>
+  <testcase name="verifyEffectTimingAndClipBoundaryIsolation" classname="com.example.EffectsPipelineVerificationTest" time="0.13"/>
+  <testcase name="verifyAll200VfxCatalogEffectsAreSupportedAndMapped" classname="com.example.EffectsPipelineVerificationTest" time="0.068"/>
+  <testcase name="verifyCanvasRenderingOfDiverseEffectCategoriesWithoutExceptions" classname="com.example.EffectsPipelineVerificationTest" time="0.153"/>
+  <testcase name="verifyPreviewAndExportEvaluateIdenticalComposedFrames" classname="com.example.EffectsPipelineVerificationTest" time="0.085"/>
+  <testcase name="verifyMotionTransformCalculationForShakeAndZoom" classname="com.example.EffectsPipelineVerificationTest" time="0.117"/>
+  <testcase name="verifyKeyframedEffectIntensityInterpolation" classname="com.example.EffectsPipelineVerificationTest" time="0.089"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

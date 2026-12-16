@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.FaceExpressionResolverTest" tests="8" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:57:47.449Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.035">
+  <properties/>
+  <testcase name="toStateRecoversSlidersAndFlagsHonestly" classname="com.example.engine.effects.FaceExpressionResolverTest" time="0.005"/>
+  <testcase name="legacyCodecStringsStillDecodeIdentically" classname="com.example.engine.effects.FaceExpressionResolverTest" time="0.02"/>
+  <testcase name="signedChannelsRoundTripThroughTheCodec" classname="com.example.engine.effects.FaceExpressionResolverTest" time="0.001"/>
+  <testcase name="intensityScalesThePresetShape" classname="com.example.engine.effects.FaceExpressionResolverTest" time="0.0"/>
+  <testcase name="autoBlinkSurvivesTheRoundTrip" classname="com.example.engine.effects.FaceExpressionResolverTest" time="0.001"/>
+  <testcase name="presetsAreRealDistinctChannelSets" classname="com.example.engine.effects.FaceExpressionResolverTest" time="0.0"/>
+  <testcase name="neutralStateResolvesToAllZeroFace" classname="com.example.engine.effects.FaceExpressionResolverTest" time="0.001"/>
+  <testcase name="slidersAddSignedOffsetsOnTopOfThePreset" classname="com.example.engine.effects.FaceExpressionResolverTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

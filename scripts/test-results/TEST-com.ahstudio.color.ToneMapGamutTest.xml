@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.color.ToneMapGamutTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:45.398Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.038">
+  <properties/>
+  <testcase name="reinhardWhitePoint4" classname="com.ahstudio.color.ToneMapGamutTest" time="0.002"/>
+  <testcase name="toneMappersMonotonic" classname="com.ahstudio.color.ToneMapGamutTest" time="0.001"/>
+  <testcase name="acesBlackZero_whiteClampsOne" classname="com.ahstudio.color.ToneMapGamutTest" time="0.001"/>
+  <testcase name="gamutCompressionPreservesLuma_andContainsResult" classname="com.ahstudio.color.ToneMapGamutTest" time="0.028"/>
+  <testcase name="hableBlackZero_whiteAt5_6" classname="com.ahstudio.color.ToneMapGamutTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.captions.WhisperLoopDetectorTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:27:56.397Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.057">
+  <properties/>
+  <testcase name="loop inside longer transcript is detected" classname="com.example.captions.WhisperLoopDetectorTest" time="0.034"/>
+  <testcase name="urdu repetition is detected" classname="com.example.captions.WhisperLoopDetectorTest" time="0.002"/>
+  <testcase name="five identical repeats stay below the threshold" classname="com.example.captions.WhisperLoopDetectorTest" time="0.002"/>
+  <testcase name="natural repeated speech stays below the bound" classname="com.example.captions.WhisperLoopDetectorTest" time="0.001"/>
+  <testcase name="blank and short inputs are safe" classname="com.example.captions.WhisperLoopDetectorTest" time="0.005"/>
+  <testcase name="normal sentences never loop" classname="com.example.captions.WhisperLoopDetectorTest" time="0.002"/>
+  <testcase name="six identical repeats mark a loop" classname="com.example.captions.WhisperLoopDetectorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

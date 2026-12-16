@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.timeline.TimelineClipVisibilityTest" tests="2" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:43.187Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.083">
+  <properties/>
+  <testcase name="rangeIsStartInclusiveEndExclusive" classname="com.example.engine.timeline.TimelineClipVisibilityTest" time="0.002"/>
+  <testcase name="evaluatorAndPreviewShareTheSameRange" classname="com.example.engine.timeline.TimelineClipVisibilityTest" time="0.077"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

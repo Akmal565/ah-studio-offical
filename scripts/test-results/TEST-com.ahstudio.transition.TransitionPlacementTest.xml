@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.transition.TransitionPlacementTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:46:19.871Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.04">
+  <properties/>
+  <testcase name="placement after clip B end fails" classname="com.ahstudio.transition.TransitionPlacementTest" time="0.014"/>
+  <testcase name="valid straddling placement passes clip validation" classname="com.ahstudio.transition.TransitionPlacementTest" time="0.001"/>
+  <testcase name="invalid anchor rejected" classname="com.ahstudio.transition.TransitionPlacementTest" time="0.003"/>
+  <testcase name="b biased starts at cut" classname="com.ahstudio.transition.TransitionPlacementTest" time="0.002"/>
+  <testcase name="placement before clip A start fails" classname="com.ahstudio.transition.TransitionPlacementTest" time="0.0"/>
+  <testcase name="custom anchor" classname="com.ahstudio.transition.TransitionPlacementTest" time="0.001"/>
+  <testcase name="duration exceeding clip A length fails loudly" classname="com.ahstudio.transition.TransitionPlacementTest" time="0.008"/>
+  <testcase name="centered math" classname="com.ahstudio.transition.TransitionPlacementTest" time="0.001"/>
+  <testcase name="a biased ends at cut" classname="com.ahstudio.transition.TransitionPlacementTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

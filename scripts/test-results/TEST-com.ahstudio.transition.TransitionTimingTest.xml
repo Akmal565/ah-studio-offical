@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.transition.TransitionTimingTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:46:20.507Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.046">
+  <properties/>
+  <testcase name="reverse direction pure function of time not direction" classname="com.ahstudio.transition.TransitionTimingTest" time="0.009"/>
+  <testcase name="zero and invalid durations rejected" classname="com.ahstudio.transition.TransitionTimingTest" time="0.005"/>
+  <testcase name="window is half-open" classname="com.ahstudio.transition.TransitionTimingTest" time="0.001"/>
+  <testcase name="speed change does not shift window" classname="com.ahstudio.transition.TransitionTimingTest" time="0.0"/>
+  <testcase name="duration cap enforced" classname="com.ahstudio.transition.TransitionTimingTest" time="0.002"/>
+  <testcase name="eased progress bounded" classname="com.ahstudio.transition.TransitionTimingTest" time="0.001"/>
+  <testcase name="clamped before and after" classname="com.ahstudio.transition.TransitionTimingTest" time="0.0"/>
+  <testcase name="raw progress boundaries" classname="com.ahstudio.transition.TransitionTimingTest" time="0.001"/>
+  <testcase name="determinism same time twice same value" classname="com.ahstudio.transition.TransitionTimingTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

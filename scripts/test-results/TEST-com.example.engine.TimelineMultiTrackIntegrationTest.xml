@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.TimelineMultiTrackIntegrationTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:20:59.039Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.342">
+  <properties/>
+  <testcase name="moveClipToAnotherLaneAndBack" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.091"/>
+  <testcase name="audioTrimLeftAdvancesSourceStart" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.002"/>
+  <testcase name="lockedLaneRejectsEdits" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.005"/>
+  <testcase name="trimLeftOnOverlayKeepsRightEdgeAndSourceOffset" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.002"/>
+  <testcase name="addAndRemoveTrackKeepsOtherLanesIntact" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.044"/>
+  <testcase name="splitAllTracksCutsEveryTrackUnderPlayhead" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.039"/>
+  <testcase name="trimEndIsBoundedByRealMediaLength" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.002"/>
+  <testcase name="lanePermutationsKeepSingleClipOwnership" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.001"/>
+  <testcase name="positionUsKeepsMicrosecondPrecision" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.003"/>
+  <testcase name="noOpEditsDoNotPolluteUndoHistory" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.011"/>
+  <testcase name="deleteAndDuplicateRoundTripThroughUndo" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.032"/>
+  <testcase name="splitUndoRedoRestoresExactState" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.004"/>
+  <testcase name="largeProjectStaysConsistentAndFast" classname="com.example.engine.TimelineMultiTrackIntegrationTest" time="0.097"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.preview.PreviewFramePlanTest" tests="18" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:07:20.857Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.124">
+  <properties/>
+  <testcase name="bringingAPipForwardAlsoChangesPriorityWhenTheCodecBudgetIsFull" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.05"/>
+  <testcase name="canCompositeJudgesEachClipByItsOwnUri" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.024"/>
+  <testcase name="editDuringDrawNeverSubmitsThatSceneAndFailedSwapsAreRetried" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.008"/>
+  <testcase name="noneTransitionAddsNoDecodes" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.003"/>
+  <testcase name="awaitingAnImageOrDecoderDoesNotSubmitAPartialHeldFrame" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.004"/>
+  <testcase name="hiddenMediaDoesNotBlockOtherVisibleLayerSources" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.001"/>
+  <testcase name="clipsVisibleAtReturnsActiveClipAndPlayheadOverlays" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.001"/>
+  <testcase name="renderGateRedrawsOnNewFrameOrGeneration" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.003"/>
+  <testcase name="mainAndOverlaysAreDecodedAtTheirExactSourceTimeInPriorityOrder" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.001"/>
+  <testcase name="hiddenTransitionSidesAreNeitherSampledNorPinnedByPreviewOrExport" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.006"/>
+  <testcase name="generatedVisualsWithoutMainMediaCanUseTheSharedCompositor" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.009"/>
+  <testcase name="overlayOnlyProjectsProbeTheirActualActiveSources" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.001"/>
+  <testcase name="transitionDecodesTheIncomingSideAtItsOwnSourceTime" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.002"/>
+  <testcase name="brokenClipFarFromThePlayheadDoesNotBlockTheCompositor" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.001"/>
+  <testcase name="canCompositeOnlyRealPlayableProjects" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.001"/>
+  <testcase name="stillImagesBecomeTexturesAndSyntheticClipsAreSkipped" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.001"/>
+  <testcase name="syntheticSchemesAreRecognised" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.001"/>
+  <testcase name="brokenOverlayAwayFromThePlayheadDoesNotBlockButVisibleOneDoes" classname="com.example.engine.preview.PreviewFramePlanTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

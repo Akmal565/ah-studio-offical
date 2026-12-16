@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.text.TextToolColorAuditTest" tests="15" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:29.983Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.062">
+  <properties/>
+  <testcase name="hashDiffersWhenGlowColorChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.042"/>
+  <testcase name="hashDiffersWhenShadowColorChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.001"/>
+  <testcase name="hashDiffersWhenTextColorChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.001"/>
+  <testcase name="hashDiffersWhenBackgroundColorChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.0"/>
+  <testcase name="hashDiffersWhenGradientDirectionChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.001"/>
+  <testcase name="hashDiffersWhenCornerRadiusChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.001"/>
+  <testcase name="hashDiffersWhenShadowOffsetXChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.0"/>
+  <testcase name="hashDiffersWhenBackgroundShapeChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.0"/>
+  <testcase name="hashDiffersWhenStrokeColorChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.001"/>
+  <testcase name="hashDiffersWhenShadowBlurChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.0"/>
+  <testcase name="hashDiffersWhenBgPaddingChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.001"/>
+  <testcase name="hashIsEqualForClipsEqualInAllHashedFields" classname="com.example.engine.text.TextToolColorAuditTest" time="0.0"/>
+  <testcase name="hashDiffersWhenGlowRadiusChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.001"/>
+  <testcase name="hashDiffersWhenShadowOffsetYChanges" classname="com.example.engine.text.TextToolColorAuditTest" time="0.001"/>
+  <testcase name="hashIsStableAcrossIdenticalInvocations" classname="com.example.engine.text.TextToolColorAuditTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

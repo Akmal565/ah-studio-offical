@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.preview.PreviewCoveragePolicyTest" tests="20" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:07:19.371Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.212">
+  <properties/>
+  <testcase name="aProjectLevelFilterRequiresComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.034"/>
+  <testcase name="arOverlaysRequireComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.029"/>
+  <testcase name="projectLevelColourAdjustmentsRequireComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.001"/>
+  <testcase name="anEnabledShapeMaskRequiresComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.001"/>
+  <testcase name="aLutOnlyGradeStaysOnThePlayerPath" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.119"/>
+  <testcase name="aMainTrackFilterRequiresComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.001"/>
+  <testcase name="aNormalBlendModeStaysOnThePlayerPath" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.0"/>
+  <testcase name="anOverlayCarryingOnlyDefaultLookValuesStaysOnThePlayerPath" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.0"/>
+  <testcase name="aDisabledOrZeroIntensityMainTrackFilterStaysOnThePlayerPath" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.001"/>
+  <testcase name="anEnabledMaskOnAnOverlayRequiresComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.0"/>
+  <testcase name="aMainTrackColourAdjustmentRequiresComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.0"/>
+  <testcase name="aClearedFaceReshapeDoesNotForceTheCompositor" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.004"/>
+  <testcase name="aMainTrackDefaultResetStaysOnThePlayerPath" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.0"/>
+  <testcase name="aClipLocalLookOnAnOverlayRequiresComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.002"/>
+  <testcase name="aPlainProjectStaysOnThePlayerPath" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.001"/>
+  <testcase name="faceAndBodyReshapeRequireComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.003"/>
+  <testcase name="trackedEffectClipsRequireComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.007"/>
+  <testcase name="aDisabledOrNoneShapeMaskStaysOnThePlayerPath" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.0"/>
+  <testcase name="aColourGradeBeyondALutRequiresComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.002"/>
+  <testcase name="aNonNormalBlendModeRequiresComposition" classname="com.example.engine.preview.PreviewCoveragePolicyTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

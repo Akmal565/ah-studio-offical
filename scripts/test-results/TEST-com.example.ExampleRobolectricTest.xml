@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.ExampleRobolectricTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:35:46.960Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.087">
+  <properties/>
+  <testcase name="video composition engine evaluates frame properties and transforms" classname="com.example.ExampleRobolectricTest" time="4.165"/>
+  <testcase name="timeline engine trims video clip source in and out points and recalculates contiguous timing" classname="com.example.ExampleRobolectricTest" time="0.194"/>
+  <testcase name="timeline engine reorders video clips and recalculates contiguous timing" classname="com.example.ExampleRobolectricTest" time="0.168"/>
+  <testcase name="read string from context" classname="com.example.ExampleRobolectricTest" time="0.05"/>
+  <testcase name="timeline engine supports adding video and overlay clips" classname="com.example.ExampleRobolectricTest" time="0.088"/>
+  <testcase name="gpu composition shader sources contain required uniforms and algorithms" classname="com.example.ExampleRobolectricTest" time="0.076"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

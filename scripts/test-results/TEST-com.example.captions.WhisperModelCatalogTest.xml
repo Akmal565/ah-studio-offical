@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.captions.WhisperModelCatalogTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:27:57.096Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.045">
+  <properties/>
+  <testcase name="validator accepts the pinned q4_0 header" classname="com.example.captions.WhisperModelCatalogTest" time="0.007"/>
+  <testcase name="resolver adopts the first acceptable installed variant" classname="com.example.captions.WhisperModelCatalogTest" time="0.024"/>
+  <testcase name="all variants are distinct and well formed" classname="com.example.captions.WhisperModelCatalogTest" time="0.006"/>
+  <testcase name="official q5_1 pin must never drift" classname="com.example.captions.WhisperModelCatalogTest" time="0.001"/>
+  <testcase name="validator accepts the pinned q5_1 header" classname="com.example.captions.WhisperModelCatalogTest" time="0.0"/>
+  <testcase name="validator rejects english-only non-small and unknown quants" classname="com.example.captions.WhisperModelCatalogTest" time="0.0"/>
+  <testcase name="default is the light q4_0 variant for fresh installs" classname="com.example.captions.WhisperModelCatalogTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

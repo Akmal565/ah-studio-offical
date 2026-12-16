@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.captions.engine.CaptionProgressRailTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:30.701Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.053">
+  <properties/>
+  <testcase name="backward real events never move the journey backwards" classname="com.ahstudio.captions.engine.CaptionProgressRailTest" time="0.033"/>
+  <testcase name="tail creep with a small remaining gap closes faster than the base tau (CP-04)" classname="com.ahstudio.captions.engine.CaptionProgressRailTest" time="0.001"/>
+  <testcase name="first emit surfaces the phase at zero" classname="com.ahstudio.captions.engine.CaptionProgressRailTest" time="0.0"/>
+  <testcase name="creep waits for the idle window before moving past the last real event" classname="com.ahstudio.captions.engine.CaptionProgressRailTest" time="0.003"/>
+  <testcase name="big real jump is ramped through intermediate values instead of teleporting" classname="com.ahstudio.captions.engine.CaptionProgressRailTest" time="0.003"/>
+  <testcase name="transcribeBand maps audio position into the unified journey" classname="com.ahstudio.captions.engine.CaptionProgressRailTest" time="0.0"/>
+  <testcase name="stage change emits immediately even when the fraction is unchanged" classname="com.ahstudio.captions.engine.CaptionProgressRailTest" time="0.001"/>
+  <testcase name="creep keeps the bar alive during long silent phases but never crosses the ceiling" classname="com.ahstudio.captions.engine.CaptionProgressRailTest" time="0.001"/>
+  <testcase name="restart resets the journey and counts the reset" classname="com.ahstudio.captions.engine.CaptionProgressRailTest" time="0.002"/>
+  <testcase name="tiny movements below the emit threshold do not spam emissions" classname="com.ahstudio.captions.engine.CaptionProgressRailTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

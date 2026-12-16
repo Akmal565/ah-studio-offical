@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.OverlayTrackBindingTest" tests="27" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:11.056Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.298">
+  <properties/>
+  <testcase name="rotatedSourceUsesDisplayAspect" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.005"/>
+  <testcase name="fourKAnd1080ShareNormalizedPose" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.091"/>
+  <testcase name="overlayPxMappingInvertsForLetterboxedVideo" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.007"/>
+  <testcase name="letterboxMappingKeepsCenterAndContractsVertical" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.003"/>
+  <testcase name="rebindHostReplacesTrackAndKeepsUserOffset" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.016"/>
+  <testcase name="previewAndExportSampleTheSamePose" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.064"/>
+  <testcase name="rotationAndScaleFollowTarget" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.001"/>
+  <testcase name="overlayPxMappingRoundTripsThroughRotation" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.0"/>
+  <testcase name="longDurationSamplingStaysInsideTrack" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.008"/>
+  <testcase name="overlayPxMappingFallsBackToIdentityWithoutVideoDims" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.0"/>
+  <testcase name="trackedTextKeepsInterpolatorPose" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.018"/>
+  <testcase name="trackingDoesNotMutateVideoColorFields" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.001"/>
+  <testcase name="temporaryOcclusionHoldsThenReacquires" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.001"/>
+  <testcase name="multipleTargetsDoNotOverwriteEachOther" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.001"/>
+  <testcase name="textFollowsObjectIndependentlyOfFaceSticker" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.002"/>
+  <testcase name="localSpriteDoesNotReapplyTrackBind" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.001"/>
+  <testcase name="exportTranslationUsesComposedPoseOnce" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.0"/>
+  <testcase name="blurEffectStoresIndependentBinding" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.013"/>
+  <testcase name="splitKeepsBindingOnMatchingUri" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.004"/>
+  <testcase name="roundTripIndependentOfClipMotionTrack" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.001"/>
+  <testcase name="maskBindingDoesNotUseLaterClipTrack" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.001"/>
+  <testcase name="trimAndSpeedChangeRemapViaLiveHost" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.001"/>
+  <testcase name="trackedOverlayPreviewMatchesExportWithoutExtraCrop" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.002"/>
+  <testcase name="stickerFollowsFaceAndPreservesUserOffset" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.002"/>
+  <testcase name="timelineEvaluatorSamplesMaskAndStickerForExport" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.005"/>
+  <testcase name="seekAndPlayUseSourceTimeNotUiFrames" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.0"/>
+  <testcase name="overlayPxMappingInvertsForAspectMatchedCanvas" classname="com.example.engine.ai.OverlayTrackBindingTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

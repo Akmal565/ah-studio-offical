@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.layers.LayerFrameOrderingTest" tests="6" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:06:53.236Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.16">
+  <properties/>
+  <testcase name="previewAndExportAssemblyPreserveTheExactSameVisualOrder" classname="com.example.engine.layers.LayerFrameOrderingTest" time="0.1"/>
+  <testcase name="previewPlanningNeverStripsTextStickersOrShapes" classname="com.example.engine.layers.LayerFrameOrderingTest" time="0.002"/>
+  <testcase name="evaluatorFrameConversionDoesNotDropOrderOrShapes" classname="com.example.engine.layers.LayerFrameOrderingTest" time="0.001"/>
+  <testcase name="frameCopiesRebuildRanksWhenLayersAreNotActive" classname="com.example.engine.layers.LayerFrameOrderingTest" time="0.014"/>
+  <testcase name="staleDuplicateAndInactiveIdsNeverCreateDrawableLayers" classname="com.example.engine.layers.LayerFrameOrderingTest" time="0.002"/>
+  <testcase name="ranksMatchTheAuthoritativeOrderForEveryVisualTypeAndEveryMove" classname="com.example.engine.layers.LayerFrameOrderingTest" time="0.031"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

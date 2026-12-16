@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.domain.model.PreviewFitTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:28:19.099Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.069">
+  <properties/>
+  <testcase name="containCanvasKeepsPortraitSquareAndFourFiveProjectsAtTheirFullSize" classname="com.example.domain.model.PreviewFitTest" time="0.035"/>
+  <testcase name="a720pAndA4kClipGetTheSameFitAsFullHdInASixteenByNineCanvas" classname="com.example.domain.model.PreviewFitTest" time="0.001"/>
+  <testcase name="fitAxesPreservesAspectAndOnlyLettersTheLooseAxis" classname="com.example.domain.model.PreviewFitTest" time="0.0"/>
+  <testcase name="aPortraitSourceInASixteenByNineProjectIsPillarboxedNotCropped" classname="com.example.domain.model.PreviewFitTest" time="0.0"/>
+  <testcase name="sixteenByNineCanvasInAPortraitEditorFitsTheWidth" classname="com.example.domain.model.PreviewFitTest" time="0.0"/>
+  <testcase name="missingSourceDimensionsNeverProduceAnInvalidScale" classname="com.example.domain.model.PreviewFitTest" time="0.0"/>
+  <testcase name="everyProjectAspectRatioContainsInEveryEditorAreaWithoutOverflow" classname="com.example.domain.model.PreviewFitTest" time="0.011"/>
+  <testcase name="theOldOverflowingLayoutIsRejectedAndTheNewOneIsAccepted" classname="com.example.domain.model.PreviewFitTest" time="0.0"/>
+  <testcase name="aFullHdLandscapeClipExactlyFillsItsOwnSixteenByNineCanvas" classname="com.example.domain.model.PreviewFitTest" time="0.0"/>
+  <testcase name="aZeroAreaReportsZeroSoTheCallerKeepsItsLayout" classname="com.example.domain.model.PreviewFitTest" time="0.0"/>
+  <testcase name="fitAxesIsIdentityForDegenerateInputs" classname="com.example.domain.model.PreviewFitTest" time="0.001"/>
+  <testcase name="aRotatedLandscapeSourceUsesItsDisplayDimensions" classname="com.example.domain.model.PreviewFitTest" time="0.0"/>
+  <testcase name="aTallAreaIsHeightBoundAndAWideAreaIsWidthBound" classname="com.example.domain.model.PreviewFitTest" time="0.001"/>
+  <testcase name="aNonsenseAspectRatioFallsBackToTheAreaInsteadOfCrashing" classname="com.example.domain.model.PreviewFitTest" time="0.008"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

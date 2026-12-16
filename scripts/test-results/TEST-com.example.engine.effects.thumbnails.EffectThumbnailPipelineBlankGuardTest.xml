@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.thumbnails.EffectThumbnailPipelineBlankGuardTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:59:06.497Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.849">
+  <properties/>
+  <testcase name="degenerate 1x1 black pixel counts as blank" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineBlankGuardTest" time="4.584"/>
+  <testcase name="an effect frame with bright strokes is NOT blank" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineBlankGuardTest" time="0.177"/>
+  <testcase name="uniform black is blank" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineBlankGuardTest" time="0.031"/>
+  <testcase name="near-black with a few dim pixels is still blank (buffer untouched by a failed readback)" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineBlankGuardTest" time="0.085"/>
+  <testcase name="cache self-heal deletes a blank cached entry (treated as a miss)" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineBlankGuardTest" time="0.289"/>
+  <testcase name="cache load still serves a real rendered entry" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineBlankGuardTest" time="0.098"/>
+  <testcase name="a dark scene with real content is NOT blank" classname="com.example.engine.effects.thumbnails.EffectThumbnailPipelineBlankGuardTest" time="0.092"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

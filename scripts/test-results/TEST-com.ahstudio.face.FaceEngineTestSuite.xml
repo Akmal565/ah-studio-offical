@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.face.FaceEngineTestSuite" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:46:04.496Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="6.866">
+  <properties/>
+  <testcase name="testDetectionGapCoastsAsPredictedAndRecoversSameId" classname="com.ahstudio.face.FaceEngineTestSuite" time="5.664"/>
+  <testcase name="testSameSpotReentryKeepsIdAndDistantFaceGetsNewId" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.064"/>
+  <testcase name="testVideoTransformRotation90SwapsAxes" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.091"/>
+  <testcase name="testFaceEffectSerializerRoundTrip" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.104"/>
+  <testcase name="testEffectWindowFollowsClipLocalSourceTime" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.077"/>
+  <testcase name="testTwoCrossingFacesKeepIdentities" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.081"/>
+  <testcase name="testOneEuroPassesThroughFirstSample" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.035"/>
+  <testcase name="testOneEuroDampsJitterMoreThanFastMotion" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.029"/>
+  <testcase name="testVideoTransformMirrorFlipsXOnly" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.047"/>
+  <testcase name="testVideoTransformContainLetterboxesAndCenters" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.025"/>
+  <testcase name="testTrackingCacheHitsAndInvalidates" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.029"/>
+  <testcase name="testVideoTransformCropRotationMirrorRoundTrip" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.084"/>
+  <testcase name="testPlacementIsResolutionIndependent" classname="com.ahstudio.face.FaceEngineTestSuite" time="0.077"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[System.logW: A resource was acquired at attached stack trace but never released. See java.io.Closeable for information on avoiding resource leaks.
+java.lang.Throwable: Explicit termination method 'close' not called
+	at dalvik.system.CloseGuard.$$robo$$dalvik_system_CloseGuard$openWithCallSite(CloseGuard.java:288)
+	at dalvik.system.CloseGuard.openWithCallSite(CloseGuard.java)
+	at dalvik.system.CloseGuard.$$robo$$dalvik_system_CloseGuard$open(CloseGuard.java:257)
+	at java.base/jdk.internal.reflect.DirectMethodHandleAccessor.invoke(DirectMethodHandleAccessor.java:103)
+	at java.base/java.lang.reflect.Method.invoke(Method.java:580)
+	at org.robolectric.shadows.ShadowCloseGuard$CloseGuardReflector$$Reflector24.open(Unknown Source)
+	at org.robolectric.shadows.ShadowCloseGuard.open(ShadowCloseGuard.java:38)
+	at dalvik.system.CloseGuard.open(CloseGuard.java)
+	at android.database.sqlite.SQLiteDatabase.$$robo$$android_database_sqlite_SQLiteDatabase$openInner(SQLiteDatabase.java:1192)
+	at android.database.sqlite.SQLiteDatabase.openInner(SQLiteDatabase.java)
+	at android.database.sqlite.SQLiteDatabase.$$robo$$android_database_sqlite_SQLiteDatabase$open(SQLiteDatabase.java:1171)
+	at android.database.sqlite.SQLiteDatabase.open(SQLiteDatabase.java)
+	at android.database.sqlite.SQLiteDatabase.$$robo$$android_database_sqlite_SQLiteDatabase$openDatabase(SQLiteDatabase.java:1035)
+	at android.database.sqlite.SQLiteDatabase.openDatabase(SQLiteDatabase.java)
+	at android.database.sqlite.SQLiteDatabase.$$robo$$android_database_sqlite_SQLiteDatabase$openDatabase(SQLiteDatabase.java:1024)
+	at android.database.sqlite.SQLiteDatabase.openDatabase(SQLiteDatabase.java)
+	at android.database.sqlite.SQLiteOpenHelper.$$robo$$android_database_sqlite_SQLiteOpenHelper$getDatabaseLocked(SQLiteOpenHelper.java:394)
+	at android.database.sqlite.SQLiteOpenHelper.getDatabaseLocked(SQLiteOpenHelper.java)
+	at android.database.sqlite.SQLiteOpenHelper.$$robo$$android_database_sqlite_SQLiteOpenHelper$getWritableDatabase(SQLiteOpenHelper.java:336)
+	at android.database.sqlite.SQLiteOpenHelper.getWritableDatabase(SQLiteOpenHelper.java)
+	at androidx.sqlite.db.framework.FrameworkSQLiteOpenHelper$OpenHelper.getWritableOrReadableDatabase(FrameworkSQLiteOpenHelper.android.kt:224)
+	at androidx.sqlite.db.framework.FrameworkSQLiteOpenHelper$OpenHelper.innerGetDatabase(FrameworkSQLiteOpenHelper.android.kt:167)
+	at androidx.sqlite.db.framework.FrameworkSQLiteOpenHelper$OpenHelper.getSupportDatabase(FrameworkSQLiteOpenHelper.android.kt:141)
+	at androidx.sqlite.db.framework.FrameworkSQLiteOpenHelper.getWritableDatabase(FrameworkSQLiteOpenHelper.android.kt:96)
+	at androidx.room.driver.SupportSQLiteDriver.open(SupportSQLiteDriver.android.kt:26)
+	at androidx.room.driver.SupportSQLiteConnectionPool.getSupportConnection(SupportSQLiteConnectionPool.android.kt:35)
+	at androidx.room.driver.SupportSQLiteConnectionPool.useConnection(SupportSQLiteConnectionPool.android.kt:42)
+	at androidx.room.RoomConnectionManager.useConnection(RoomConnectionManager.android.kt:126)
+	at androidx.room.RoomDatabase.useConnection$room_runtime_release(RoomDatabase.android.kt:588)
+	at androidx.room.util.DBUtil__DBUtil_androidKt$performSuspending$$inlined$compatCoroutineExecute$DBUtil__DBUtil_androidKt$1.invokeSuspend(DBUtil.android.kt:109)
+	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:33)
+	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+
+]]></system-err>
+</testsuite>

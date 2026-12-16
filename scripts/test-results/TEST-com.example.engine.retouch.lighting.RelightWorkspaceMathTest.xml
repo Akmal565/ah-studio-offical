@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:05.335Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.104">
+  <properties/>
+  <testcase name="look profiles stay inside the light editor clamps" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.025"/>
+  <testcase name="feather mapping round-trips and clamps to 0_02 to 1" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.009"/>
+  <testcase name="face-level softness and range mappings round-trip" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.003"/>
+  <testcase name="color bridge round-trips the preset light colors" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.003"/>
+  <testcase name="spread mapping round-trips and clamps to 0_05 to 3" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.002"/>
+  <testcase name="every preset binds to a real catalog tool and real configuration" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.012"/>
+  <testcase name="color bridge produces white for neutral and keeps warm and cool apart" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.002"/>
+  <testcase name="rotation mapping round-trips across the full 360 degrees" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.003"/>
+  <testcase name="position mapping switches range with the light mode" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.003"/>
+  <testcase name="falloff and intensity mappings round-trip" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.027"/>
+  <testcase name="look presets are exactly the 9 positional looks and tone presets the 9 grades" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.0"/>
+  <testcase name="catalog carries all 18 presets in the exact required order" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.0"/>
+  <testcase name="radius mapping round-trips and clamps to 0_03 to 0_95" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.002"/>
+  <testcase name="temperature mapping round-trips across warm and cool" classname="com.example.engine.retouch.lighting.RelightWorkspaceMathTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

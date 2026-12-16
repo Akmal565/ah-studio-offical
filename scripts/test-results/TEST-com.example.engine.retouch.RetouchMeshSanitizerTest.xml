@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.RetouchMeshSanitizerTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:13:33.095Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.065">
+  <properties/>
+  <testcase name="usableOnly preserves order and drops only degenerate entries" classname="com.example.engine.retouch.RetouchMeshSanitizerTest" time="0.042"/>
+  <testcase name="real mesh passes the sanitizer" classname="com.example.engine.retouch.RetouchMeshSanitizerTest" time="0.001"/>
+  <testcase name="all-zero vertices (BOUNDING_BOX_ONLY-style result) are rejected" classname="com.example.engine.retouch.RetouchMeshSanitizerTest" time="0.002"/>
+  <testcase name="collapsed bounds are rejected even when vertices span a region" classname="com.example.engine.retouch.RetouchMeshSanitizerTest" time="0.001"/>
+  <testcase name="inverted bounds are rejected" classname="com.example.engine.retouch.RetouchMeshSanitizerTest" time="0.0"/>
+  <testcase name="vertices clamped into a line are rejected" classname="com.example.engine.retouch.RetouchMeshSanitizerTest" time="0.001"/>
+  <testcase name="fewer than three vertices are rejected" classname="com.example.engine.retouch.RetouchMeshSanitizerTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

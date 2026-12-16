@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.FilterCatalogTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:57:48.427Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.138">
+  <properties/>
+  <testcase name="legacyPresetsRemainProcessableForSavedProjects" classname="com.example.engine.effects.FilterCatalogTest" time="4.247"/>
+  <testcase name="selectableLooksAreExactlyTheSixRequestedPresets" classname="com.example.engine.effects.FilterCatalogTest" time="0.159"/>
+  <testcase name="resetRangesRestoreIdentityDefaults" classname="com.example.engine.effects.FilterCatalogTest" time="0.117"/>
+  <testcase name="sliderAdjustmentsUsePhotographicExposureSharedWithExport" classname="com.example.engine.effects.FilterCatalogTest" time="0.117"/>
+  <testcase name="retainedLooksChangePixelsAndApplyRealSpatialExtras" classname="com.example.engine.effects.FilterCatalogTest" time="0.076"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

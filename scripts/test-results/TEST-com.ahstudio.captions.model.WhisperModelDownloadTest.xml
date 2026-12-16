@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.captions.model.WhisperModelDownloadTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:31.337Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.899">
+  <properties/>
+  <testcase name="invalidResumeRangeIsNotAppendedOrInstalled" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="0.189"/>
+  <testcase name="cancellationKeepsPartialAndRetryResumes" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="1.538"/>
+  <testcase name="badChecksumNeverInstallsAndBadPartialIsDiscarded" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="0.008"/>
+  <testcase name="invalidRangeAutomaticallyRestartsFromZero" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="0.024"/>
+  <testcase name="permanentHttpErrorDoesNotRetryOrInstall" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="0.006"/>
+  <testcase name="partialFileResumesAfterRestart" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="0.006"/>
+  <testcase name="firstDownloadAndAlreadyInstalledDoNotRedownload" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="0.017"/>
+  <testcase name="transientServerErrorAutomaticallyRetries" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="0.017"/>
+  <testcase name="cancellingDuringBackoffDoesNotStartAnotherRequest" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="0.033"/>
+  <testcase name="interruptedTransferKeepsPartialForRetry" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="2.013"/>
+  <testcase name="rangeHeaderSurvivesSameSchemeRedirect" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="0.008"/>
+  <testcase name="serverIgnoringRangeRestartsInsteadOfAppending" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="0.004"/>
+  <testcase name="brokenTransferAutomaticallyResumesPartial" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="2.02"/>
+  <testcase name="insufficientStorageFailsBeforeNetworkRequest" classname="com.ahstudio.captions.model.WhisperModelDownloadTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

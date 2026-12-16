@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.face.FaceDetectionPipelineTest" tests="5" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:55.800Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="7.899">
+  <properties/>
+  <testcase name="detectionSourceIsRealDetectorNotSynthetic" classname="com.ahstudio.face.FaceDetectionPipelineTest" time="6.618"/>
+  <testcase name="burstOfPlaybackTicksProducesAtMostOneQueuedDetectionPerInterval" classname="com.ahstudio.face.FaceDetectionPipelineTest" time="0.452"/>
+  <testcase name="detectionsAreNormalizedInTheBitmapSpaceTheyWereMeasuredIn" classname="com.ahstudio.face.FaceDetectionPipelineTest" time="0.06"/>
+  <testcase name="renderTimeRequestsInsideOneDetectionIntervalShareOneDetection" classname="com.ahstudio.face.FaceDetectionPipelineTest" time="0.284"/>
+  <testcase name="quantizeToIntervalSnapsToTheGrid" classname="com.ahstudio.face.FaceDetectionPipelineTest" time="0.037"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

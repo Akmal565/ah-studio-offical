@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:44:34.068Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.196">
+  <properties/>
+  <testcase name="exactlyTwentyCharacterVoicesInTheRequiredOrder" classname="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" time="0.063"/>
+  <testcase name="idsAreUniqueAndResolvable" classname="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" time="0.001"/>
+  <testcase name="categoriesPartitionTheCatalogue" classname="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" time="0.001"/>
+  <testcase name="everyPresetHasRealNonNeutralParameters" classname="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" time="0.003"/>
+  <testcase name="characterPresetsActuallyTransformTheVoice" classname="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" time="0.001"/>
+  <testcase name="filterPresetsDoNotChangePitchOrFormants" classname="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" time="0.001"/>
+  <testcase name="theTwelveRequiredCategoriesOfProcessingAreAllPresentInTheCatalogue" classname="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" time="0.003"/>
+  <testcase name="neutralIsATrueBypassAndResetTarget" classname="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" time="0.006"/>
+  <testcase name="everyPresetStaysInsideTheSanitizedDomain" classname="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" time="0.003"/>
+  <testcase name="exactlyTwentyFiltersInTheRequiredOrder" classname="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" time="0.0"/>
+  <testcase name="noTwoPresetsShareAParameterFingerprint" classname="com.ahstudio.audio.master.effects.AudioEffectCatalogTest" time="0.101"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

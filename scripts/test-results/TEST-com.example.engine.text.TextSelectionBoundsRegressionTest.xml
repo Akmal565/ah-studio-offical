@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.text.TextSelectionBoundsRegressionTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:15.442Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="7.209">
+  <properties/>
+  <testcase name="clipScaleAndMeasuredSelectionDimensionsMatchRenderedScale" classname="com.example.engine.text.TextSelectionBoundsRegressionTest" time="6.395"/>
+  <testcase name="fontSizeChangesRecalculateBoundsAndKeepRenderedGlyphsInsideSelection" classname="com.example.engine.text.TextSelectionBoundsRegressionTest" time="0.224"/>
+  <testcase name="selectionBoundsFollowDifferentTextLengths" classname="com.example.engine.text.TextSelectionBoundsRegressionTest" time="0.246"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

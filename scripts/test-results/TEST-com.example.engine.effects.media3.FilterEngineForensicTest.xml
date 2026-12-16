@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.media3.FilterEngineForensicTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:58:33.096Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.466">
+  <properties/>
+  <testcase name="everyFilterPresetChangesPixelsIncludingTransparentSource" classname="com.example.engine.effects.media3.FilterEngineForensicTest" time="3.928"/>
+  <testcase name="identityLookLeavesPixelsEquivalentAndForcesOpaque" classname="com.example.engine.effects.media3.FilterEngineForensicTest" time="0.146"/>
+  <testcase name="filterPlusAdjustmentsCombineAndLivePublishDoesNotRebuildGraph" classname="com.example.engine.effects.media3.FilterEngineForensicTest" time="0.226"/>
+  <testcase name="disabledFilterAndZeroIntensityAreIdentity" classname="com.example.engine.effects.media3.FilterEngineForensicTest" time="0.113"/>
+  <testcase name="lutStillChangesGraphWhileLooksDoNot" classname="com.example.engine.effects.media3.FilterEngineForensicTest" time="0.216"/>
+  <testcase name="residentGradingNodeNeverDropsAndNeverRebuildsForLooks" classname="com.example.engine.effects.media3.FilterEngineForensicTest" time="0.105"/>
+  <testcase name="previewShaderForcesOpaqueAlpha" classname="com.example.engine.effects.media3.FilterEngineForensicTest" time="0.099"/>
+  <testcase name="saturationExposureAndTintReachSharedShaderMath" classname="com.example.engine.effects.media3.FilterEngineForensicTest" time="0.063"/>
+  <testcase name="previewAndExportSharePresetMatrixAndOpaqueConversion" classname="com.example.engine.effects.media3.FilterEngineForensicTest" time="0.078"/>
+  <testcase name="everyManualAdjustmentChangesPixelsAndResetRestoresIdentity" classname="com.example.engine.effects.media3.FilterEngineForensicTest" time="0.082"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.ExportSystemTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:35:53Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="5.495">
+  <properties/>
+  <testcase name="test 14 - Export dimensions helper yields valid even dimensions for portrait and landscape" classname="com.example.ExportSystemTest" time="3.719"/>
+  <testcase name="test 6 - Trimmed placeholder audio stays silent after the clip" classname="com.example.ExportSystemTest" time="0.129"/>
+  <testcase name="test 15 - Frame rate variation alters encoding bitrate proportionally" classname="com.example.ExportSystemTest" time="0.098"/>
+  <testcase name="test 17 - Composition engine preserves clip rotation, aspect ratio framing and orientation" classname="com.example.ExportSystemTest" time="0.256"/>
+  <testcase name="test 8 - Placeholder clips at different speeds stay silent" classname="com.example.ExportSystemTest" time="0.038"/>
+  <testcase name="test 16 - 1080p, 2K, and 4K resolution dimensions calculation and macroblock alignment" classname="com.example.ExportSystemTest" time="0.084"/>
+  <testcase name="test 4 - Placeholder voiceover stays silent" classname="com.example.ExportSystemTest" time="0.101"/>
+  <testcase name="test 11 - Cancellation stops export and leaves state safe" classname="com.example.ExportSystemTest" time="0.064"/>
+  <testcase name="test 7 - Split clips without real audio stay silent" classname="com.example.ExportSystemTest" time="0.061"/>
+  <testcase name="test 5 - Placeholder-only mix stays silent and in range" classname="com.example.ExportSystemTest" time="0.081"/>
+  <testcase name="test 2 - Placeholder catalog audio is not treated as real media" classname="com.example.ExportSystemTest" time="0.086"/>
+  <testcase name="test 1 - Video only timeline detection" classname="com.example.ExportSystemTest" time="0.068"/>
+  <testcase name="test 12 - Export handles empty file or error without generating fake dummy MP4" classname="com.example.ExportSystemTest" time="0.051"/>
+  <testcase name="test 9 - 1080p and different aspect ratios calculate valid even dimensions" classname="com.example.ExportSystemTest" time="0.063"/>
+  <testcase name="test 3 - Internal catalog music is skipped instead of synthesized" classname="com.example.ExportSystemTest" time="0.049"/>
+  <testcase name="test 13 - Custom bitrate configuration accurately influences estimated size" classname="com.example.ExportSystemTest" time="0.094"/>
+  <testcase name="test 10 - Muxer coordinator stores exact track index and writes samples correctly" classname="com.example.ExportSystemTest" time="0.103"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

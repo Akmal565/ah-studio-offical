@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.RetouchEngineTest" tests="27" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:13:26.570Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.472">
+  <properties/>
+  <testcase name="namedFaceBindingNeverSwitchesBetweenPeople" classname="com.example.engine.retouch.RetouchEngineTest" time="0.117"/>
+  <testcase name="identityStateProducesEmptyPlan" classname="com.example.engine.retouch.RetouchEngineTest" time="0.001"/>
+  <testcase name="maskBakeFeathersTheFaceBoundaryIntoAGradient" classname="com.example.engine.retouch.RetouchEngineTest" time="0.092"/>
+  <testcase name="topologicalOrderPlacesCleanupFirstAndLightingLast" classname="com.example.engine.retouch.RetouchEngineTest" time="0.011"/>
+  <testcase name="legacyGarbageJsonDecodesToDefault" classname="com.example.engine.retouch.RetouchEngineTest" time="0.144"/>
+  <testcase name="cleanupPlanCarriesEpochForCacheInvalidation" classname="com.example.engine.retouch.RetouchEngineTest" time="0.001"/>
+  <testcase name="manualLightScalarsKeepTheFaceAlive" classname="com.example.engine.retouch.RetouchEngineTest" time="0.022"/>
+  <testcase name="makeupPlanMapsStylesToRealFinishParams" classname="com.example.engine.retouch.RetouchEngineTest" time="0.003"/>
+  <testcase name="cleanupBuildMaskRespectsFaceBinding" classname="com.example.engine.retouch.RetouchEngineTest" time="0.002"/>
+  <testcase name="faceTrackingRequirementReflectsCategories" classname="com.example.engine.retouch.RetouchEngineTest" time="0.001"/>
+  <testcase name="stateRoundTripsThroughJson" classname="com.example.engine.retouch.RetouchEngineTest" time="0.004"/>
+  <testcase name="identityStateEncodesToNull" classname="com.example.engine.retouch.RetouchEngineTest" time="0.0"/>
+  <testcase name="singleFaceAliasPicksTheMostEditedEntry" classname="com.example.engine.retouch.RetouchEngineTest" time="0.002"/>
+  <testcase name="skinAndSculptParamsProduceActiveFacePlans" classname="com.example.engine.retouch.RetouchEngineTest" time="0.002"/>
+  <testcase name="singleFaceKeyChurnAliasesToTheOnlyDetectedFace" classname="com.example.engine.retouch.RetouchEngineTest" time="0.001"/>
+  <testcase name="primaryFaceBindingAppliesToLargestFaceOnly" classname="com.example.engine.retouch.RetouchEngineTest" time="0.0"/>
+  <testcase name="fallbackMeshCarriesRealDetectionGeometry" classname="com.example.engine.retouch.RetouchEngineTest" time="0.003"/>
+  <testcase name="brushStrokeFingerprintBindsMaskToStrokes" classname="com.example.engine.retouch.RetouchEngineTest" time="0.0"/>
+  <testcase name="maskFeatherDefaultsToSoftCapCutStyleWithoutUserSetting" classname="com.example.engine.retouch.RetouchEngineTest" time="0.001"/>
+  <testcase name="managerRegistersAllNineCategoriesWithValidGraph" classname="com.example.engine.retouch.RetouchEngineTest" time="0.002"/>
+  <testcase name="hairToolsWithoutMaskOrSeedAreHonestNoOps" classname="com.example.engine.retouch.RetouchEngineTest" time="0.001"/>
+  <testcase name="everyCatalogToolIsUniqueAndWellFormed" classname="com.example.engine.retouch.RetouchEngineTest" time="0.002"/>
+  <testcase name="fallbackOvalHugsLandmarksInsteadOfTheInflatedBox" classname="com.example.engine.retouch.RetouchEngineTest" time="0.002"/>
+  <testcase name="eyeAndLipToolsPartitionIntoTheirMaps" classname="com.example.engine.retouch.RetouchEngineTest" time="0.0"/>
+  <testcase name="everySpecCategoryHasTools" classname="com.example.engine.retouch.RetouchEngineTest" time="0.001"/>
+  <testcase name="fingerprintChangesWithContentAndStaysStableForSameContent" classname="com.example.engine.retouch.RetouchEngineTest" time="0.0"/>
+  <testcase name="maskBakerProducesAllChannels" classname="com.example.engine.retouch.RetouchEngineTest" time="0.037"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

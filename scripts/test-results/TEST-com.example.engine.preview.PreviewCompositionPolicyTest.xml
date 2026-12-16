@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.preview.PreviewCompositionPolicyTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:07:18.555Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.101">
+  <properties/>
+  <testcase name="aProjectWithNoPerPixelEffectStaysOnThePlayerPath" classname="com.example.engine.preview.PreviewCompositionPolicyTest" time="0.043"/>
+  <testcase name="theColdLaunchFilterTapChainActivatesTheCompositorAndStaysLookOnly" classname="com.example.engine.preview.PreviewCompositionPolicyTest" time="0.03"/>
+  <testcase name="backgroundRemovalActivatesTheCompositorToo" classname="com.example.engine.preview.PreviewCompositionPolicyTest" time="0.0"/>
+  <testcase name="aClipThatExplicitlyDisablesKeyingDoesNotForceTheCompositor" classname="com.example.engine.preview.PreviewCompositionPolicyTest" time="0.001"/>
+  <testcase name="chromaKeyOnAnyLayerActivatesTheCompositorWithoutASetting" classname="com.example.engine.preview.PreviewCompositionPolicyTest" time="0.001"/>
+  <testcase name="explainNamesTheGateThatDecided" classname="com.example.engine.preview.PreviewCompositionPolicyTest" time="0.005"/>
+  <testcase name="aMainTrackLookActivatesTheCompositorWithoutASettingOrAnotherTool" classname="com.example.engine.preview.PreviewCompositionPolicyTest" time="0.001"/>
+  <testcase name="explainDistinguishesTheCoverageGateFromChromaKey" classname="com.example.engine.preview.PreviewCompositionPolicyTest" time="0.002"/>
+  <testcase name="theSettingsSwitchAndTheFailureFallbackStillWin" classname="com.example.engine.preview.PreviewCompositionPolicyTest" time="0.0"/>
+  <testcase name="stabilizationAloneUsesTheExportRendererUntilRemoved" classname="com.example.engine.preview.PreviewCompositionPolicyTest" time="0.001"/>
+  <testcase name="committedAndDraftCropsActivateThePreviewCompositor" classname="com.example.engine.preview.PreviewCompositionPolicyTest" time="0.009"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.ColorLookModelTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:57:37.560Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="9.115">
+  <properties/>
+  <testcase name="everyRequiredSliderChangesRenderedPixels" classname="com.example.engine.effects.ColorLookModelTest" time="7.065"/>
+  <testcase name="resetRestoresNeutralAndClearsSmartAutoSlidersShownInTheAdjustTab" classname="com.example.engine.effects.ColorLookModelTest" time="0.085"/>
+  <testcase name="filterGlMatrixIsColumnMajorAndForcesOpaqueAlpha" classname="com.example.engine.effects.ColorLookModelTest" time="0.09"/>
+  <testcase name="uiRangesAndRenderRangesAgree" classname="com.example.engine.effects.ColorLookModelTest" time="0.084"/>
+  <testcase name="filterIntensityIsMonotonicAndZeroIsNeutral" classname="com.example.engine.effects.ColorLookModelTest" time="0.123"/>
+  <testcase name="filterExtrasAndPanelValuesClampTogether" classname="com.example.engine.effects.ColorLookModelTest" time="0.113"/>
+  <testcase name="outOfRangeValuesAreClampedToTheDocumentedRanges" classname="com.example.engine.effects.ColorLookModelTest" time="0.09"/>
+  <testcase name="filtersProduceTheDocumentedVisualDirection" classname="com.example.engine.effects.ColorLookModelTest" time="0.08"/>
+  <testcase name="everySelectableFilterChangesPixelsMeasurably" classname="com.example.engine.effects.ColorLookModelTest" time="0.085"/>
+  <testcase name="neutralAdjustmentsPreserveTheFrameExactly" classname="com.example.engine.effects.ColorLookModelTest" time="0.052"/>
+  <testcase name="disabledFilterProducesNoMatrix" classname="com.example.engine.effects.ColorLookModelTest" time="0.073"/>
+  <testcase name="repeatedFilterChangesNeverBlackenOrCorruptTheFrame" classname="com.example.engine.effects.ColorLookModelTest" time="0.083"/>
+  <testcase name="slidersMoveThePictureInTheDocumentedDirection" classname="com.example.engine.effects.ColorLookModelTest" time="0.076"/>
+  <testcase name="zeroFilterIntensityPreservesTheFrame" classname="com.example.engine.effects.ColorLookModelTest" time="0.041"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.RetouchPresetsTest" tests="23" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:13:34.380Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.256">
+  <properties/>
+  <testcase name="sliderTweakThenPresetResetStillReturnsToIdentity" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.051"/>
+  <testcase name="colorPresetsCarryAUsableDefaultColor" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.001"/>
+  <testcase name="everyCatalogToolHasAPresetConfiguration" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.0"/>
+  <testcase name="brushDrivenPresetsArmThePaintCanvas" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.006"/>
+  <testcase name="sixAcceptancePresetsResolveToDistinctSkinPlans" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.004"/>
+  <testcase name="renderFeedbackPillStateIsHonest" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.001"/>
+  <testcase name="cleanupAndAdvancedPresetsWriteTheirOwnStores" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.001"/>
+  <testcase name="otherPresetsSurviveOnePresetReset" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.0"/>
+  <testcase name="primaryFaceStateReachesTheDetectedFace" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.016"/>
+  <testcase name="everyLightLookPresetHasAnExclusiveBadge" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.01"/>
+  <testcase name="reTappingTheSamePresetIsIdempotent" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.001"/>
+  <testcase name="everySkinPresetActivatesItsOwnPrimaryTool" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.009"/>
+  <testcase name="presetValuesOnlyReferenceRealCatalogToolsInRange" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.006"/>
+  <testcase name="relightingLookRendersThroughBuildPlanOnTheDetectedFace" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.003"/>
+  <testcase name="selectingAnotherPresetMergesInsteadOfWipingEarlierWork" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.0"/>
+  <testcase name="unknownPresetIsNeverFabricated" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.0"/>
+  <testcase name="presetStateRoundTripsThroughTheProjectCodec" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.057"/>
+  <testcase name="everyAcceptancePresetRendersAFacePlanThroughBuildPlan" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.006"/>
+  <testcase name="directToneLightToolsAreNotLookPresetsAndSurviveLookSwitches" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.001"/>
+  <testcase name="everySkinPresetProducesARenderableFacePlan" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.003"/>
+  <testcase name="relightingLookPresetsAreMutuallyExclusive" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.001"/>
+  <testcase name="modifierPresetsPairTheirRequiredSmoothingBase" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.001"/>
+  <testcase name="presetResetClearsEveryKeyTheApplyWrote_forEveryTool" classname="com.example.engine.retouch.RetouchPresetsTest" time="0.065"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

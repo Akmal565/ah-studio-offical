@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.BrushTextTemplatesTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:35:16.707Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="8.737">
+  <properties/>
+  <testcase name="everyBrushStyleKeyIsRecognized" classname="com.example.BrushTextTemplatesTest" time="4.628"/>
+  <testcase name="brushStyleDoesNotCrashAtExtremeSizesAndTimes" classname="com.example.BrushTextTemplatesTest" time="2.785"/>
+  <testcase name="brushPaintAssetShipsTwelveUniqueTemplates" classname="com.example.BrushTextTemplatesTest" time="0.101"/>
+  <testcase name="brushStyleTextRemainsEditableAndSettlesFully" classname="com.example.BrushTextTemplatesTest" time="0.115"/>
+  <testcase name="allTwelveStylesRenderAndRevealOverTime" classname="com.example.BrushTextTemplatesTest" time="0.368"/>
+  <testcase name="seedIsStableAndDependsOnClipIdentity" classname="com.example.BrushTextTemplatesTest" time="0.084"/>
+  <testcase name="sameClipRendersIdenticalArtAcrossFrames" classname="com.example.BrushTextTemplatesTest" time="0.094"/>
+  <testcase name="windowProgressIsMonotonicAndClamped" classname="com.example.BrushTextTemplatesTest" time="0.028"/>
+  <testcase name="applyStyleCarriesBrushLookOntoUserClip" classname="com.example.BrushTextTemplatesTest" time="0.022"/>
+  <testcase name="overshootStartsAtZeroEndsAtOne" classname="com.example.BrushTextTemplatesTest" time="0.043"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

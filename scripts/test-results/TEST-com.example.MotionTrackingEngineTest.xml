@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.MotionTrackingEngineTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:36:02.941Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="7.516">
+  <properties/>
+  <testcase name="testMotionTrackingEvaluationAndInterpolation" classname="com.example.MotionTrackingEngineTest" time="6.589"/>
+  <testcase name="testRotationInterpolatesShortestArc" classname="com.example.MotionTrackingEngineTest" time="0.069"/>
+  <testcase name="testTransformMatrixGeneration" classname="com.example.MotionTrackingEngineTest" time="0.069"/>
+  <testcase name="evaluatePassesInterpolatedLandmarks" classname="com.example.MotionTrackingEngineTest" time="0.031"/>
+  <testcase name="testConvertTrackingResultToClipKeyframes" classname="com.example.MotionTrackingEngineTest" time="0.086"/>
+  <testcase name="testLandmarkInterpolationHoldsMissingAndLerpsVisible" classname="com.example.MotionTrackingEngineTest" time="0.102"/>
+  <testcase name="testSplineSmoothsPositionThroughKeys" classname="com.example.MotionTrackingEngineTest" time="0.029"/>
+  <testcase name="testCornerPinInterpolation" classname="com.example.MotionTrackingEngineTest" time="0.093"/>
+  <testcase name="testNormalizedRectGeometry" classname="com.example.MotionTrackingEngineTest" time="0.076"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

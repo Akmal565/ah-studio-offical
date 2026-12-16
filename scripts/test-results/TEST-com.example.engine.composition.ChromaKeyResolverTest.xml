@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.composition.ChromaKeyResolverTest" tests="11" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:43:16.287Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.075">
+  <properties/>
+  <testcase name="backgroundModesFollowTheBackgroundType" classname="com.example.engine.composition.ChromaKeyResolverTest" time="0.02"/>
+  <testcase name="coverFitCropsInsteadOfStretching" classname="com.example.engine.composition.ChromaKeyResolverTest" time="0.0"/>
+  <testcase name="backgroundClipDescribesThePickedMediaWithoutTouchingTheTimeline" classname="com.example.engine.composition.ChromaKeyResolverTest" time="0.006"/>
+  <testcase name="imageBackgroundsAreCollectedForTheExportPreload" classname="com.example.engine.composition.ChromaKeyResolverTest" time="0.018"/>
+  <testcase name="backgroundVideoLoopsOverItsOwnDurationWhenKnown" classname="com.example.engine.composition.ChromaKeyResolverTest" time="0.0"/>
+  <testcase name="keyPresetsCoverGreenAndBlueScreens" classname="com.example.engine.composition.ChromaKeyResolverTest" time="0.0"/>
+  <testcase name="aDisabledClipSettingBeatsAnEnabledProjectDefault" classname="com.example.engine.composition.ChromaKeyResolverTest" time="0.001"/>
+  <testcase name="chromaBackgroundSpanTracksForegroundDurationAndStart" classname="com.example.engine.composition.ChromaKeyResolverTest" time="0.0"/>
+  <testcase name="aKeyThatPaintsItsOwnBackgroundIsNotMaskedAwayAgain" classname="com.example.engine.composition.ChromaKeyResolverTest" time="0.0"/>
+  <testcase name="edgeCleanupOnlyActsOnTheSoftEdge" classname="com.example.engine.composition.ChromaKeyResolverTest" time="0.001"/>
+  <testcase name="eachClipKeepsItsOwnKeyAndUntouchedClipsInheritTheDefault" classname="com.example.engine.composition.ChromaKeyResolverTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.gestures.TransformGestureMathTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:50.600Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.047">
+  <properties/>
+  <testcase name="pointerSpreadMatchesPythagorasAndGuardsNaN" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.028"/>
+  <testcase name="scaleClamps" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.002"/>
+  <testcase name="gestureThresholdsAreSane" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.001"/>
+  <testcase name="localEdgePointRotatesAroundElementCenter" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.001"/>
+  <testcase name="screenPointToNormalizedCentersAtZero" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.0"/>
+  <testcase name="rotation90MapsLocalXToScreenY" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.0"/>
+  <testcase name="snapPullsToTheNearestGridMultiple" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.002"/>
+  <testcase name="snapDisabledReturnsAngleUnchanged" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.0"/>
+  <testcase name="canvasCenterScaleIsTheZeroFocalCase" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.0"/>
+  <testcase name="focalScalingKeepsTheFocalPointFixed" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.0"/>
+  <testcase name="angleDeltaUnwrapsAcrossTheBranchCut" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.0"/>
+  <testcase name="identityMappingLeavesDeltaUnchanged" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.0"/>
+  <testcase name="focalScalingStretchesAwayFromTheFocal" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.0"/>
+  <testcase name="localCenterPointMapsToElementCenter" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.0"/>
+  <testcase name="screenDeltaToNormalizedSpansFullParentAtTwo" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.0"/>
+  <testcase name="layerScaleAmplifiesDeltaSigned" classname="com.example.engine.gestures.TransformGestureMathTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

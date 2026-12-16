@@ -1,0 +1,4 @@
+tests=2638 skipped=10 failures=0 errors=0
+Files: 301
+Generated: 2026-12-17 (rerun after sandbox recycle)
+Suite: :app:testDebugUnitTest chunked into 8 sub-suite invocations

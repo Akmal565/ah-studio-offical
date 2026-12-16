@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.media3.PreviewGraphDecisionTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:58:55.472Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.061">
+  <properties/>
+  <testcase name="identityFallbackStopsRetryingTheGraph" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.002"/>
+  <testcase name="bothStagesOfOneUpdateAgreeOnGraphChanged" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.02"/>
+  <testcase name="firstApplyWithNoRecordedSignatureInstalls" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.0"/>
+  <testcase name="sliderTicksWithAResidentNodeNeverRebuildOrInstall" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.001"/>
+  <testcase name="aMissingResidentNodeAloneMustInstallTheGraph" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.0"/>
+  <testcase name="shouldRebuildGraphIsUnchangedByTheRefactor" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.0"/>
+  <testcase name="theOverlayGateKeepsItsOldForceSemanticsExactly" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.005"/>
+  <testcase name="identityFallbackStillRecoversWhenTheGraphReallyChanges" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.0"/>
+  <testcase name="graphChangedAloneDoesNotRebindAnUnchangedGraphJustBecauseForceWasSet" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.001"/>
+  <testcase name="anEmptyGraphIsNeverInstalledJustToApplyNothing" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.0"/>
+  <testcase name="forceRebindsAnUnchangedGraphExactlyAsTheOldPolicyDid" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.023"/>
+  <testcase name="clearingAnAppliedGraphIsStillAllowed" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.001"/>
+  <testcase name="anOverlayThatLostItsPlayerRetriesInsteadOfSkipping" classname="com.example.engine.effects.media3.PreviewGraphDecisionTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

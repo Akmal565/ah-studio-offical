@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.ExportContentRulesTest" tests="48" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:59:58.568Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.116">
+  <properties/>
+  <testcase name="intentionalBlackCanvasStillRequiresDecodableFramesAndCannotStandInForWhite" classname="com.example.engine.export.ExportContentRulesTest" time="0.027"/>
+  <testcase name="noFrameAttemptsAtAllWhenSamplingRequestedStillAccepted" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="zeroWidthRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.003"/>
+  <testcase name="stalledVideoRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.002"/>
+  <testcase name="wrongOrientationRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.023"/>
+  <testcase name="firstFrameUndecodableRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="blackKeyFramesButPictureInExtraSampleAccepted" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="allBlackIncludingExtraSamplesRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.002"/>
+  <testcase name="middleFrameUndecodableRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="darkNightFootageWithHighlightsAccepted" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="notAnMp4Rejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="aacPrimingDriftAccepted" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="fadeOutWithBlackLastFrameAccepted" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="smallDurationDriftAccepted" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="zeroHeightRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="encoderFailureReportedByPipelineRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="noKeyframeRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="durationTooShortRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="emptyBitmapCountsAsBlack" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="noTracksAtAllRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="zeroDurationRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="mostFramesMissingRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.01"/>
+  <testcase name="zeroFramesRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="timestampBeyondDurationRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="missingMoovMeansMuxerNeverFinalisedRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.002"/>
+  <testcase name="lastFrameUndecodableRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="audioOnlyRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="darkNoisyFootageWithoutHighlightsAccepted" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="fadeInWithBlackFirstFrameAccepted" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="missingFileRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="audioVideoDurationMismatchRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.002"/>
+  <testcase name="negativeTimestampRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="wrongSizeRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="bFrameOrderedTimestampsAccepted" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="rotationMatchingExpectationAccepted" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="negativeRotationNormalised" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="unreadableContainerRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="healthyFileIsAccepted" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="lateStartRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="duplicateTimestampRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="emptySamplesRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.003"/>
+  <testcase name="missingAudioAcceptedWhenNotExpected" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="allBlackFramesRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.0"/>
+  <testcase name="tinyFileRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="truncatedBoxRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="missingAudioRejectedWhenExpected" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="videoEndingEarlyRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <testcase name="unexpectedRotationRejected" classname="com.example.engine.export.ExportContentRulesTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

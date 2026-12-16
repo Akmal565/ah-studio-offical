@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.Mp4BoxScannerTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:19.249Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.036">
+  <properties/>
+  <testcase name="cutMoovDoesNotCount" classname="com.example.engine.export.Mp4BoxScannerTest" time="0.023"/>
+  <testcase name="muxerNeverWroteMoov" classname="com.example.engine.export.Mp4BoxScannerTest" time="0.0"/>
+  <testcase name="missingFtypIsFlagged" classname="com.example.engine.export.Mp4BoxScannerTest" time="0.001"/>
+  <testcase name="completeMp4IsAccepted" classname="com.example.engine.export.Mp4BoxScannerTest" time="0.0"/>
+  <testcase name="fileCutInsideMdatIsTruncated" classname="com.example.engine.export.Mp4BoxScannerTest" time="0.0"/>
+  <testcase name="zeroSizedLastBoxExtendsToEnd" classname="com.example.engine.export.Mp4BoxScannerTest" time="0.0"/>
+  <testcase name="garbageIsNotAnMp4" classname="com.example.engine.export.Mp4BoxScannerTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

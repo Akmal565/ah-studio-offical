@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.SceneCutDetectorTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:49:13.261Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.087">
+  <properties/>
+  <testcase name="findsBothCutsNearTheRealOnes" classname="com.example.SceneCutDetectorTest" time="0.022"/>
+  <testcase name="tooFewSamplesReturnsNothing" classname="com.example.SceneCutDetectorTest" time="0.008"/>
+  <testcase name="slowDriftAloneProducesNoCuts" classname="com.example.SceneCutDetectorTest" time="0.007"/>
+  <testcase name="identicalFramesHaveZeroDistance" classname="com.example.SceneCutDetectorTest" time="0.001"/>
+  <testcase name="minShotLengthSuppressesFlashDoubles" classname="com.example.SceneCutDetectorTest" time="0.038"/>
+  <testcase name="differentScenesAreFarApart" classname="com.example.SceneCutDetectorTest" time="0.001"/>
+  <testcase name="signatureOfShortArrayDoesNotCrash" classname="com.example.SceneCutDetectorTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

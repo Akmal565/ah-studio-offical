@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.data.repository.EditorToolsReachabilityTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:28:18.341Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.143">
+  <properties/>
+  <testcase name="defaultToolsExposeBackgroundFaceAndAdvancedAnimation" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.034"/>
+  <testcase name="defaultToolbarIncludesOverlayPanel" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.0"/>
+  <testcase name="everyPanelToolHasADedicatedIcon" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.079"/>
+  <testcase name="flipToolIsRegisteredReachableAndLastInTheRequiredSet" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.002"/>
+  <testcase name="effectsToolIsVisibleAndRoutesToTheEffectsNavigation" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.001"/>
+  <testcase name="requiredToolsIncludeFlipForLegacyRemoteLists" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.0"/>
+  <testcase name="remoteListMissingToolsStillGetsRequiredTools" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.001"/>
+  <testcase name="mergingTwiceDoesNotDuplicate" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.001"/>
+  <testcase name="geminiCaptionsToolPanelIsFullyRemoved" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.001"/>
+  <testcase name="defaultToolbarHasNoDuplicatePanelsAndExportIsPresent" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.007"/>
+  <testcase name="routingFallsBackToNameIdAndCategoryForRemoteTools" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.002"/>
+  <testcase name="everyToolbarTabIsReachableFromAnActionKey" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.002"/>
+  <testcase name="everyEditorTabWithAPanelHasAToolMapping" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.001"/>
+  <testcase name="cropToolRoutesToItsOwnPanelWithoutReplacingTrim" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.0"/>
+  <testcase name="navigationToolsDedupesSortsAndDropsInactive" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.001"/>
+  <testcase name="hiddenToolsAreNotNavigable" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.001"/>
+  <testcase name="routingUsesActionKeyBeforeName" classname="com.example.data.repository.EditorToolsReachabilityTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

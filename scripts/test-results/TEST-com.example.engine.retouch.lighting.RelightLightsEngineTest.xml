@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.lighting.RelightLightsEngineTest" tests="25" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:04.475Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.178">
+  <properties/>
+  <testcase name="ellipseRatioMatchesTheShaderRotationConvention" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.004"/>
+  <testcase name="aLightAtDefaultButPositiveIntensityIsNotIdentity" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.069"/>
+  <testcase name="faceModePositionKeyframesAnimateTheOffset" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.004"/>
+  <testcase name="keyframedIntensityDrivesThePlan" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.007"/>
+  <testcase name="disabledAndZeroIntensityLightsContributeNothing" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.001"/>
+  <testcase name="temperatureTintsTheLightColor" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.0"/>
+  <testcase name="fingerprintChangesWhenALightChanges" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.001"/>
+  <testcase name="manualPositionalLightBuildsManualLightingPlanEvenWhenNoFaceExists" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.013"/>
+  <testcase name="lightsSurviveProjectSaveAndReopen" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.009"/>
+  <testcase name="layoutCacheTracksGenerationAndClearsPerClip" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.001"/>
+  <testcase name="lightingPlanIsProducedForLightsOnlyClips" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.04"/>
+  <testcase name="halfExtentsAreAspectCorrectedAgainstTheShorterSide" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.0"/>
+  <testcase name="aDisabledLightStillPersistsForReopen" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.0"/>
+  <testcase name="faceAnchoredOffsetScalesWithTheFaceAndManualPositionIgnoresTheFace" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.0"/>
+  <testcase name="relightingSurvivesBodyPoseOpsWithoutFaceMesh" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.002"/>
+  <testcase name="legacyJsonWithoutLightsDecodesUnchanged" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.001"/>
+  <testcase name="faceFallbackAnchorDefaultsAndHold" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.001"/>
+  <testcase name="faceAnchoredLightIsNotDuplicatedIntoManualLightingWhenFaceIsDetected" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.001"/>
+  <testcase name="corruptValuesAreClampedIntoTheDocumentedRanges" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.0"/>
+  <testcase name="lightingPlanIsNullWithoutLightsOrTools" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.001"/>
+  <testcase name="independentLightsResolveIndependently" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.001"/>
+  <testcase name="keyframesInterpolateLinearlyAndHoldAtTheBoundaries" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.001"/>
+  <testcase name="faceTrackedLightEmitsFallbackLightingWithoutFaces" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.0"/>
+  <testcase name="buildAllCapsAtTheShaderArraySizeAndSkipsInactive" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.005"/>
+  <testcase name="mixedModeLightsBothRenderWithoutFaces" classname="com.example.engine.retouch.lighting.RelightLightsEngineTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.retouch.skin.SkinLookPanelModelTest" tests="16" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:06.855Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.092">
+  <properties/>
+  <testcase name="hasActivePresetTracksTheFaceState" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.029"/>
+  <testcase name="intensityZeroKeepsTheSelectionButDropsTheBadge" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.002"/>
+  <testcase name="noPresetShowsNoAdjustmentValues" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.0"/>
+  <testcase name="swatchFollowsTheRecipesOwnToneTerms" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.0"/>
+  <testcase name="sliderToValueClampsSliderTravelToTheEngineRange" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.0"/>
+  <testcase name="noPresetMeansNoSelectionAndNoBadge" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.001"/>
+  <testcase name="panelIsStatelessAcrossFacesAndClips" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.001"/>
+  <testcase name="sliderToValueIsTheExactInverseOfTheSliderPosition" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.007"/>
+  <testcase name="readoutFormatIsPercentForMagnitudeAndSignedNumberForSignedKeys" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.003"/>
+  <testcase name="presetCardsCoverTheWholeCatalogInPanelOrder" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.001"/>
+  <testcase name="swatchIsDeterministic" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.001"/>
+  <testcase name="sliderRowsCoverEveryAdjustmentKeyExactlyOnceInPanelOrder" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.002"/>
+  <testcase name="sliderPositionsMatchTheSignedAndMagnitudeRanges" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.0"/>
+  <testcase name="panelValuesRoundTripThroughTheEngineState" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.031"/>
+  <testcase name="everySwatchIsADistinctInGamutColour" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.001"/>
+  <testcase name="exactlyOneCardIsAppliedAndItIsTheSelectedOne" classname="com.example.engine.retouch.skin.SkinLookPanelModelTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

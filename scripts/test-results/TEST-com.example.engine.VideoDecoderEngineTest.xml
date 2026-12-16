@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.VideoDecoderEngineTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:21:02.909Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="7.652">
+  <properties/>
+  <testcase name="testRotationAspectTransposition" classname="com.example.engine.VideoDecoderEngineTest" time="6.78"/>
+  <testcase name="testDecoderManagerInitialState" classname="com.example.engine.VideoDecoderEngineTest" time="0.047"/>
+  <testcase name="testDecoderManagerCodecLimits" classname="com.example.engine.VideoDecoderEngineTest" time="0.072"/>
+  <testcase name="testDecoderManagerExplicitSoftwareFallback" classname="com.example.engine.VideoDecoderEngineTest" time="0.096"/>
+  <testcase name="testDecoderManagerFailureTriggersSoftwareFallback" classname="com.example.engine.VideoDecoderEngineTest" time="0.12"/>
+  <testcase name="testFrameTimingAndPtsMath" classname="com.example.engine.VideoDecoderEngineTest" time="0.115"/>
+  <testcase name="testLruEvictionPolicy" classname="com.example.engine.VideoDecoderEngineTest" time="0.057"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

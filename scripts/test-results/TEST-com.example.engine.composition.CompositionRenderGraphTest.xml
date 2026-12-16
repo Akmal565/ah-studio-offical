@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.composition.CompositionRenderGraphTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:43:17.705Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.099">
+  <properties/>
+  <testcase name="stillImagesComeFromTheImageLookupAndVideoMissesStayEmpty" classname="com.example.engine.composition.CompositionRenderGraphTest" time="0.042"/>
+  <testcase name="transitionSamplesTheIncomingClipFromItsOwnSource" classname="com.example.engine.composition.CompositionRenderGraphTest" time="0.006"/>
+  <testcase name="noneTransitionAddsNoExtraLayers" classname="com.example.engine.composition.CompositionRenderGraphTest" time="0.001"/>
+  <testcase name="assembleReusesTheMainPictureForItsTransitionSideAndPatchesUnknownSizes" classname="com.example.engine.composition.CompositionRenderGraphTest" time="0.001"/>
+  <testcase name="previewIncludesCropDraftsButExportUsesOnlyCommittedCropState" classname="com.example.engine.composition.CompositionRenderGraphTest" time="0.001"/>
+  <testcase name="layersAreSampledAtTheSameSourceTimesThePreviewDecodes" classname="com.example.engine.composition.CompositionRenderGraphTest" time="0.003"/>
+  <testcase name="textAndStickersAreADestinationChoice" classname="com.example.engine.composition.CompositionRenderGraphTest" time="0.007"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

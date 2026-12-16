@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.ExportDimensionResolverTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:59:59.374Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.023">
+  <properties/>
+  <testcase name="uhd4kLandscapeIs3840x2160" classname="com.example.engine.export.ExportDimensionResolverTest" time="0.007"/>
+  <testcase name="dialogAndExporterAgreeWithResolverForEveryAspect" classname="com.example.engine.export.ExportDimensionResolverTest" time="0.009"/>
+  <testcase name="fitEvenKeepsAspectWhenOverLimit" classname="com.example.engine.export.ExportDimensionResolverTest" time="0.0"/>
+  <testcase name="fitEvenLeavesSupportedSizesUntouched" classname="com.example.engine.export.ExportDimensionResolverTest" time="0.001"/>
+  <testcase name="uhd4kPortraitIs2160x3840" classname="com.example.engine.export.ExportDimensionResolverTest" time="0.0"/>
+  <testcase name="shortSideConventionForSquareAndFourThree" classname="com.example.engine.export.ExportDimensionResolverTest" time="0.0"/>
+  <testcase name="uhd4kUltrawidePreservesAspectInsteadOfSquashing" classname="com.example.engine.export.ExportDimensionResolverTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

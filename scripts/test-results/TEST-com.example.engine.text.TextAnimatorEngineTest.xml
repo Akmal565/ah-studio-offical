@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.text.TextAnimatorEngineTest" tests="17" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:14:08.352Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.064">
+  <properties/>
+  <testcase name="wave_bump_travels_and_is_strongest_in_the_middle" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.027"/>
+  <testcase name="segment_keeps_surrogate_pairs_together" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.001"/>
+  <testcase name="segment_words_and_lines" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.001"/>
+  <testcase name="hard_square_selector_selects_exact_half" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.001"/>
+  <testcase name="randomize_changes_reveal_order_but_not_the_end_state" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.001"/>
+  <testcase name="fill_tint_blends_toward_the_fill_colour" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.0"/>
+  <testcase name="permutation_is_a_deterministic_shuffle" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.008"/>
+  <testcase name="timeProgress_once_loop_pingpong_and_delay" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.0"/>
+  <testcase name="rise_reveal_hides_everything_at_start_and_shows_everything_at_end" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.002"/>
+  <testcase name="segment_never_splits_cursive_or_indic_text_into_characters" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.0"/>
+  <testcase name="shapeEase_is_identity_at_zero_and_stays_in_range" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.001"/>
+  <testcase name="animators_stack_and_disabled_ones_are_ignored" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.0"/>
+  <testcase name="every_recipe_is_valid_and_changes_something_visible" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.008"/>
+  <testcase name="rise_reveal_reveals_left_to_right" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.003"/>
+  <testcase name="coarser_animators_map_every_character_to_its_word" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.001"/>
+  <testcase name="shapes_produce_expected_profiles" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.002"/>
+  <testcase name="segment_characters_skips_whitespace_and_counts_units" classname="com.example.engine.text.TextAnimatorEngineTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

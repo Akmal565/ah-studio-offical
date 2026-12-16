@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.cutout.ColorKeyDetectorTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:27.906Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.057">
+  <properties/>
+  <testcase name="aBlackBackgroundIsDetected" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.005"/>
+  <testcase name="aMismatchedPixelCountIsRefused" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.001"/>
+  <testcase name="aBlueScreenIsDetected" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.0"/>
+  <testcase name="theBandIsAtLeastOnePixelAndNeverMoreThanATenth" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.001"/>
+  <testcase name="aGreenScreenIsDetected" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.001"/>
+  <testcase name="jpegNoiseAroundAFlatBackgroundStillLandsOnThatColour" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.005"/>
+  <testcase name="aBorderSplitBetweenTwoColoursIsRefused" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.001"/>
+  <testcase name="similarityIsOneForIdenticalColoursAndZeroForOppositeOnes" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.0"/>
+  <testcase name="aTinyPictureIsRefusedRatherThanGuessed" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.0"/>
+  <testcase name="aGradientBackgroundIsRefusedInsteadOfGuessed" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.0"/>
+  <testcase name="theRingOrientationIsTopDownRows" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.011"/>
+  <testcase name="aMostlyTransparentBorderIsRefused" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.001"/>
+  <testcase name="theBorderRingIsTheOuterFrameAndNothingElse" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.0"/>
+  <testcase name="aWhiteBackgroundIsDetectedExactly" classname="com.example.engine.ai.cutout.ColorKeyDetectorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

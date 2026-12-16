@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.color.ColorKeyframeTest" tests="1" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:45:39.356Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.029">
+  <properties/>
+  <testcase name="animatedPathsOverrideBase_othersFallBack" classname="com.ahstudio.color.ColorKeyframeTest" time="0.025"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

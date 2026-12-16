@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.EffectChainStreamParityTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:59:16.994Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="31.849">
+  <properties/>
+  <testcase name="aWindowThatIsNotAContiguousNextWindowIsRefusedInsteadOfShiftingAudio" classname="com.example.engine.export.EffectChainStreamParityTest" time="0.082"/>
+  <testcase name="aWindowBoundaryDoesNotIntroduceAStep" classname="com.example.engine.export.EffectChainStreamParityTest" time="0.467"/>
+  <testcase name="aPerWindowReconstructionIsNotExactAndIsNotUsed" classname="com.example.engine.export.EffectChainStreamParityTest" time="0.961"/>
+  <testcase name="theSessionCarriesTheChainsLookAheadAcrossWindows" classname="com.example.engine.export.EffectChainStreamParityTest" time="0.062"/>
+  <testcase name="streamingReportsNothingItCannotMeasureAndStaysBounded" classname="com.example.engine.export.EffectChainStreamParityTest" time="0.442"/>
+  <testcase name="reversedAndSpeedClipsAreDeclaredWholeBufferInsteadOfBeingSilentlyChunked" classname="com.example.engine.export.EffectChainStreamParityTest" time="0.001"/>
+  <testcase name="everyPresetReconstructsTheWholeClipBakeThroughTheRealWindowDriver" classname="com.example.engine.export.EffectChainStreamParityTest" time="29.829"/>
+  <system-out><![CDATA[Per-window reconstruction of cv_male_voice differs by up to 19133 LSB -> sequential Session is the only exact design (as implemented)
+EffectChainStream parity: 40/40 presets bit-identical through WindowReader
+]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.ai.cutout.ClipCutoutCanvasTest" tests="9" skipped="0" failures="0" errors="0" timestamp="2026-12-16T20:42:16.235Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.065">
+  <properties/>
+  <testcase name="pictureRectIsOrderedAndFiniteForEveryMatrix" classname="com.example.engine.ai.cutout.ClipCutoutCanvasTest" time="0.031"/>
+  <testcase name="placementAccountsForTheFitBakedIntoTheMatrix" classname="com.example.engine.ai.cutout.ClipCutoutCanvasTest" time="0.002"/>
+  <testcase name="multiplyMatchesTheColumnMajorContract" classname="com.example.engine.ai.cutout.ClipCutoutCanvasTest" time="0.001"/>
+  <testcase name="fitMatrixMapsPictureUvToTheQuad" classname="com.example.engine.ai.cutout.ClipCutoutCanvasTest" time="0.0"/>
+  <testcase name="canvasSizeIsCappedButKeepsTheAspect" classname="com.example.engine.ai.cutout.ClipCutoutCanvasTest" time="0.012"/>
+  <testcase name="inverseAffineRecoversTheForwardTransform" classname="com.example.engine.ai.cutout.ClipCutoutCanvasTest" time="0.001"/>
+  <testcase name="aDegenerateFitFallsBackToTheWholeQuad" classname="com.example.engine.ai.cutout.ClipCutoutCanvasTest" time="0.002"/>
+  <testcase name="fitMatrixHandlesAMirroredPicture" classname="com.example.engine.ai.cutout.ClipCutoutCanvasTest" time="0.001"/>
+  <testcase name="placementIsTheInverseOfTheFitForAFullFramePicture" classname="com.example.engine.ai.cutout.ClipCutoutCanvasTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

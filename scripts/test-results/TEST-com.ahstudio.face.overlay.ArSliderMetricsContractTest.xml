@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.face.overlay.ArSliderMetricsContractTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:46:15.479Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.056">
+  <properties/>
+  <testcase name="trackAndThumbStayInsideRequiredBands" classname="com.ahstudio.face.overlay.ArSliderMetricsContractTest" time="0.012"/>
+  <testcase name="everyAndroidScreenWidthLeavesUsableSliderTrack" classname="com.ahstudio.face.overlay.ArSliderMetricsContractTest" time="0.007"/>
+  <testcase name="scrollableSheetHeightNeverExceedsHostCapOnAnyScreen" classname="com.ahstudio.face.overlay.ArSliderMetricsContractTest" time="0.009"/>
+  <testcase name="touchBandsAreComfortableAndNeverOverlap" classname="com.ahstudio.face.overlay.ArSliderMetricsContractTest" time="0.003"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

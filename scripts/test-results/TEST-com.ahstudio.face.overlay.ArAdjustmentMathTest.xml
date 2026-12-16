@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.ahstudio.face.overlay.ArAdjustmentMathTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T19:46:14.080Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.067">
+  <properties/>
+  <testcase name="existingRangesArePreservedExactly" classname="com.ahstudio.face.overlay.ArAdjustmentMathTest" time="0.017"/>
+  <testcase name="readoutsShowUnitsAndExplicitSigns" classname="com.ahstudio.face.overlay.ArAdjustmentMathTest" time="0.007"/>
+  <testcase name="fractionAndFromFractionRoundTripAcrossEveryStep" classname="com.ahstudio.face.overlay.ArAdjustmentMathTest" time="0.028"/>
+  <testcase name="stepsMatchOneDisplayedUnitPerIncrement" classname="com.ahstudio.face.overlay.ArAdjustmentMathTest" time="0.001"/>
+  <testcase name="quantizeNeverProducesNegativeZero" classname="com.ahstudio.face.overlay.ArAdjustmentMathTest" time="0.001"/>
+  <testcase name="perFilterDefaultsDriveEditedStateWithoutChangingRange" classname="com.ahstudio.face.overlay.ArAdjustmentMathTest" time="0.002"/>
+  <testcase name="firstTapIsNeverADoubleTapEvenAtUptimeZeroOrMinValue" classname="com.ahstudio.face.overlay.ArAdjustmentMathTest" time="0.001"/>
+  <testcase name="quantizeClampsToRangeAndSnapsToDisplayStep" classname="com.ahstudio.face.overlay.ArAdjustmentMathTest" time="0.0"/>
+  <testcase name="bipolarSlidersAreCentredAtNeutralAndUnsignedStartAtLeft" classname="com.ahstudio.face.overlay.ArAdjustmentMathTest" time="0.001"/>
+  <testcase name="everySpecHasValidRangeStepAndDefault" classname="com.ahstudio.face.overlay.ArAdjustmentMathTest" time="0.002"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

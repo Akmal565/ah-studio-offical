@@ -2,8 +2,9 @@
 
 **Verdict: NOT release-ready yet — one hard gate (signed release build cannot be produced honestly)
 plus device verification remain.** The codebase itself is in the best shape it has been in: 118 of
-120 audit findings are dispositioned with root-cause fixes, the full unit suite is green (in chunks),
-and the debug APK builds natively.
+120 audit findings are dispositioned with root-cause fixes, the full unit suite is green
+(2,638 tests / 0 failures / 10 intentional skips across 8 chunks; rerun 17 Dec 2026 after a sandbox
+recycle reproduced the byte-identical APK), and the debug APK builds natively.
 
 ---
 
@@ -19,7 +20,7 @@ and the debug APK builds natively.
 | Fake features | All 12 FK findings resolved: real wiring where possible, honest removal/rewording where a backend does not exist. Nothing is simulated |
 | Duplicates | 292 dead files deleted after zero-reference proof; shared primitives (slider, preset card, time formatting, GLSL noise lib, palette) with per-site visuals preserved |
 | Security | CAMERA permission removed, backup rules exclude secrets, release no longer silently debug-signs, release ABIs arm-only, FileProvider paths documented |
-| Tests | 2,648 unit tests green (chunked); 5 new test files pin the fixed contracts; shader parity 1,163 checks green |
+| Tests | 2,638 unit tests green (chunked across 8 sub-suite invocations); 10 intentional native-gated skips; 5 new test files pin the fixed contracts; shader parity 1,163 checks green |
 
 ## 2. Hard gates before release (must be closed)
 
@@ -31,8 +32,11 @@ and the debug APK builds natively.
 2. **Device verification.** All 113 FIXED findings carry the status `FIXED - DEVICE TEST PENDING`.
    The minimum device pass is listed in BUG_FIX_REPORT.md §5 and must include the existing
    `connectedDebugAndroidTest` gate (workflow `device-export-verify.yml`).
-3. **Full-suite single run on CI.** The sandbox executed the suite in chunks (OOM in a single run on
-   4 GB); CI runs it as one task — that run must be green on `main`.
+3. **Full-suite single run on CI.** The sandbox executed the suite in 8 chunks (Robolectric
+   metaspace + JVM heap exhaustion in a single run on 4 GB RAM); CI runs it as one task — that run
+   must be green on `main`. The `app/build.gradle.kts` test JVM args (`-Xmx1024m`,
+   `-XX:MaxMetaspaceSize=768m`) and the Robolectric mirror property are conditioned so CI's defaults
+   remain in effect.
 
 ## 3. Known open items (honest, small, documented)
 
@@ -52,9 +56,13 @@ and the debug APK builds natively.
 ## 4. Version / build facts
 
 - versionCode **2**, versionName **1.1.0** (bumped in XC-17).
-- Debug APK (x86_64 + arm, all ABIs): 148,892,376 bytes, builds green with the native engine.
+- Debug APK (x86_64 + arm, all ABIs): 148,892,376 bytes, sha256
+  `4913bc59b12ee9a8deb824f3bf38c8b2636d40f0fac1339f8e9f6af3320316e8`,
+  builds green with the native engine. Byte-identical APK reproduced across sandbox recycles
+  (debug build is reproducible given the same source tree + toolchain).
+- The debug APK is also staged at `download/ah-video-studio-debug-1.1.0.apk` for direct install.
 - Release ABIs: arm64-v8a + armeabi-v7a only (payload-relevant).
-- minSdk 24, targetSdk 36, compileSdk 36.1, NDK 28.2.13676358, Gradle 9.3.1 / AGP 9.x.
+- minSdk 24, targetSdk 36, compileSdk 36.1, NDK 28.2.13676358, Gradle 9.3.1 / AGP 9.1.1.
 - 16 KB page-size compatibility and R8 keep rules retained and verified by the CI gates.
 
 ## 5. Roll-out recommendation

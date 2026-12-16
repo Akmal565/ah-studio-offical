@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.TimelineAudioMixerTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:41.595Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.947">
+  <properties/>
+  <testcase name="cancellingStopsTheMixWithoutTouchingTheOutput" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.084"/>
+  <testcase name="everyFrameOfALongTimelineIsWrittenExactlyOnce" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.267"/>
+  <testcase name="aWindowThatCannotBeDecodedIsCountedPerTrackAndNotFailed" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.038"/>
+  <testcase name="gainIsAppliedPerSampleAndZeroGainWritesNothing" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.05"/>
+  <testcase name="aMutedTrackContributesNothingAtAll" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.011"/>
+  <testcase name="streamedChunksReproduceTheWholeBufferMixExactly" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.128"/>
+  <testcase name="twoTracksAreSummedNotReplaced" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.009"/>
+  <testcase name="framesPastTheEndOfAShorterSourceAreSilenceAndAreCountedAsSuch" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.019"/>
+  <testcase name="progressIsReportedOncePerChunkInOrder" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.091"/>
+  <testcase name="aForwardUnitySpeedTrackMixesExactlyLikeTheWholeBufferMixer" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.067"/>
+  <testcase name="a24kHzSourceIsUpsampledWithInterpolatedMidpoints" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.103"/>
+  <testcase name="anEmptyTimelineOrNoTracksIsAValidMixOfNothing" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.003"/>
+  <testcase name="aSourceRateThatDiffersFromTheTargetIsResampledByLinearInterpolation" classname="com.example.engine.export.TimelineAudioMixerTest" time="0.07"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

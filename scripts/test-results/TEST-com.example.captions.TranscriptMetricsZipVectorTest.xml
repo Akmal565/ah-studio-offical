@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.captions.TranscriptMetricsZipVectorTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:27:52.974Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="0.027">
+  <properties/>
+  <testcase name="cer counts single character edits" classname="com.example.captions.TranscriptMetricsZipVectorTest" time="0.018"/>
+  <testcase name="empty reference rate is defined as NaN without crashing" classname="com.example.captions.TranscriptMetricsZipVectorTest" time="0.001"/>
+  <testcase name="identical transcripts have zero wer" classname="com.example.captions.TranscriptMetricsZipVectorTest" time="0.001"/>
+  <testcase name="punctuation never affects scoring" classname="com.example.captions.TranscriptMetricsZipVectorTest" time="0.0"/>
+  <testcase name="english recall matches loan words as a bag" classname="com.example.captions.TranscriptMetricsZipVectorTest" time="0.001"/>
+  <testcase name="one dropped word is one fifth wer" classname="com.example.captions.TranscriptMetricsZipVectorTest" time="0.001"/>
+  <testcase name="normalization unifies arabic letter variants" classname="com.example.captions.TranscriptMetricsZipVectorTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

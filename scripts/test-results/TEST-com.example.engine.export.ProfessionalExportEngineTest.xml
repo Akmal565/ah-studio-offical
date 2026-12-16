@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.export.ProfessionalExportEngineTest" tests="10" skipped="0" failures="0" errors="0" timestamp="2026-12-16T21:00:25.855Z" hostname="c-6b22c9f4-1463cd94-9e630a13b252" time="8.032">
+  <properties/>
+  <testcase name="progressStagesFollowPredictableLifecycle" classname="com.example.engine.export.ProfessionalExportEngineTest" time="6.858"/>
+  <testcase name="trimmedClipsAndSpeedCalculationsMaintainCorrectSourceOffset" classname="com.example.engine.export.ProfessionalExportEngineTest" time="0.054"/>
+  <testcase name="thirtyFpsFiveSecondTimelineHasExpectedFrameCount" classname="com.example.engine.export.ProfessionalExportEngineTest" time="0.093"/>
+  <testcase name="frameTimestampsAreMonotonic" classname="com.example.engine.export.ProfessionalExportEngineTest" time="0.088"/>
+  <testcase name="textAndStickersPreserveKeyframesAndTransforms" classname="com.example.engine.export.ProfessionalExportEngineTest" time="0.105"/>
+  <testcase name="chromaKeySettingsAndVisualFiltersArePreserved" classname="com.example.engine.export.ProfessionalExportEngineTest" time="0.079"/>
+  <testcase name="exportRenderPlannerBuildsAccurateFramesAcrossFps" classname="com.example.engine.export.ProfessionalExportEngineTest" time="0.124"/>
+  <testcase name="sanitizationContractAllowsStableOutputNames" classname="com.example.engine.export.ProfessionalExportEngineTest" time="0.076"/>
+  <testcase name="multipleClipsAndOverlaysAreTrackedCorrectly" classname="com.example.engine.export.ProfessionalExportEngineTest" time="0.073"/>
+  <testcase name="exportValidatorRejectsNonExistentOrEmptyFiles" classname="com.example.engine.export.ProfessionalExportEngineTest" time="0.054"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

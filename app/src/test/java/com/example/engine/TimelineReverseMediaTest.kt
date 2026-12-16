@@ -178,7 +178,12 @@ class TimelineReverseMediaTest {
     assertTrue(engine.restoreOriginalClipMedia("v1", durationMs = 20_000L, hasAudio = true))
     val restored = engine.timeline.value.videoClips.first()
     assertEquals(originalUri, restored.uri)
-    assertEquals(20_000L, restored.sourceEndMs)
+    // TL-04: Restore Original brings back the EXACT pre-reverse TRIMMED window (1000..5000,
+    // persisted by applyReversedMedia) - NOT the whole 20 s file. The old behaviour wrote the
+    // whole-file duration into the window, so a 10 s trimmed clip came back as a 30 s window
+    // played at 1/3 speed on a 10 s slot. The 20 s probe result only fills sourceTotalDurationMs.
+    assertEquals(1_000L, restored.sourceStartMs)
+    assertEquals(5_000L, restored.sourceEndMs)
     assertEquals(20_000L, restored.sourceTotalDurationMs)
     assertNull(restored.reverseSourceUri)
     assertFalse(restored.name.endsWith(TimelineEngine.REVERSED_NAME_SUFFIX))

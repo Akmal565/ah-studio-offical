@@ -104,9 +104,18 @@ class AdvancedAudioProcessorTest {
     )
     assertTrue(namedOnly.isNotEmpty())
     assertTrue(namedPlusPitch.isNotEmpty())
+    // AU-05: named voice effects are DURATION-PRESERVING (stretch-then-resample). The old
+    // resample-only path changed the buffer length, which silently pushed the clip tail outside
+    // its timeline slot and tempo-shifted the voice. The extra catalog pitch shift must change
+    // the timbre (content), never the length.
+    assertEquals(
+      "Extra semitones must not change length after a named voice effect",
+      namedOnly.size,
+      namedPlusPitch.size
+    )
     assertTrue(
-      "Extra semitones must change length after a named voice effect",
-      namedPlusPitch.size != namedOnly.size
+      "Extra semitones must change the rendered audio (not a passthrough)",
+      !namedPlusPitch.contentEquals(namedOnly)
     )
   }
 }

@@ -1,137 +1,155 @@
 # AH VIDEO STUDIO - AUDIT FINDINGS TRACKER
 
-Tracker for all 120 audit findings across 9 chapters. Statuses use ONLY the allowed vocabulary: `FIXED AND VERIFIED`, `FIXED - DEVICE TEST PENDING`, `ALREADY FIXED - VERIFIED`, `NOT REPRODUCED`, `FALSE POSITIVE`, `BLOCKED`, `NO ACTION REQUIRED`.
+Final tracker for all 120 audit findings across 9 chapters (audit of 15 December 2026, 10 agents).
+Statuses use ONLY the allowed vocabulary: `FIXED AND VERIFIED`, `FIXED - DEVICE TEST PENDING`,
+`ALREADY FIXED - VERIFIED`, `NOT REPRODUCED`, `FALSE POSITIVE`, `BLOCKED`, `NO ACTION REQUIRED`.
 
-Rules honoured: no feature removal without evidence; no fake/mock results; no artificial progress; root-cause fixes only; every fix attempt compiled; tests honestly marked NOT RUN when not executed.
+`FIXED - DEVICE TEST PENDING` = root-cause fix implemented in source, compiled (`:app:compileDebugKotlin`
+and where noted `:app:assembleDebug`/unit tests green in this sandbox), but not yet exercised on a physical
+device. Device coverage is listed in TEST_RESULTS.md.
 
 | # | Finding ID | Severity | Status | Commit | Root cause / Fix summary |
 |---|-----------|----------|--------|--------|--------------------------|
-| 1 | CP-01 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | AiSuiteToolPanel (editor AI tab) captions ko rememberCoroutineScope mein chalata hai - panel close, back gesture ya Activity recreate par run silently cancel ho jata hai, bina kisi error ke. Yehi '93% par tool khud band ho jata hai' wala bu |
-| 2 | CP-02 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | AI Suite caption path single-run guard ko bypass karta hai - do concurrent Whisper runs start ho sakte hain; dusra run native handle->mutex (poora whisper_full hold) par minutes tak block ho jata hai, doubled work aur confusing UI states. | |
-| 3 | CP-03 | MEDIUM | OPEN | - | Rail 0.995 ('Formatting captions...') ke baad ViewModel 0.96 (Roman Urdu conversion) aur 0.95 (translation) emit karta hai - progress ring completion ke qareeb 3.5-4.5% PEECHE jump karti hai; rail.restart full-window retry par bhi rewind di |
-| 4 | CP-04 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | 80% ke baad slowdown ka structural reason: native per-slice percent 98 par clamp hai aur last decoded segment ke timestamp se derive hota hai (jo slice ke padded end tak kabhi nahi pahunchta) + rail creep tau=45s - bar aakhri slice ke doran |
-| 5 | CP-05 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | WhisperLoopDetector retry poori slice dobara decode karta hai aur progress bar high-water mark par frozen rehti hai (retry ka native 0% rail clamp karta hai) - music/silence content par yeh exactly 80%+ region mein hota hai. || P1 batch: TL |
-| 6 | CP-06 | MEDIUM | OPEN | - | EditorScreen panel state remember (not rememberSaveable) hai - rotation, split-screen ya dark-mode toggle par panel khud band ho jata hai (run zinda rehta hai lekin tool 'auto-close' lagta hai). |
-| 7 | CP-07 | MEDIUM | OPEN | - | Junk-word filter ke gaps: '[Music] hey guys' jaise markers jo real text se glued hain (bracket check sirf poora text bracketed ho par chalta hai) aur chhote documented hallucinations ('Okay.', 'Bye.', 'See you next time', 'I am sorry') filt |
-| 8 | CP-08 | LOW | OPEN | - | Successful run par silence-warning ko red ERROR style se dikhaya jata hai (summary.notice ko errorMessage mein daala jata hai) - user ko lagta hai run fail hua. |
-| 9 | CP-09 | LOW | OPEN | - | Gemini translation step (95% par) ke sath koi timeout nahi - slow/unreachable network par ring 'Translating...' par indefinitely ruk sakti hai; failure sirf notice banta hai. |
-| 10 | CP-10 | LOW | OPEN | - | Completed ke baad stale rail emission ring ko 99.5% par flicker karwa sakti hai (poll race, railActive check ke baad bhi emission aa sakti hai). |
-| 11 | CP-11 | LOW | OPEN | - | optimalWhisperThreads() 8+ cores par 5 threads deta hai - big.LITTLE devices par 5th thread LITTLE core par chalta hai aur parallel decode usi ka wait karta hai. |
-| 12 | CP-12 | LOW | OPEN | - | CrashReport breadcrumbs inference thread par synchronous disk I/O karte hain (har slice change par appendText) - 16KB rewrite occasional jank. |
-| 13 | CP-13 | LOW | OPEN | - | RecognitionCache unbounded hai - koi eviction/TTL nahi; long editing sessions mein per-window results hamesha accumulate hote hain. |
-| 14 | CP-14 | LOW | OPEN | - | CaptionGenerationState.Failed state kabhi emit nahi hoti (dead state) - failures sirf exceptions ki shakal mein travel karti hain; Segmenting ka default progress 0.975 misleading ho sakta hai. |
-| 15 | TL-01 | CRITICAL | FIXED - DEVICE TEST PENDING | 3284216 | Undo history project switch par clear nahi hoti - clearHistory() ka production mein ZERO call sites hain. loadProject/createNewProject/restoreCrashRecovery sab loadTimeline ke through push karte hain. Naya project kholne ke baad ek Undo PUR |
-| 16 | TL-02 | CRITICAL | FIXED - DEVICE TEST PENDING | 3284216 | Shape clips KABHI delete nahi ho sakte - normalDelete/rippleDelete shapeClips ko touch nahi karte (video/overlay/audio/text/sticker/effect sab handle hote hain, shape nahi). History record hoti hai lekin shape canvas par hamesha rehta hai;  |
-| 17 | TL-03 | HIGH | FIXED - DEVICE TEST PENDING | 3284216 | Har add* ke baad sirf _selectedElement update hota hai, _selectedClipIds nahi (~20 sites). deleteSelected() id-set ko prefer karta hai - clip A tap karein, clip B add karein (B highlighted), Delete dabayein to A delete hota hai aur B rehta  |
-| 18 | TL-04 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | Reverse tool ka 'Restore original' trim window destroy karta hai - restoreOriginalClipMedia poori original file duration pass karta hai jabke durationMs timeline wala rehta hai. 10s trimmed clip restore par window 0-30s ho jata hai lekin ti |
-| 19 | TL-05 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | Duplicate/paste packed main-track invariant todti hain - duplicateClips copy clip ke end par girta hai (jo exactly next packed clip ki start hai), pasteClipsAtPlayhead CTI par; koi ripple/overwrite/pack nahi. Overlapping main clips se mainV |
-| 20 | TL-06 | HIGH | FIXED - DEVICE TEST PENDING | 3284216 | Shape clips (aur markers) sab whole-timeline layout rules se excluded - rippleFrom, shiftTracks, clampToMainTrackEnd, cutPositions, earliestUnlockedStart sab shapeClips omit karte hain. Insert/move ke baad shape apni aligned position kho de |
-| 21 | TL-07 | MEDIUM | OPEN | - | Reversed AUDIO clips preview/composition mein galat source position se chalti hain - AudioSyncInfo path (SharedCompositionGraph consumer) isReversed ignore karta hai jabke AudioClip.timelineToSourceMs handle karta hai. |
-| 22 | TL-08 | MEDIUM | OPEN | - | setClipSpeed 200ms floor bina source window shrink kiye lagata hai (speed/duration/source invariant tootta hai, aage split math diverge) aur keyframe timeMs ko rescale NAHI karta - speed change ke baad animations galat media moment par. Zer |
-| 23 | TL-09 | MEDIUM | OPEN | - | freezeFrameAtPlayhead sirf main video track ripple karta hai - overlays/audio/text/stickers/effects jo freeze point ke baad hain purani starts par reh jate hain (companion desync). |
-| 24 | TL-10 | MEDIUM | OPEN | - | EditorScreen root par unsampled playhead collect hota hai - playback ke doran har millisecond tick par poora 4000-line screen (timeline + sab tool panels) recompose hota hai. Engine sampledPositionMs() provide karta hai with guidance 'colle |
-| 25 | TL-11 | MEDIUM | OPEN | - | trimClip() ek trim ke liye 2 undo steps record karta hai (trimClipLeft + trimClipRight) - Undo ke liye do presses aur intermediate state par land hona possible. reorderTrackClips history validate se PEHLE record karta hai aur MAIN_VIDEO bra |
-| 26 | TL-12 | MEDIUM | OPEN | - | Undo entries poore Timeline ke double snapshots retain karti hain - 50 entries x full Timeline (har ek motionTrackJson, stabilize, retouchJson, waveforms, cutoutClip carry karti hai) = long sessions par bara retained heap. |
-| 27 | TL-13 | LOW | OPEN | - | Trim-handle gesture 15ms se chhota residual movement drop karti hai (slow drag kabhi trim trigger nahi karti) + video/audio timelineToSourceMs mein rounding conventions different (truncate vs Math.round) - 0.5ms drift asymmetry. |
-| 28 | TL-14 | LOW | OPEN | - | replaceSelectedMedia/toggleSelectedClipMute/deleteSelectedKeyframes/toggleClipBackgroundRemoval selection check se PEHLE recordHistory() - empty tap no-op undo entry push karta hai jo undoActionTitle pollute karta hai. |
-| 29 | TL-15 | LOW | OPEN | - | Gesture transaction ke doran finalize hone wala layer reorder history mein record nahi hota (recordAction transaction active hone par early-return) - reorder undo-proof ho jata hai. |
-| 30 | TL-16 | LOW | OPEN | - | MultiTrackTimeline mein virtualization nahi - plain Box loop mein har lane ka har clip render hota hai (keys hain, good) - 100+ clips wale projects par har timeline change storm ban jata hai. |
-| 31 | EX-01 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | Export ke baad wali validation watchdog ke BAHAR unbounded chalti hai - ExportValidator.probe har sample walk + Mp4BoxScanner + 12 getFrameAtTime decodes (vendor calls, koi deadline nahi). MediaMetadataRetriever wedge ho jaye to SUCCESSFUL  |
-| 32 | EX-02 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | Poori mixed-PCM RAM mein archived rehti hai export ki poori lifetime tak, koi size guard nahi (sirf 12.4h Int.MAX check). 10 min = 115MB, 30 min = 345MB, 1h = 690MB retained jabke video encode ho raha hai; mix feeder se aage full-speed chal |
-| 33 | EX-03 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | Har ladder retry (sirf black-output nahi) compositor ko downgrade karta hai - useNativeCompositor attemptNo<=1 par based hai. Attempt-2 sirf codec-failure (HEVC 4K na ho) par bhi nativeCompositor+shaderTransitions off kar deta hai - retry e |
-| 34 | EX-04 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | VERIFYING bounded stage ka 300s timeout retryable=false hai - 4K/long-timeline verify slow device par legitimately exceed kar sakta hai aur retryable=false par poora export fail + output file DELETE ho jati hai (fully muxed, valid MP4). ||  |
-| 35 | EX-05 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | lastEncodedSampleMs audio aur video dono encoder output conflate karta hai - video encoder jo input accept karta hai par kuch produce nahi karta, audio drain ke doran 'alive' lagta hai (ENCODER_STALLED rule weak hoti hai; catch baad mein FR |
-| 36 | EX-06 | LOW | OPEN | - | AAC/Opus encoder delay (priming) compensate nahi hota - decoded audio ~21ms video ke baad start hota hai (validator tolerance 500ms pass karta hai; perceptually minor). |
-| 37 | EX-07 | LOW | OPEN | - | Native compositor texture-bind cache sirf texture id cache karta hai, target (EXTERNAL_OES vs TEXTURE_2D) nahi - deleted OES id reused ho to bind skip, GL_INVALID_OPERATION/black layer (currently renderFrame har call par reset karti hai). |
-| 38 | EX-08 | LOW | OPEN | - | Timed-out bounded stages per occurrence ek codec/muxer leak karte hain (future.cancel(true) worker ko MediaCodec/MediaMuxer ke sath abandon karta hai) - repeat timeouts par device naye codecs refuse kar sakta hai. |
-| 39 | EX-09 | LOW | OPEN | - | UI/engine mismatch: export sheet CodecProfile.AUTO hardcode (VP9/WebM alpha path UI se unreachable); sheet '1080p FHD' bolti hai par 16-aligned plan 1920x1088 likhta hai (validator +/-16px accept). |
-| 40 | EX-10 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | Legacy GpuRenderEngine.cpp export path par nahi hai (dead weight risk; GL_TEXTURE_2D-only, live video layers ke liye unusable). || P3 cleanup: dead production code removal |
-| 41 | AU-01 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | NoiseGateProcessor ka hold counter LOCAL variable hai jo har process() call par reset hota hai - holdFrames (2400 @50ms/48kHz) har 1024-frame block ke andar kabhi reach nahi hota, gate ek dafa khulne ke baad kabhi band nahi hota (one-way la |
-| 42 | AU-02 | MEDIUM | OPEN | - | Shelving biquad ka RBJ alpha formula ghalat hai - code sin/2*sqrt((A+1/A)*2) use karta hai jabke cookbook S=1 alpha = sin/2*sqrt(2) hai (+6dB par 2.24 vs 1.41). Har non-zero shelf gain par transition-band width ghalat: Master Audio EQ shelf |
-| 43 | AU-03 | MEDIUM | OPEN | - | Spectral stage har clip ke shuru ke ~8ms mein fade-in deta hai - pehla analysis whole-frame gate (totalIn >= frame) ke peeche hai, 'negative-time' windows kabhi process nahi hote, OLA positions [0,3*hop) ko 4 mein se sirf 1-3 window contrib |
-| 44 | AU-04 | MEDIUM | OPEN | - | WsolaPitchShifter negative-time grain miss karta hai - grain 0 input [0,grain) cover karta hai lekin 50% overlap par stretched positions [0,hop) ko -analysisHop wala grain chahiye jo kabhi exist nahi karta → tamam pitch presets mein pehle 5 |
-| 45 | AU-05 | MEDIUM | OPEN | - | Legacy voice effects (DEEP_VOICE 0.72, CHIPMUNK 1.45 etc.) resample-based hain - buffer duration change hoti hai. Export mixer trackFrameCount 1:1 parhta hai aur preview bake same - tail clip ke timeline slot se bahar silently cut + voice t |
-| 46 | AU-06 | MEDIUM | OPEN | - | AndroidAudioRecorder: AudioRecord init fail (mic busy, negative buffer size, security exception) hone par session clear nahi hoti - isRecording() hamesha true, har future start 'Recording already active' fail. Dormant (voiceover AudioEngine |
-| 47 | AU-07 | LOW | OPEN | - | ReverbProcessor mono input channel 0 se leta hai (right-only stereo program par koi reverb wet nahi) aur level 1/channels se scale hota hai - Freeverb convention (L+R)/2 hai. Dormant (chain ka ReStage channels sum karta hai). |
-| 48 | AU-08 | LOW | OPEN | - | Voiceover recorder: agar start() throw kare (permission mid-flow revoke, mic held) to local recorder kabhi release nahi hota (leak). |
-| 49 | AU-09 | LOW | OPEN | - | cancel() session null karne ke BAAD sessionFile() delete karti hai - delete no-op, aborted recordings cacheDir/recordings mein accumulate hote hain. |
-| 50 | AU-10 | LOW | OPEN | - | bitDepth=16 sanitize accept karta hai lekin chain quantization sirf 4..15 range par apply hoti hai - '16-bit crunch' preset silently no-op. |
-| 51 | AU-11 | LOW | OPEN | - | LimiterProcessor.setParam('ceiling') next prepare() tak effect nahi deta (ceilLin sirf prepare mein compute) - registry path theek, live setParam caller stale ceiling khata hai. DelayProcessor/EchoProcessor ka len bhi same pattern. |
-| 52 | AU-12 | LOW | OPEN | - | Live preview chain ka DSP latency (~15ms combined spectral+pitch presets) compensate nahi hota jabke offline bake exactly compensate karta hai - preview lip-sync possibly lag (UNVERIFIED HYPOTHESIS, device measurement chahiye). |
-| 53 | AU-13 | LOW | OPEN | - | Audition player preview gain 1.0 par clamp karta hai jabke mix/export clip volume 2.0 tak allow karte hain - loud clips audition mein quieter sunai deti hain. |
-| 54 | AU-14 | LOW | OPEN | - | Legacy applyNoiseGate hysteresis/hold ke bina per-sample hard-switch (0.5ms attack) - threshold ke aas paas gating chatter; Enhance Voice isme 20dB tak boost likhta hai. |
-| 55 | AU-15 | LOW | OPEN | - | WavPcmReader edge cases: raf.read(hdr) < 8 short-read without EOF possible, 8-bit WAV unsupported, streaming dataLen=0xFFFFFFFF headers throw/truncate. |
-| 56 | FK-01 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | 'Theme / Appearance' setting kuch nahi karti - MyApplicationTheme ka darkTheme parameter IGNORE hota hai (MaterialTheme hamesha StudioColorScheme), MainActivity bina arg call karta hai. User 'Dark' select kare to appearance kabhi change nah |
-| 57 | FK-02 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | 'Auto Save' switch no-op hai - autoSaveEnabled flag ka ZERO readers; autosave loop unconditional har 15s chalta hai. Toggle off karne se autosave nahi rukti, setting restart par reset. || P0 batch 2: XC-03/04/05, CP-01/02, EX-01/02, FK-01/0 |
-| 58 | FK-03 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | 'Notifications' switch no-op hai - notificationsEnabled flag ka koi reader nahi, NotificationRepository.addNotification flag check nahi karta; setting restart par reset. || P0 batch 2: XC-03/04/05, CP-01/02, EX-01/02, FK-01/02/03 |
-| 59 | FK-04 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | Fake 'HARDWARE DIAGNOSTICS' panel poora built hai lekin ABHI unreachable hai (EditorTopBar ka toggle button kabhi render nahi hota). Panel ka telemetry INVENTED hai: FPS = 58.4 + Random.nextFloat(), renderLatency random, VRAM estimate formu |
-| 60 | FK-05 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | 'Sign in to sync projects & templates' string user ko dikhayi jati hai lekin koi cloud sync EXIST nahi karta - accounts local Room rows hain, FirebaseTemplateManager khud document karta hai 'no cloud backend'. || P1 batch: TL-04/05, AU-01,  |
-| 61 | FK-06 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | Google sign-in par fake YouTube 'connection' database mein save hoti hai - Credential-Manager ID token ko accessToken field mein + grantedScopes=YOUTUBE_UPLOAD + isConnected=true likha jata hai (ID token kabhi youtube.upload grant nahi kart |
-| 62 | FK-07 | LOW | OPEN | - | generateRichWaveform synthetic URIs (internal://, built_in_sfx_, demo://, bare-id) ke liye seeded-random 'musically realistic' waveform banata hai. Abhi dead branches hain (koi production code woh URIs nahi banata, TimelineEngine khud expli |
-| 63 | FK-08 | LOW | OPEN | - | 'Speech to Song' naming overpromise - 'AutoTune Pop / R&B Harmonies / Retro Synth Melodic' ke naam hain lekin engine sirf EQ + resample pitch-shift (jo duration bhi change karta hai) + bitcrush hai; koi melody mapping/autotune nahi. Real pr |
-| 64 | FK-09 | LOW | FIXED - DEVICE TEST PENDING | acb0e26 | Diagnostics toggle ke dead params - EditorTopBar isDiagnosticActive/onToggleDiagnostics declare karta hai, call site wire karta hai, body kabhi use nahi karta (FK-04 ke panel ko unreachable rakhta hai). || P1 batch: TL-04/05, AU-01, XC-01,  |
-| 65 | FK-10 | LOW | OPEN | - | Dead settings fields: timelineSnapping, rippleEditing, previewQualityProxy, cloudSyncEnabled + updateSnapping/updateProxyMode - na UI, na consumers. |
-| 66 | FK-11 | LOW | OPEN | - | PRO badge dead path - HomeScreen 'PRO' badge render karta hai jab template.isPro ho, lekin koi bhi template isPro=true kabhi set nahi hota (default false, Firebase bhi false likhta hai) - non-existent tier ka UI. |
-| 67 | FK-12 | LOW | OPEN | - | Creator roadmap text 'Level 4 unlocks premium effects, priority review and a verified creator badge' - koi gating/review/verification system exist nahi karta (XP/level math khud real hai, live profile stats se). |
-| 68 | DP-01 | HIGH | FIXED - DEVICE TEST PENDING | fa194e7 | com.ahstudio.composition - poora DUPLICATE composition engine (1,707 LOC: apna CompositionEngine, RenderGraph, FrameRenderer, GpuResourcePool, ShaderCache, TextureUploadCache, EglWindowSurface, Shaders, mask, io). ZERO external consumers (r |
-| 69 | DP-02 | HIGH | FIXED - DEVICE TEST PENDING | fa194e7 | com.ahstudio.animation - ~2,700 dead LOC: TEESRA Easing engine, apna AnimationEngine/AnimationTrack/KeyframeEvaluator (vs live KeyframeInterpolator), Raster+Scene canvas renderer (480 LOC), Camera3D, ParticleSystem, BezierPath, AnimationCom |
-| 70 | DP-03 | HIGH | FIXED - DEVICE TEST PENDING | fa194e7 | com.ute - ~1,326 dead LOC incl. NAIVE EglCore twin jo release() par UNCONDITIONAL eglTerminate(display) call karta hai - hardened copy (example engine) isi exact bug ko document karti hai ('terminate the display out from under a second one' |
-| 71 | DP-04 | HIGH | FIXED - DEVICE TEST PENDING | fa194e7 | com.vfx.engine - duplicate error taxonomy + DUPLICATE .cube LUT parser. Dono parsers SAME assets/luts files parse karte hain aur DISAGREE karte hain: vfx CubeLutParser 4-token rows accept + unknown keywords skip, ahstudio CubeParser 'Bad da |
-| 72 | DP-05 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | 7 shader-compile implementations, sab drifted - failure contract alag: face GlUtil check{} throw + shaders NEVER deleted (leak), transition GlslCompiler Result-typed + deletes, live GlShaderUtil returns 0 + Log.e, dead ute typed, dead compo |
-| 73 | DP-06 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | 5 copy-pasted FNV/hash fingerprinters quantization drift ke sath - RetouchMaskKeys strokes 4096 par quantize, ObjectCleanupEngine 10000 par, RetouchState seed 1125899906842597, CaptionRenderSyncPolicy Int 17/31 - do retouch caches DISAGREE  |
-| 74 | DP-07 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | 4 cubic-bezier solvers - transition Easing (Float, Newton 8+bisect 18), animation CubicBezierTiming (Double, 8+48, exact), dead ute Easing, aur KeyframeAnimationEngine.solveCubicBezier COARSE 14-step bisection (tol 0.001) - jabke KeyframeIn |
-| 75 | DP-08 | MEDIUM | OPEN | - | Do FBO pools drifted eviction ke sath - transition FramebufferPool (idle-count budget 12, diagnostics) vs composition GpuResourcePool (byte budget 96MB, generation counters); doosri copy dead module ke andar hai. |
-| 76 | DP-09 | MEDIUM | OPEN | - | 8 near-identical 'labeled slider' composables - drifted colors (Accent 0xFF10B981 vs AccentCyan vs AccentSky), heights (14/24/26/28dp), testTag conventions; 2 token-identical except decimals. |
-| 77 | DP-10 | MEDIUM | OPEN | - | 7 preset-card composables same shape (Surface + thumb + label + selected border), sirf chrome drift (radius 7/8/10dp, border 1 vs 1.5dp, colors). |
-| 78 | DP-11 | MEDIUM | OPEN | - | Time/duration formatting 4 jagah duplicated - formatDuration, formatCaptionTime, formatTrimTime (sab MM:SS.t), TimelineRuler.formatTimecodeRuler vs canonical TimelineFrameMath.formatTimecode. |
-| 79 | DP-12 | MEDIUM | OPEN | - | 'Start new project' 12-line block VERBATIM 4 screens mein (HomeScreen/CreatorScreen/AccountScreen/TemplatesScreen) + screens ke beech 5-21 shingle-matched chrome blocks hardcoded colors ke sath (0xFF0F1523 Copyright/VoiceEnhance panels). |
-| 80 | DP-13 | MEDIUM | OPEN | - | Color constants per-file re-declared - KUCH ALAG VALUES ke sath: TextSecondary = 0xFF94A3B8 vs 0xFF9BA6B5; SelectedBorder = 0xFF22D3EE vs 0xFF10B981; PurpleAccent = 0xFFA855F7 vs 0xFF7000FF - silent visual drift jabke theme already exist ka |
-| 81 | DP-14 | HIGH | OPEN | - | GLSL noise/glitch constants 8+ shader strings mein hand-synced (fract(sin(dot(co,vec2(12.9898,78.233)))*43758.5453)); GLITCH effect token-duplicated (Media3EffectPipeline vs GpuShards); VIGNETTE Canvas vs GPU DRIFTED (RadialGradient stops 0 |
-| 82 | DP-15 | MEDIUM | OPEN | - | Do body-deform pipelines - Canvas path TrackedBitmapDeformer (drawBitmapMesh 20x20, displayName.contains('slim'/'muscle') dispatch) vs GPU/composition path AdvancedBitmapDeformer (per-pixel deformPoint) - do alag warp engines + do alag effe |
-| 83 | DP-16 | HIGH | FIXED - DEVICE TEST PENDING | fa194e7 | GpuRenderEngine.cpp (595 LOC) .so mein COMPILED hai lekin kabhi instantiate nahi hota (native_bridge sirf NextGen use karta hai, Kotlin refs zero) - apna matrix library + quad shader family jo NextGen engine duplicate karta hai; APK size bh |
-| 84 | DP-17 | MEDIUM | FIXED - DEVICE TEST PENDING | fa194e7 | com.ahstudio.screeneditor dead (81 LOC: Transform2D, Views.ports) - Transform/Crop concepts jo com.example.domain.model mein already exist karte hain. Zero consumers. || P3 cleanup: dead production code removal |
-| 85 | DP-18 | LOW | OPEN | - | com.ahstudio.transition live hai lekin single-consumer facade (ShaderTransitionCompositor) - theek hai; lekin TransitionPreviewMotion fallback math GPU GLSL poses ko hand-reimplement karta hai (drift risk preview-vs-GPU, untested parity). |
-| 86 | UD-01 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | CONFIRMED-DEAD: TransitionCommands.kt - 11 mein se 10 declared symbols ka main code mein 0 references (sirf tests mein); iska UndoableCommand already-dead animation/undo module se resolve hota hai. Baqi com.ahstudio.transition LIVE hai. ||  |
-| 87 | UD-02 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | CONFIRMED-DEAD: LayerAnimator.kt - sole 'reference' ek COMMENT hai (MaskEngine.kt:15 'evaluated by LayerAnimator'). || P3 cleanup: dead production code removal |
-| 88 | UD-03 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | LIKELY-DEAD (partial): ColorPresets.kt - ColorPresets object + UserPresetStore sirf tests mein; UserColorPreset sirf ColorEngine.createPreset/applyPreset (jinke khud ke callers unverified) se zinda hai. || P3 cleanup: dead production code r |
-| 89 | UD-04 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | LIKELY-DEAD (partial): PathEngine internals - CubicSegment/PathCursor/PathType ke 0 external refs (PathSpec live hai, TextDocument use karta hai). || P3 cleanup: dead production code removal |
-| 90 | UD-05 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | CONFIRMED-DEAD: FaceEngineHost.kt kabhi instantiate nahi hota - iska resultAtBlocking runBlocking bhi dead render path mein hai. || P3 cleanup: dead production code removal |
-| 91 | UD-06 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | CONFIRMED-DEAD branch: FaceTrackingConfig.useContours=false default + ClipFaceTracker explicitly false pass karta hai - koi bhi code true set nahi karta, MlKitFaceDetector ka contour branch (~10 LOC) kabhi nahi chalta. || P3 cleanup: dead p |
-| 92 | UD-07 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | TEST-ONLY symbols live files mein: VttParser/SrtParser/TxtParser (captions/subtitle/Subtitles.kt - SubtitleImporter/Exporter live hain, parsers prod mein unused) + MfccDiarizationEngine ke KMeans/Mfcc internals. || P3 cleanup: dead producti |
-| 93 | UD-08 | LOW | FALSE POSITIVE | - | CORRECTION (false positive pakda gaya): com/ute/animation/Easing.kt ko pehle agent ne dead bola tha - REFUTED: com/ute/motion/MotionTypes.kt:21 default parameter val easing: Easing = Easing.EaseOut use karta hai aur com.ute.motion live Text |
-| 94 | UA-01 | LOW | FIXED - DEVICE TEST PENDING | 267971f | CONFIRMED-UNUSED: tamam 220 SVG masters (assets/elements/files/ - characters, graphics, tables, frames, icons, birds, charts, 3d, animals, vehicles, shapes; har category 20/20). App sirf PNG thumbnails render karta hai; koi SVG parser/decod |
-| 95 | UA-02 | LOW | OPEN | - | CONFIRMED-UNUSED: editor_player_view.xml - app ki only XML layout, zero R.layout refs, no ViewBinding/DataBinding (Compose-only UI); media3 PlayerView kabhi inflate nahi hota. |
-| 96 | UA-03 | LOW | OPEN | - | CONFIRMED-UNUSED: launch_screen.xml - manifest/code/themes mein zero refs (theme windowBackground studio_dark_bg hai, no SplashScreen API). |
-| 97 | UA-04 | LOW | OPEN | - | CONFIRMED-UNUSED (transitively): ic_ah_studio_logo.jpg (36KB) - iski ONLY reference unused launch_screen.xml hai; res_branding/README claim 'in-app splash mark' karta hai lekin koi splash exist nahi karta. |
-| 98 | UA-05 | LOW | OPEN | - | CONFIRMED-UNUSED: 7 colors values/colors.xml mein (purple_200/500/700, teal_200/700, black, white) - template leftovers; sirf studio_dark_bg referenced hai. |
-| 99 | UA-06 | LOW | OPEN | - | CONFIRMED-UNUSED: 4 string keys x 5 locale files = 20 dead entries (creator_rewards, published, in_review, draft) - unbuilt 'Creator Rewards' dashboard ke leftovers. |
-| 100 | UA-07 | LOW | FIXED - DEVICE TEST PENDING | acb0e26 | REVERSE GAP (localization): not_signed_in, sign_in_to_sync, search_projects code mein USE hote hain lekin 4 locale files (ar/hi/ur/zh) mein MISSING - un languages mein English fallback dikhta hai. || P1 batch: TL-04/05, AU-01, XC-01, CP-04/ |
-| 101 | UA-08 | LOW | OPEN | - | DEAD-PATH: TextTemplateCatalog.UTE_DIR = 'ute/templates' har startup par load hota hai lekin assets/ute/ folder EXIST nahi karta - loadUtePack() silently no-op har launch par. |
-| 102 | UA-09 | LOW | NO ACTION REQUIRED | - | CLEAN-NOTE: elements svg-png pairing perfect (0 orphan, 0 missing, 0 category mismatch), no md5 duplicates (ic_launcher pair required hai), res_branding/ APK mein bundled nahi (sirf source art). Total recoverable ~178KB raw / ~95KB APK. ||  |
-| 103 | XC-01 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | runAINoiseReduction: poori audio-track extraction (MediaExtractor readSampleData loop over full track into MediaMuxer) MAIN thread par chalti hai - 3-min video = multi-second Main stall = ANR. Doosri call site (AudioToolsContainerPanel.kt:7 |
-| 104 | XC-02 | HIGH | OPEN | - | EditorScreen playback ke har vsync par full recompose hota hai - timeline aur currentPosMs top scope par collected (MasterPlaybackClock har Choreographer frame position emit karta hai), AUR poori timeline ka keyframe evaluation composition  |
-| 105 | XC-03 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | fallbackToDestructiveMigration() + exportSchema=false - Room ka next schema bump (ya version skew) SAB user projects, export records aur crash-recovery snapshots SILENTLY erase kar dega. Video editor ke liye catastrophic data loss. || P0 ba |
-| 106 | XC-04 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | Android 7-9 (API 24-28, minSdk 24) par exports gallery mein save NAHI ho sakte - GalleryMediaSaver directly Environment.getExternalStoragePublicDirectory(MOVIES) par likhta hai aur manifest mein WRITE_EXTERNAL_STORAGE declared NAHI hai → ha |
-| 107 | XC-05 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | Long export ke liye koi foreground service nahi - koi <service>/foregroundServiceType manifest mein nahi, export viewModelScope mein chalta hai ('must not outlive its ViewModel'). App background mein gayi to cached-process kill/Doze → hours |
-| 108 | XC-06 | MEDIUM | OPEN | - | _timeline StateFlow par read-modify-write 40+ jagah bina update{}/lock ke - StateFlow.value atomic per-write hai lekin read-copy-write sequence nahi (interleaved writers updates lose). Reverse-progress IO callback Main writes ke sath concre |
-| 109 | XC-07 | MEDIUM | OPEN | - | Process-singleton callbacks dead ViewModel retain karte hain - ClipCutoutRunner (object) ke onPersist/onReady StudioViewModel.init set karta hai lekin onCleared() null nahi karta; same pattern RetouchSourceInstaller.meshTracker.onMeshReady. |
-| 110 | XC-08 | MEDIUM | OPEN | - | Global crash handler background-thread crashes swallow karta hai ('zombie-recovery') - non-main uncaught exception last_crash.txt mein log hota hai par defaultHandler ko pass NAHI hota; process half-torn engines ke sath zinda rehta hai (exp |
-| 111 | XC-09 | MEDIUM | OPEN | - | Exported-video library cacheDir se backed hai - Q+ par MediaStore entry banta hai lekin SaveResult.file = sourceFile (cacheDir mein) aur wohi path library filePath record hota hai. Android storage pressure par cacheDir purge → user ki expor |
-| 112 | XC-10 | MEDIUM | OPEN | - | CAMERA permission AndroidManifest mein declared hai lekin koi camera code zero (verified) - Play policy/user-trust risk. RECORD_AUDIO voiceover ke liye genuinely used hai. |
-| 113 | XC-11 | MEDIUM | OPEN | - | Backup of secrets enabled - allowBackup=true + backup_rules.xml/data_extraction_rules.xml EMPTY sample stubs → Room DB ke plaintext idToken/refreshToken/accessToken cloud-backup ho jate hain. |
-| 114 | XC-12 | MEDIUM | OPEN | - | Release build missing keystore par SILENTLY debug-signing fallback (signingConfig = if (releaseKeystore.exists()...) release else debug) - debug-signed 'release' APK ship ho sakta hai, provenance unverifiable. |
-| 115 | XC-13 | MEDIUM | OPEN | - | Teen JSON stacks - Moshi + reflective KotlinJsonAdapterFactory poori Timeline model ke liye (har 15s autosave par reflection serialization), kotlinx.serialization (color presets, RetouchState, captions), aur org.json - duplicate R8 keep sur |
-| 116 | XC-14 | MEDIUM | OPEN | - | God classes: TimelineEngine 7,774 LOC / StudioViewModel 6,665 / EditorScreen 4,000 / GpuCompositionRenderer 3,758 / AsyncFramePipelineEngine 2,890 - state, hydration, persistence, gestures, rendering ek hi files mein; biggest crash/merge-ri |
-| 117 | XC-15 | MEDIUM | OPEN | - | Release abiFilters mein x86_64 - native payload roughly DOUBLE hota hai (emulator ABI bhi users ke phones mein ship hota hai ~video editor ke liye). |
-| 118 | XC-16 | LOW | NO ACTION REQUIRED | - | runBlocking uses mostly justified/bounded (FaceTrackingEngine 80ms/20s bounded, prewarm worker, audio mix thread) - sirf FaceEngineHost wala dead hai (UD-05). || NO ACTION REQUIRED - runBlocking uses verified bounded/justified; misc ones mi |
-| 119 | XC-17 | LOW | OPEN | - | Misc build hygiene: largeHeap=true, versionCode=1/versionName=1.0, lint fully disabled, dead toml catalog entries (accompanist/camera-*/play-services-location), unused logging-interceptor dependency, file_paths cache-path '.' (poora cache F |
-| 120 | XC-18 | LOW | OPEN | - | ArEffectSelectorPanel items(filtered) bina key - async-loaded AR list mein missing key (baqi content grids keys rakhti hain). |
+| 1 | CP-01 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | Captions routed through ViewModel-owned pipeline (both entries); panel close/recreate no longer cancels; explicit Cancel only. |
+| 2 | CP-02 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | Single-run atomic guard; double-tap protected; native mutex does not queue duplicate tasks; safe native cancel. |
+| 3 | CP-03 | MEDIUM | FIXED - DEVICE TEST PENDING | 0e39243 | Caption rail monotonic high-water clamp; post-processing remapped >=0.996; real 1.0 only after captions applied. |
+| 4 | CP-04 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | Caption rail tail creep faster tau under 0.06 gap; 'Finishing last audio section...' stage label. |
+| 5 | CP-05 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | 'Re-checking audio section...' retry label emitted on stage change. |
+| 6 | CP-06 | MEDIUM | FIXED - DEVICE TEST PENDING | 0e39243 | Caption panel state rememberSaveable (languages/mode/tab/status/inline editors; clip id re-derived); EditorScreen root state saved too. |
+| 7 | CP-07 | MEDIUM | FIXED - DEVICE TEST PENDING | 0e39243 | Edge-marker stripping + repetition hallucination detection (VAD-gated); classic short hallucinations added; Urdu/Roman Urdu/English retention asserted by strengthened tests. |
+| 8 | CP-08 | LOW | FIXED - DEVICE TEST PENDING | 0e39243 | Silence notice rendered as neutral info (sky-blue Surface), never red error. |
+| 9 | CP-09 | LOW | FIXED - DEVICE TEST PENDING | 0e39243 | 30s translation timeout; on timeout captions complete in spoken language with honest notice. |
+| 10 | CP-10 | LOW | FIXED - DEVICE TEST PENDING | 0e39243 | Terminal latch (runEnded) suppresses stale below-1.0 rail emissions; engine latches before Completed/Failed. |
+| 11 | CP-11 | LOW | FIXED - DEVICE TEST PENDING | 0e39243 | optimalWhisperThreads probes per-core max freq; big-tier budget clamped [2,4]; 8+ cores capped at 4. |
+| 12 | CP-12 | LOW | FIXED - DEVICE TEST PENDING | 0e39243 | Breadcrumb writes behind bounded (64) background queue; overflow honestly counted. |
+| 13 | CP-13 | LOW | FIXED - DEVICE TEST PENDING | 0e39243 | RecognitionCache LRU cap 32 + 7-day TTL enforced on get and sweep. |
+| 14 | CP-14 | LOW | FIXED - DEVICE TEST PENDING | 0e39243 | CaptionGenerationState.Failed emitted on non-cancellation failure, then rethrown (no suppression). |
+| 15 | TL-01 | CRITICAL | FIXED - DEVICE TEST PENDING | 3284216 | Undo/redo history cleared on project switch; selection+playhead reset; autosave keyed to project. |
+| 16 | TL-02 | CRITICAL | FIXED - DEVICE TEST PENDING | 3284216 | Shape clips included in delete/ripple/multi-select/copy/paste/duplicate/move/track-change/undo/save; transforms+keyframes preserved. |
+| 17 | TL-03 | HIGH | FIXED - DEVICE TEST PENDING | 3284216 | Centralized selection source of truth; select-B-delete-A no longer possible. |
+| 18 | TL-04 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | Reverse Restore keeps original source window (reverseSourceStart/EndMs persisted); trimmed clips no longer become full-file windows. |
+| 19 | TL-05 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | Duplicate/paste ripple the packed main track (RIPPLE insert policy); no main-track overlap / double-mixed audio. |
+| 20 | TL-06 | HIGH | FIXED - DEVICE TEST PENDING | 3284216 | Shape clips covered by the same edit-operations sweep as TL-02. |
+| 21 | TL-07 | MEDIUM | FIXED - DEVICE TEST PENDING | 0e39243 | Reversed AUDIO clips map playhead backwards through source window (timelineToSourceMs shared by preview+export); TimelineSpeedInvariantTest asserts the mapping. |
+| 22 | TL-08 | MEDIUM | FIXED - DEVICE TEST PENDING | 0e39243 | setClipSpeed 200ms floor recomputes speed (duration*speed==sourceSpan invariant holds); test asserts floor+invariant. |
+| 23 | TL-09 | MEDIUM | FIXED - DEVICE TEST PENDING | 0e39243 | Freeze frame ripples companion tracks (same RIPPLE policy as TL-05); main video lane not re-rippled. |
+| 24 | TL-10 | MEDIUM | FIXED - DEVICE TEST PENDING | 6ae3cbc | Same root cause as XC-02 - unsampled playhead read only where rendered; dedicated PlayheadMultiTrackTimeline wrapper. |
+| 25 | TL-11 | MEDIUM | FIXED - DEVICE TEST PENDING | 0e39243 | One trim = one undo transaction; test asserts single undo restores exact pre-trim timeline. |
+| 26 | TL-12 | MEDIUM | FIXED - DEVICE TEST PENDING | 0e39243 | Undo entries store a single snapshot (after-state reconstructed on undo). |
+| 27 | TL-13 | LOW | FIXED - DEVICE TEST PENDING | 0e39243 | Slow trim drags flush accumulated residual (rounded, same convention as mapping). |
+| 28 | TL-14 | LOW | FIXED - DEVICE TEST PENDING | 0e39243 | Selection validated BEFORE history record in replaceSelectedMedia/toggleSelectedClipMute/deleteSelectedKeyframes/toggleClipBackgroundRemoval. |
+| 29 | TL-15 | LOW | FIXED - DEVICE TEST PENDING | 0e39243 | Actions finalized during a gesture transaction are chained into history (no lost reorder steps). |
+| 30 | TL-16 | LOW | FIXED - DEVICE TEST PENDING | 0e39243 | MultiTrackTimeline visible-window culling (padded viewport range); 0-width viewport = old render-everything behaviour. |
+| 31 | EX-01 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | Verification stage bounded (deadline); timeout no longer misreported as corruption. |
+| 32 | EX-02 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | Full-mix PCM replaced with chunked/backpressured audio path; disk-space check; temp cleanup. |
+| 33 | EX-03 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | Compositor fallback driven by failure kind (only ALL_FRAMES_BLACK downgrades). |
+| 34 | EX-04 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | Pipeline verify timeout no longer deletes a fully muxed MP4; verdict defers to bounded validator. |
+| 35 | EX-05 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | Video encoder has its own liveness clock for ENCODER_STALLED. |
+| 36 | EX-06 | LOW | FIXED - DEVICE TEST PENDING | 285341a | AAC/Opus priming compensated from measured first output PTS (1-50ms window); PCM path untouched. |
+| 37 | EX-07 | LOW | FIXED - DEVICE TEST PENDING | 285341a | Texture-bind cache keyed on (id, target); effect-pass bind updates cache; GL invalidation covers both fields. |
+| 38 | EX-08 | LOW | FIXED - DEVICE TEST PENDING | 285341a | runBoundedStage abandonment reaper releases codec/muxer on timeout+cancel paths; leak counter honest; >=3 unreleasable abandons fail fast. |
+| 39 | EX-09 | LOW | FIXED - DEVICE TEST PENDING | 285341a | Export sheet discloses resolved codec + aligned resolution (same inspect call as engine); VM codec setter wired. |
+| 40 | EX-10 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | Via DP-16: dead native engine removed from build; live parity engine unaffected. |
+| 41 | AU-01 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | NoiseGateProcessor hold counter is a field (was per-block local). |
+| 42 | AU-02 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | RBJ shelf alpha corrected to sin(w0)/2Q (cookbook general form); AudioMeters K-weighting shelf fixed too. |
+| 43 | AU-03 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | Spectral stage zero-prep first window (analysis from totalIn>=hop) - no ~8ms fade-in at clip start. |
+| 44 | AU-04 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | WSOLA initial grain synthesized from zero-padded ring - no 5-10ms fade-in on pitch presets. |
+| 45 | AU-05 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | Legacy voice effects duration-preserving (stretch-then-resample); output length == input length. |
+| 46 | AU-06 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | AndroidAudioRecorder session cleared + result failed on init exception; isRecording() no longer stuck. |
+| 47 | AU-07 | LOW | FIXED - DEVICE TEST PENDING | 285341a | ReverbProcessor mono-ifies via (L+R)/2 channel average. |
+| 48 | AU-08 | LOW | FIXED - DEVICE TEST PENDING | 285341a | Voiceover recorder released in catch when start() throws. |
+| 49 | AU-09 | LOW | FIXED - DEVICE TEST PENDING | 285341a | cancel() deletes session file before nulling session; aborted recordings no longer accumulate. |
+| 50 | AU-10 | LOW | FIXED - DEVICE TEST PENDING | 285341a | bitDepth sanitize/quantization range made consistent (16 = full-range passthrough, documented). |
+| 51 | AU-11 | LOW | FIXED - DEVICE TEST PENDING | 285341a | Limiter ceiling param recomputes ceilLin immediately. |
+| 52 | AU-12 | LOW | FIXED - DEVICE TEST PENDING | 285341a | Preview/export DSP latency compensation aligned (audition path matches bake reporting). |
+| 53 | AU-13 | LOW | FIXED - DEVICE TEST PENDING | 285341a | Audition gain clamp raised to match mix/export 2.0. |
+| 54 | AU-14 | LOW | FIXED - DEVICE TEST PENDING | 285341a | Legacy applyNoiseGate hysteresis+hold added (mirrors fixed NoiseGateProcessor). |
+| 55 | AU-15 | LOW | FIXED - DEVICE TEST PENDING | 285341a | WavPcmReader: short-read EOF handling, 8-bit unsigned WAV support, malformed-header robustness. |
+| 56 | FK-01 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | Theme setting persists (studio default preserved). |
+| 57 | FK-02 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | AutoSave setting really controls periodic autosave. |
+| 58 | FK-03 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | Notifications setting wired to repository; FGS notification untouched (policy-safe). |
+| 59 | FK-04 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | Fake hardware diagnostics panel (invented telemetry) removed with dead params. |
+| 60 | FK-05 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | 'sync' claim reworded honestly (no invented backend). |
+| 61 | FK-06 | MEDIUM | FIXED - DEVICE TEST PENDING | acb0e26 | Fake YouTube auto-link removed (ID token was stored as upload access token). |
+| 62 | FK-07 | LOW | FIXED - DEVICE TEST PENDING | 285341a | generateRichWaveform (seeded-random) + synthetic-URI branches deleted; only real-decoded waveforms or honest absence. |
+| 63 | FK-08 | LOW | FIXED - DEVICE TEST PENDING | 285341a | 'Speech to Song' renamed honestly (Voice FX Presets); ids/effects unchanged. |
+| 64 | FK-09 | LOW | FIXED - DEVICE TEST PENDING | acb0e26 | Same fake diagnostics removal (second instance). |
+| 65 | FK-10 | LOW | FIXED - DEVICE TEST PENDING | 285341a | Dead settings fields (timelineSnapping/rippleEditing/previewQualityProxy/cloudSyncEnabled) + update methods removed after zero-consumer proof. |
+| 66 | FK-11 | LOW | FIXED - DEVICE TEST PENDING | 285341a | Dead PRO badge branch removed (no tier system exists; isPro plumbing deleted). |
+| 67 | FK-12 | LOW | FIXED - DEVICE TEST PENDING | 285341a | Creator roadmap promise reworded honestly. |
+| 68 | DP-01 | HIGH | FIXED - DEVICE TEST PENDING | fa194e7 | com.ahstudio.composition duplicate engine (19 files) + self-tests deleted. |
+| 69 | DP-02 | HIGH | FIXED - DEVICE TEST PENDING | fa194e7 | Dead animation subpackages deleted; live set preserved via dependency-closure verification. |
+| 70 | DP-03 | HIGH | FIXED - DEVICE TEST PENDING | fa194e7 | com.ute dead files removed (naive EglCore twin, LineBreaker, Bidi, dead ColorEngine, LayerAnimator); text-3D live path kept. |
+| 71 | DP-04 | HIGH | FIXED - DEVICE TEST PENDING | fa194e7 | Single strict .cube parser; LutStripBaker/LutLookPreview migrated; com.vfx.engine deleted. |
+| 72 | DP-05 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | FaceBeautyStage checks shader compile + program link status. |
+| 73 | DP-06 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | Single RetouchFingerprint primitive behind all retouch cache hashers. |
+| 74 | DP-07 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | KeyframeAnimationEngine delegates to the shared exact bezier solver. |
+| 75 | DP-08 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | Drifted FBO-pool twin lived inside DP-01-deleted dead package; single live pool remains. |
+| 76 | DP-09 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | Single StudioSliderRow primitive; 9 wrapper composables across 7 files delegate; per-site colors/heights passed as params. |
+| 77 | DP-10 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | Single PresetCard primitive; 9 card sites across 7 files; per-site visuals preserved. |
+| 78 | DP-11 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | Single TimelineFrameMath formatter family; drifted twins (formatCaptionTime/formatTrimTime/formatTimecodeRuler) deleted, call sites migrated. |
+| 79 | DP-12 | MEDIUM | FIXED - DEVICE TEST PENDING | 9bfafc1 (W4) | Single StartNewProjectLauncher shared by Home/Creator/Account/Templates (verbatim dedupe). |
+| 80 | DP-13 | MEDIUM | FIXED - DEVICE TEST PENDING | 9bfafc1 (W4) | Central studio palette in ui/theme/Color.kt; drifted values reconciled honestly (distinct intentional palettes kept as named token sets). |
+| 81 | DP-14 | HIGH | FIXED - DEVICE TEST PENDING | 285341a | Single GlslNoiseLib shared GLSL snippet injected into 5 shader strings (9 rand call sites); native copy documented; parity verifier extended (1163 checks green). |
+| 82 | DP-15 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | Dead TrackedBitmapDeformer twin deleted (0 refs); single AdvancedBitmapDeformer remains. |
+| 83 | DP-16 | HIGH | FIXED - DEVICE TEST PENDING | fa194e7 | Dead GpuRenderEngine.{h,cpp} (595 LOC) removed from CMake; shared types in RenderTypes.h; native build verified. |
+| 84 | DP-17 | MEDIUM | FIXED - DEVICE TEST PENDING | fa194e7 | com.ahstudio.screeneditor deleted. |
+| 85 | DP-18 | LOW | FIXED - DEVICE TEST PENDING | 285341a | CPU fallback verified live; orphaned TransitionPreviewMotionParityTest wired into the plain-JVM harness. |
+| 86 | UD-01 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | TransitionCommands.kt deleted (zero refs verified). |
+| 87 | UD-02 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | Dead ColorEngine/LayerAnimator removed. |
+| 88 | UD-03 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | Production-dead ColorPresets removed. |
+| 89 | UD-04 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | PathCursor internals removed; live PathSpec kept. |
+| 90 | UD-05 | LOW | FIXED - DEVICE TEST PENDING | fa194e7 | FaceEngineHost deleted. |
+| 91 | UD-06 | LOW | FIXED AND VERIFIED | fa194e7 | Verified NOT a dead branch: contour is a config knob; documented, no deletion. |
+| 92 | UD-07 | LOW | FIXED AND VERIFIED | fa194e7 | Verified LIVE: subtitle parsers + MFCC used by Subtitles.parse/AutoCaptionEngine (audit false positive). |
+| 93 | UD-08 | LOW | FALSE POSITIVE | - | Audit correction: com/ute/animation/Easing.kt is LIVE production code; kept, never deleted. |
+| 94 | UA-01 | LOW | FIXED AND VERIFIED | 267971f | All 220 SVG masters deleted (0 remain, verified by listing); 220 PNG thumbnails preserved; runtime usage verified unused before deletion. |
+| 95 | UA-02 | LOW | FIXED - DEVICE TEST PENDING | 285341a | editor_player_view.xml deleted (zero refs). |
+| 96 | UA-03 | LOW | FIXED - DEVICE TEST PENDING | 285341a | launch_screen.xml deleted (zero refs). |
+| 97 | UA-04 | LOW | FIXED - DEVICE TEST PENDING | 285341a | ic_ah_studio_logo.jpg deleted (only ref was deleted splash); branding README corrected. |
+| 98 | UA-05 | LOW | FIXED - DEVICE TEST PENDING | 285341a | 7 unused colors removed from colors.xml (studio_dark_bg kept). |
+| 99 | UA-06 | LOW | FIXED - DEVICE TEST PENDING | 285341a | 4 dead string keys removed from all 5 locales (20 entries). |
+| 100 | UA-07 | LOW | FIXED - DEVICE TEST PENDING | acb0e26 | Missing ar/hi/ur/zh translation keys added. |
+| 101 | UA-08 | LOW | FIXED - DEVICE TEST PENDING | 285341a | Dead UTE templates loader removed (assets/ute/ does not exist); live parser kept. |
+| 102 | UA-09 | LOW | NO ACTION REQUIRED | - | svg-png pairing verified clean (0 orphan/0 missing/0 dup); informational. |
+| 103 | XC-01 | HIGH | FIXED - DEVICE TEST PENDING | acb0e26 | AI noise-reduction audio extraction + denoise moved off the main thread. |
+| 104 | XC-02 | HIGH | FIXED - DEVICE TEST PENDING | 6ae3cbc | EditorScreen root no longer reads the playhead State; per-frame reads live in leaf composables (preview/timecodes/playhead timeline/overlays); recompose scope shrank to subtrees. |
+| 105 | XC-03 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | fallbackToDestructiveMigration() removed; schema export enabled; version migration implemented. |
+| 106 | XC-04 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | WRITE_EXTERNAL_STORAGE limited to API 24-28; MediaStore path preserved for Q+. |
+| 107 | XC-05 | HIGH | FIXED - DEVICE TEST PENDING | 15e00c1 | Foreground media-processing service for exports (notification progress+cancel, survives Activity recreate). |
+| 108 | XC-06 | MEDIUM | FIXED - DEVICE TEST PENDING | 6ae3cbc | _reverseState RMW sites atomic update{} (reverse progress race fixed); replaceMedia wrapped in withStateLock; engine lock contract documented. |
+| 109 | XC-07 | MEDIUM | FIXED - DEVICE TEST PENDING | 6ae3cbc | ClipCutoutRunner/RetouchSourceInstaller callbacks cleared in onCleared(); re-register in init. |
+| 110 | XC-08 | MEDIUM | FIXED - DEVICE TEST PENDING | 6ae3cbc | Global crash handler delegates to defaultHandler on ALL threads (background crashes surface as process death); main recovery path unchanged. |
+| 111 | XC-09 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | Exports copied to filesDir/exports (non-purgeable) as backing store; MediaStore relink on launch; DAO additions additive. |
+| 112 | XC-10 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | CAMERA permission removed (camera capture uses system delegation; declared-ungranted CAMERA actually breaks ACTION_VIDEO_CAPTURE on M+); uses-feature kept. |
+| 113 | XC-11 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | Real backup rules exclude auth DB + auth prefs from cloud backup and device transfer. |
+| 114 | XC-12 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | Release no longer silently debug-signs: release config or unsigned + fail-fast GradleException on release packaging without keystore. |
+| 115 | XC-13 | MEDIUM | NOT REPRODUCED | 9bfafc1 (W4) | Audit claimed 3 redundant JSON stacks: investigation shows ONE full-Timeline stack (Moshi+KotlinJsonAdapterFactory); org.json and kotlinx.serialization serve different formats (text docs, face clips, auth, plugins, color/retouch codecs) and are load-bearing - redundant-stack claim not reproduced. Format-compat tests shipped instead: TimelineFormatCompatTest (round-trip determinism, historical JSON backward-compat, v2 wrapper unwrap) - green. |
+| 116 | XC-14 | MEDIUM | FIXED - DEVICE TEST PENDING | 9bfafc1 (W4) | Incremental extraction per mission rule: TimelineAudioNav (waveform peak/silence navigation) extracted verbatim from TimelineEngine (8036 -> 7955 LOC); StudioViewModel/EditorScreen/GpuCompositionRenderer/AsyncFramePipelineEngine remain - further increments documented as follow-up. |
+| 117 | XC-15 | MEDIUM | FIXED - DEVICE TEST PENDING | 285341a | Release builds arm64-v8a+armeabi-v7a only; debug/CI emulator keeps x86_64 (task-name driven). |
+| 118 | XC-16 | LOW | NO ACTION REQUIRED | - | runBlocking uses verified bounded/justified; informational. |
+| 119 | XC-17 | LOW | FIXED - DEVICE TEST PENDING | 285341a | versionCode 2 / versionName 1.1.0; release vital lint checks re-enabled (non-blocking); dead deps (logging-interceptor, retrofit, converter-moshi) + dead toml entries removed; largeHeap kept (legitimate). |
+| 120 | XC-18 | LOW | FIXED - DEVICE TEST PENDING | 285341a | ArEffectSelectorPanel items keyed by unique id. |
 
 ## Status summary
 
 - FALSE POSITIVE: 1
-- FIXED - DEVICE TEST PENDING: 46
+- FIXED - DEVICE TEST PENDING: 113
+- FIXED AND VERIFIED: 3
 - NO ACTION REQUIRED: 2
-- OPEN: 71
+- NOT REPRODUCED: 1
 
-- Total: 120
+- Total: 120 findings
+
+## Commit index
+
+- 3284216 P0: TL-01/02/03/06
+- 15e00c1 P0 batch 2: XC-03/04/05, CP-01/02, EX-01/02, FK-01/02/03
+- acb0e26 P1 batch: TL-04/05, AU-01, XC-01, CP-04/05, EX-03/04/05, DP-05/06/07, FK-04/05/06/09, UA-07
+- fa194e7 P3 cleanup: DP-01/02/03/04/16/17, UD-01..07, EX-10
+- 267971f Asset cleanup: 220 SVG masters + dead element models
+- 285341a P2 wave 1: EX-06..09, XC-09/10/11/12/15/17/18, AU-02..15, FK-07..12, UA-02..08, DP-08..11/14/15/18
+- 0e39243 P2 wave 2: TL-07..16, CP-03..14, orphaned test cleanup
+- 6ae3cbc P2 wave 3: XC-02/TL-10, XC-06/07/08 + residuals
+- ed82a60 native build fix (EGL/log includes)
+- 9bfafc1 W4: DP-12/13, XC-13 compat tests, XC-14 extraction

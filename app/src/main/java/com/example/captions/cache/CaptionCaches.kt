@@ -31,12 +31,16 @@ class RecognitionCache(
   /** CP-13: age after which a cached result is considered stale. */
   private val ttlMs: Long = DEFAULT_TTL_MS,
 ) {
+  // MUST precede the init block: init calls sweepExpired(), which synchronizes on this lock.
+  // Declared after init, lock was still null there and every construction crashed with
+  // "Cannot enter synchronized block because <local1> is null" (regression caught by
+  // OfflineAutoCaptionsLogicTest).
+  private val lock = Any()
+
   init {
     cacheDir.mkdirs()
     sweepExpired()
   }
-
-  private val lock = Any()
 
   private fun key(
     uri: android.net.Uri,

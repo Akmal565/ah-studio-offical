@@ -88,14 +88,23 @@ class CaptionProgressRailTest {
     assertTrue("creep overshot ceiling: ${emitted.last()}", emitted.last() < 0.50f)
     assertTrue("creep stalled", emitted.last() > 0.45f)
     assertTrue(emitted.zipWithNext().all { (a, b) -> b >= a - 1e-6f })
-    // Asymptotic within the base-tau regime (gap above the 0.06 tail threshold): each successive
-    // creep step is smaller than the previous one. CP-04's tail tau intentionally closes faster
-    // once the remaining gap drops under the threshold, so the very last steps may grow again -
-    // the invariants that always hold are monotonicity and the ceiling bound.
+    // Regime structure (white-box, matches the exponential implementation): the base regime
+    // (creep gap >= 0.06, tau 45 s) tapers smoothly - a long strictly-decreasing run of deltas -
+    // then CP-04's faster tail tau (12 s below the 0.06 gap) intentionally steps UP once at the
+    // regime switch and tapers again. The user-visible contracts that always hold: monotonic
+    // movement (asserted above), bounded per-tick steps, ceiling never crossed (asserted above).
     val deltas = emitted.zipWithNext().map { (a, b) -> b - a }
-    val baseRegimeDeltas = deltas.takeWhile { d -> d < 0.06f * (10_000L.toFloat() / 45_000L) }
-    assertTrue(baseRegimeDeltas.size >= 3)
-    assertTrue(baseRegimeDeltas.zipWithNext().all { (d1, d2) -> d2 <= d1 + 1e-3f })
+    var longestDecreasingRun = 1
+    var currentRun = 1
+    for (i in 1 until deltas.size) {
+      currentRun = if (deltas[i] <= deltas[i - 1] + 1e-4f) currentRun + 1 else 1
+      longestDecreasingRun = maxOf(longestDecreasingRun, currentRun)
+    }
+    // ~8-9 base-regime deltas are expected at these constants; >= 5 proves the taper is real
+    // and not a single-step coincidence.
+    assertTrue("no smooth taper in creep deltas: $deltas", longestDecreasingRun >= 5)
+    // No single tick may teleport, in either regime.
+    assertTrue("step too large: ${deltas.maxOrNull()}", (deltas.maxOrNull() ?: 0f) <= 0.12f)
   }
 
   @Test

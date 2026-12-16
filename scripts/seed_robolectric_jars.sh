@@ -11,6 +11,7 @@ SOURCES=(
   "https://maven.aliyun.com/repository/public"
 )
 VERSIONS=(
+  "9-robolectric-4913185-2-i7"
   "13-robolectric-9030017-i7"
   "14-robolectric-10818077-i7"
   "16-robolectric-13921718-i7"

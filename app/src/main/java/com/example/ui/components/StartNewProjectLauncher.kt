@@ -5,10 +5,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import com.example.domain.UserSettings
 import com.example.domain.model.AspectRatio
 import com.example.domain.model.FrameRate
 import com.example.domain.model.Resolution
-import com.example.domain.model.UserSettings
 import com.example.ui.StudioViewModel
 
 /**

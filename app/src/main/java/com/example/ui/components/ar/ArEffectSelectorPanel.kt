@@ -33,16 +33,19 @@ import com.ahstudio.face.deformation.isActive
 import com.ahstudio.face.overlay.ArAdjustmentSpecs
 import com.ahstudio.face.overlay.ArSliderMetrics
 import com.example.ui.StudioViewModel
+import com.example.ui.theme.ArPanelBgBottom
+import com.example.ui.theme.ArPanelBgTop
+import com.example.ui.theme.ArPanelBorder
+import com.example.ui.theme.ArPanelCardBg
+import com.example.ui.theme.ArPanelSectionBg
+import com.example.ui.theme.BlueGreenCyan
+import com.example.ui.theme.BlueGreenEmerald
+import com.example.ui.theme.PanelTextBright
 import com.example.ui.theme.TextSecondary
 
-private val BlueGreenDarkTop = Color(0xFF091E26)
-private val BlueGreenDarkBottom = Color(0xFF06151B)
-private val BlueGreenBorder = Color(0xFF133B44)
-private val EmeraldAccent = Color(0xFF00D1B2)
-private val CyanBlue = Color(0xFF00B4D8)
-private val CardBg = Color(0xFF0D252E)
-private val SectionBg = Color(0xFF07171E)
-private val TextPrimary = Color(0xFFF1F5F9)
+// DP-13: the AR selector's blue-green chrome lives in the central studio palette
+// (ui/theme/Color.kt) as the ArPanel* tokens; the FilterPanel* tokens keep FilterToolsPanel's
+// (slightly different) backgrounds/borders so neither panel's rendered look changes.
 
 @Composable
 fun ArEffectSelectorPanel(
@@ -70,9 +73,9 @@ fun ArEffectSelectorPanel(
     // makes the body's verticalScroll throw (or overflow the sheet). BoxWithConstraints keeps the
     // incoming cap, scrolls only when that cap is finite, and wraps when the content is shorter.
     Surface(
-        color = BlueGreenDarkBottom,
+        color = ArPanelBgBottom,
         shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-        border = BorderStroke(1.dp, BlueGreenBorder),
+        border = BorderStroke(1.dp, ArPanelBorder),
         modifier = modifier.fillMaxWidth()
     ) {
       BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
@@ -83,7 +86,7 @@ fun ArEffectSelectorPanel(
                 .then(if (sheetCapped) Modifier.heightIn(max = maxHeight) else Modifier)
                 .background(
                     Brush.verticalGradient(
-                        listOf(BlueGreenDarkTop, BlueGreenDarkBottom)
+                        listOf(ArPanelBgTop, ArPanelBgBottom)
                     )
                 )
                 .navigationBarsPadding()
@@ -120,12 +123,12 @@ fun ArEffectSelectorPanel(
                     Icon(
                         imageVector = Icons.Default.Face,
                         contentDescription = null,
-                        tint = EmeraldAccent,
+                        tint = BlueGreenEmerald,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "AR Face Filters",
-                        color = TextPrimary,
+                        color = PanelTextBright,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.5.sp
                     )
@@ -147,7 +150,7 @@ fun ArEffectSelectorPanel(
                 }
             }
 
-            Divider(color = BlueGreenBorder, thickness = 1.dp)
+            Divider(color = ArPanelBorder, thickness = 1.dp)
 
             // 2. PINNED CATEGORY SELECTOR ROW
             Row(
@@ -163,8 +166,8 @@ fun ArEffectSelectorPanel(
                     val isSelected = cat == selectedCategory
                     Surface(
                         shape = RoundedCornerShape(14.dp),
-                        color = if (isSelected) EmeraldAccent else CardBg,
-                        border = BorderStroke(1.dp, if (isSelected) EmeraldAccent else BlueGreenBorder),
+                        color = if (isSelected) BlueGreenEmerald else ArPanelCardBg,
+                        border = BorderStroke(1.dp, if (isSelected) BlueGreenEmerald else ArPanelBorder),
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
                             .clickable { selectedCategory = cat }
@@ -178,7 +181,7 @@ fun ArEffectSelectorPanel(
                             Text(text = cat.iconEmoji, fontSize = 11.5.sp)
                             Text(
                                 text = cat.title,
-                                color = if (isSelected) Color.Black else TextPrimary,
+                                color = if (isSelected) Color.Black else PanelTextBright,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 11.5.sp
                             )
@@ -187,7 +190,7 @@ fun ArEffectSelectorPanel(
                 }
             }
 
-            Divider(color = BlueGreenBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
+            Divider(color = ArPanelBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
 
             // Single bounded scroll body: wraps content when short, scrolls smoothly when the host
             // caps sheet height (small phones, landscape, expanded reshape). Nothing overlaps or clips.
@@ -215,8 +218,8 @@ fun ArEffectSelectorPanel(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Icon(Icons.Default.Grid4x4, contentDescription = null, tint = CyanBlue, modifier = Modifier.size(16.dp))
-                        Text("Face Tracking Grid", color = TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
+                        Icon(Icons.Default.Grid4x4, contentDescription = null, tint = BlueGreenCyan, modifier = Modifier.size(16.dp))
+                        Text("Face Tracking Grid", color = PanelTextBright, fontSize = 11.5.sp, fontWeight = FontWeight.Medium)
                     }
                     Switch(
                         checked = showMeshGrid,
@@ -224,7 +227,7 @@ fun ArEffectSelectorPanel(
                         modifier = Modifier.height(24.dp).testTag("toggle_face_mesh_switch"),
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.Black,
-                            checkedTrackColor = EmeraldAccent
+                            checkedTrackColor = BlueGreenEmerald
                         )
                     )
                 }
@@ -253,10 +256,10 @@ fun ArEffectSelectorPanel(
                             val isSelected = activeArFilter?.id == item.id
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (isSelected) EmeraldAccent.copy(alpha = 0.2f) else CardBg,
+                                color = if (isSelected) BlueGreenEmerald.copy(alpha = 0.2f) else ArPanelCardBg,
                                 border = BorderStroke(
                                     1.5.dp,
-                                    if (isSelected) EmeraldAccent else BlueGreenBorder
+                                    if (isSelected) BlueGreenEmerald else ArPanelBorder
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -286,7 +289,7 @@ fun ArEffectSelectorPanel(
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = item.name,
-                                        color = if (isSelected) EmeraldAccent else TextPrimary,
+                                        color = if (isSelected) BlueGreenEmerald else PanelTextBright,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                         fontSize = 10.5.sp,
                                         maxLines = 1,
@@ -305,7 +308,7 @@ fun ArEffectSelectorPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(SectionBg)
+                            .background(ArPanelSectionBg)
                             .padding(horizontal = ArSliderMetrics.SECTION_HORIZONTAL_PADDING_DP.dp, vertical = 4.dp)
                     ) {
                         Row(
@@ -321,10 +324,10 @@ fun ArEffectSelectorPanel(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Face Reshape", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 if (deform.isActive()) {
-                                    Box(Modifier.size(6.dp).clip(CircleShape).background(EmeraldAccent))
+                                    Box(Modifier.size(6.dp).clip(CircleShape).background(BlueGreenEmerald))
                                 }
                             }
-                            Text(if (showReshape) "Hide" else "Show", color = EmeraldAccent, fontSize = 11.sp)
+                            Text(if (showReshape) "Hide" else "Show", color = BlueGreenEmerald, fontSize = 11.sp)
                         }
                         AnimatedVisibility(visible = showReshape) {
                             Column(modifier = Modifier.fillMaxWidth()) {
@@ -339,8 +342,8 @@ fun ArEffectSelectorPanel(
                                     com.ahstudio.face.ui.FaceReshapePresets.all.forEach { preset ->
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
-                                            color = CardBg,
-                                            border = BorderStroke(1.dp, BlueGreenBorder),
+                                            color = ArPanelCardBg,
+                                            border = BorderStroke(1.dp, ArPanelBorder),
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(12.dp))
                                                 .clickable { viewModel.applyFaceReshapePreset(clipId, preset.params) }
@@ -348,7 +351,7 @@ fun ArEffectSelectorPanel(
                                         ) {
                                             Text(
                                                 "${preset.emoji} ${preset.name}",
-                                                color = TextPrimary, fontSize = 11.sp,
+                                                color = PanelTextBright, fontSize = 11.sp,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                             )
                                         }
@@ -415,7 +418,7 @@ fun ArEffectSelectorPanel(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(SectionBg)
+                            .background(ArPanelSectionBg)
                             .padding(
                                 horizontal = ArSliderMetrics.SECTION_HORIZONTAL_PADDING_DP.dp,
                                 vertical = 6.dp
@@ -447,7 +450,7 @@ fun ArEffectSelectorPanel(
                                 appliedHere -> "Attached to the clip. It is part of the export; sliders update it live."
                                 else -> "Apply to attach this filter to the clip so it is included in the export."
                             },
-                            color = if (arStatus != null) CyanBlue else TextSecondary,
+                            color = if (arStatus != null) BlueGreenCyan else TextSecondary,
                             fontSize = 10.5.sp,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -459,7 +462,7 @@ fun ArEffectSelectorPanel(
                         Button(
                             onClick = { viewModel.applyArFilterToTimeline() },
                             enabled = true,
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldAccent, contentColor = Color.Black),
+                            colors = ButtonDefaults.buttonColors(containerColor = BlueGreenEmerald, contentColor = Color.Black),
                             shape = RoundedCornerShape(8.dp),
                             modifier = Modifier
                                 .fillMaxWidth()

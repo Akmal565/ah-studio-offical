@@ -56,6 +56,38 @@ val TemplateGridSelectedBorder = Color(0xFF10B981) // TextTemplateGrid selected-
 val TextEffectsSelectedBorder = Color(0xFF22D3EE) // TextEffectsGallery selected-card border (Effects-spec cyan)
 val TextEffectsSelectedGlow = Color(0xFF7DD3FC) // TextEffectsGallery selected-card glow
 
+// DP-13: shared text-tool family. AddTextPanel / TextAnimatorPanel / TextAnimateGallery /
+// TextTemplateGrid each re-declared these hex values as private per-file constants with
+// IDENTICAL values everywhere they render, so one token per color replaces the copies
+// (no visual change - the value rendered per site is unchanged).
+val TextToolAccent = Color(0xFF10B981) // emerald accent (same hex as GreenAccent, panel styling role)
+val TextToolAccentSoft = Color(0xFF34D399) // soft emerald active/hover tint
+val TextToolChipIdle = Color(0xFF0F2C2C) // idle chip fill
+val TextToolChipIdleBorder = Color(0xFF194444) // idle chip border
+val TextToolPanelFill = Color(0xFF0E2530) // shared dark card/panel fill
+val TextToolCardBorder = Color(0xFF1A4557) // shared card border (gallery + template grid)
+val TextToolThumbBg = Color(0xFF07141C) // shared thumbnail backing (gallery + template grid)
+
+// DP-13: "blue + green studio" tool-panel chrome. FilterToolsPanel and ArEffectSelectorPanel
+// re-declared the same constant names with slightly DIFFERENT background/border hex values and
+// BOTH variants are rendered in production today, so they stay as two honestly-named token
+// sets instead of being merged into one wrong shared value. The accent + bright-text colors
+// are byte-identical in both panels, so those are single shared tokens.
+val PanelTextBright = Color(0xFFF1F5F9) // bright panel heading/body text (both blue-green panels)
+val BlueGreenEmerald = Color(0xFF00D1B2) // emerald accent (both blue-green panels)
+val BlueGreenCyan = Color(0xFF00B4D8) // cyan accent (both blue-green panels)
+// Filter tools (FilterToolsPanel) variant:
+val FilterPanelBgTop = Color(0xFF0B1F27)
+val FilterPanelBgBottom = Color(0xFF07171C)
+val FilterPanelBorder = Color(0xFF133C45)
+val FilterPanelCardBg = Color(0xFF0E232B)
+// AR effects selector (ArEffectSelectorPanel) variant:
+val ArPanelBgTop = Color(0xFF091E26)
+val ArPanelBgBottom = Color(0xFF06151B)
+val ArPanelBorder = Color(0xFF133B44)
+val ArPanelCardBg = Color(0xFF0D252E)
+val ArPanelSectionBg = Color(0xFF07171E)
+
 // Track Colors
 val VideoTrackColor = Color(0xFF1E68F6)
 val AudioTrackColor = Color(0xFF10B981)

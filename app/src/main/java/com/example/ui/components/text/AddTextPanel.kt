@@ -74,6 +74,11 @@ import com.example.engine.text.registry.RegisteredTextTemplate
 import com.example.engine.text.registry.TextTemplateCatalog
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.StudioSliderRow
+import com.example.ui.theme.TextToolAccent
+import com.example.ui.theme.TextToolAccentSoft
+import com.example.ui.theme.TextToolChipIdle
+import com.example.ui.theme.TextToolChipIdleBorder
+import com.example.ui.theme.TextToolPanelFill
 import com.example.util.FontManager
 import com.example.util.FontOption
 import java.util.UUID
@@ -86,11 +91,8 @@ enum class AddTextSubTool(val label: String, val tag: String) {
   EFFECTS("Effects", "subtool_effects")
 }
 
-private val Accent = Color(0xFF10B981)
-private val AccentSoft = Color(0xFF34D399)
-private val ChipIdle = Color(0xFF0F2C2C)
-private val ChipIdleBorder = Color(0xFF194444)
-private val PanelFill = Color(0xFF0E2530)
+// DP-13: accent/chip/panel colors live in the central studio palette (ui/theme/Color.kt);
+// the identical private copies this file used to declare are gone.
 private val ColorSwatches = listOf(
   0xFFFFFFFF, 0xFF000000, 0xFFEF4444, 0xFFFACC15, 0xFF10B981,
   0xFF00E5FF, 0xFF3B82F6, 0xFF8B5CF6, 0xFFEC4899, 0xFFF97316
@@ -199,14 +201,14 @@ fun AddTextPanel(
         },
         modifier = Modifier.size(32.dp).testTag("add_text_confirm_btn")
       ) {
-        Icon(Icons.Default.Check, contentDescription = "Confirm", tint = Accent, modifier = Modifier.size(20.dp))
+        Icon(Icons.Default.Check, contentDescription = "Confirm", tint = TextToolAccent, modifier = Modifier.size(20.dp))
       }
     }
 
     Surface(
       shape = RoundedCornerShape(10.dp),
       color = Color(0xFF071B20),
-      border = androidx.compose.foundation.BorderStroke(1.dp, Accent),
+      border = androidx.compose.foundation.BorderStroke(1.dp, TextToolAccent),
       modifier = Modifier
         .fillMaxWidth()
         .height(48.dp)
@@ -231,7 +233,7 @@ fun AddTextPanel(
             }
           },
           textStyle = TextStyle(color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold),
-          cursorBrush = SolidColor(Accent),
+          cursorBrush = SolidColor(TextToolAccent),
           modifier = Modifier.fillMaxWidth().testTag("add_text_input_field")
         )
       }
@@ -250,8 +252,8 @@ fun AddTextPanel(
         val isSelected = activeSubTool == tool
         Surface(
           shape = RoundedCornerShape(16.dp),
-          color = if (isSelected) Accent else ChipIdle,
-          border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) AccentSoft else ChipIdleBorder),
+          color = if (isSelected) TextToolAccent else TextToolChipIdle,
+          border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) TextToolAccentSoft else TextToolChipIdleBorder),
           modifier = Modifier.clickable { activeSubTool = tool }.testTag(tool.tag)
         ) {
           Text(
@@ -373,8 +375,8 @@ private fun FontsSubToolView(
         val isSelected = selectedCategory == cat
         Surface(
           shape = RoundedCornerShape(16.dp),
-          color = if (isSelected) Accent else ChipIdle,
-          border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) AccentSoft else ChipIdleBorder),
+          color = if (isSelected) TextToolAccent else TextToolChipIdle,
+          border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) TextToolAccentSoft else TextToolChipIdleBorder),
           modifier = Modifier.clickable { selectedCategory = cat }
         ) {
           Text(
@@ -398,7 +400,7 @@ private fun FontsSubToolView(
         Surface(
           shape = RoundedCornerShape(8.dp),
           color = Color(0xFF123B37),
-          border = androidx.compose.foundation.BorderStroke(1.dp, Accent),
+          border = androidx.compose.foundation.BorderStroke(1.dp, TextToolAccent),
           modifier = Modifier
             .fillMaxWidth()
             .height(68.dp)
@@ -410,7 +412,7 @@ private fun FontsSubToolView(
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(4.dp)
           ) {
-            Icon(Icons.Default.Add, contentDescription = "Import font", tint = Accent, modifier = Modifier.size(18.dp))
+            Icon(Icons.Default.Add, contentDescription = "Import font", tint = TextToolAccent, modifier = Modifier.size(18.dp))
             Text("Import", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
           }
         }
@@ -424,8 +426,8 @@ private fun FontsSubToolView(
         }
         Surface(
           shape = RoundedCornerShape(8.dp),
-          color = if (isSelected) Accent.copy(alpha = 0.25f) else PanelFill,
-          border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) Accent else Color(0xFF1A4557)),
+          color = if (isSelected) TextToolAccent.copy(alpha = 0.25f) else TextToolPanelFill,
+          border = androidx.compose.foundation.BorderStroke(1.dp, if (isSelected) TextToolAccent else Color(0xFF1A4557)),
           modifier = Modifier
             .fillMaxWidth()
             .height(68.dp)
@@ -519,7 +521,7 @@ private fun StylesSubToolView(
         val on = clip.strokeWidth == width
         Surface(
           shape = RoundedCornerShape(8.dp),
-          color = if (on) Accent else ChipIdle,
+          color = if (on) TextToolAccent else TextToolChipIdle,
           modifier = Modifier.weight(1f).height(30.dp).clickable { onUpdateClip(clip.copy(strokeWidth = width)) }
         ) {
           Box(contentAlignment = Alignment.Center) {
@@ -546,7 +548,7 @@ private fun StylesSubToolView(
           val on = colorTarget == target
           Surface(
             shape = RoundedCornerShape(12.dp),
-            color = if (on) Accent else ChipIdle,
+            color = if (on) TextToolAccent else TextToolChipIdle,
             modifier = Modifier.clickable { colorTarget = target }
           ) {
             Text(
@@ -578,7 +580,7 @@ private fun StylesSubToolView(
             .size(32.dp)
             .clip(CircleShape)
             .background(Color(colorVal))
-            .border(if (isCurrent) 2.5.dp else 1.dp, if (isCurrent) Accent else Color(0xFF475569), CircleShape)
+            .border(if (isCurrent) 2.5.dp else 1.dp, if (isCurrent) TextToolAccent else Color(0xFF475569), CircleShape)
             .clickable {
               val updated = when (colorTarget) {
                 "Stroke" -> clip.copy(strokeColor = colorVal)
@@ -701,8 +703,8 @@ internal fun AnimateSubToolView(
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
   Surface(
     shape = RoundedCornerShape(16.dp),
-    color = if (selected) Accent else ChipIdle,
-    border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) AccentSoft else ChipIdleBorder),
+    color = if (selected) TextToolAccent else TextToolChipIdle,
+    border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) TextToolAccentSoft else TextToolChipIdleBorder),
     modifier = Modifier.clickable(onClick = onClick)
   ) {
     Text(
@@ -731,7 +733,7 @@ private fun CompactSlider(
     valueText = "${value.toInt()}$unit",
     onChange = onChange,
     sliderHeight = 28.dp,
-    accent = Accent,
+    accent = TextToolAccent,
     inactiveTrack = Color(0xFF1E3A3A),
     tag = tag,
     labelColor = Color(0xFFCBD5E1),
@@ -747,7 +749,7 @@ private fun CompactSlider(
 private fun AlignChip(icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
   Surface(
     shape = RoundedCornerShape(8.dp),
-    color = if (selected) Accent else ChipIdle,
+    color = if (selected) TextToolAccent else TextToolChipIdle,
     modifier = Modifier.size(32.dp).clickable(onClick = onClick)
   ) {
     Box(contentAlignment = Alignment.Center) {
@@ -760,7 +762,7 @@ private fun AlignChip(icon: ImageVector, selected: Boolean, onClick: () -> Unit)
 private fun StyleToggle(icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
   Surface(
     shape = RoundedCornerShape(8.dp),
-    color = if (selected) Accent else ChipIdle,
+    color = if (selected) TextToolAccent else TextToolChipIdle,
     modifier = Modifier.size(32.dp).clickable(onClick = onClick)
   ) {
     Box(contentAlignment = Alignment.Center) {
@@ -783,8 +785,8 @@ private fun StyleToggleLabeled(
 ) {
   Surface(
     shape = RoundedCornerShape(8.dp),
-    color = if (selected) Accent else ChipIdle,
-    border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) AccentSoft else ChipIdleBorder),
+    color = if (selected) TextToolAccent else TextToolChipIdle,
+    border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) TextToolAccentSoft else TextToolChipIdleBorder),
     modifier = modifier.height(30.dp).clickable(onClick = onClick)
   ) {
     Box(contentAlignment = Alignment.Center) {

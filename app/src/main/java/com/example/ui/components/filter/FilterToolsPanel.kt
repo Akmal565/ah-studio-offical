@@ -53,19 +53,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.example.ui.StudioViewModel
+import com.example.ui.theme.BlueGreenCyan
+import com.example.ui.theme.BlueGreenEmerald
+import com.example.ui.theme.FilterPanelBgBottom
+import com.example.ui.theme.FilterPanelBgTop
+import com.example.ui.theme.FilterPanelBorder
+import com.example.ui.theme.FilterPanelCardBg
+import com.example.ui.theme.PanelTextBright
 import com.example.ui.theme.PresetCard
 import com.example.ui.theme.TextSecondary
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 // Distinctive Blue + Green mixed studio aesthetic
-private val BlueGreenDarkTop = Color(0xFF0B1F27)     // Deep Blue-Green Navy
-private val BlueGreenDarkBottom = Color(0xFF07171C)  // Dark Midnight Teal
-private val BlueGreenBorder = Color(0xFF133C45)      // Elegant Teal Border
-private val BlueGreenAccent = Color(0xFF00D1B2)      // Bright Emerald Teal
-private val BlueAccent = Color(0xFF00B4D8)           // Cyan Blue
-private val TextPrimary = Color(0xFFF1F5F9)
-private val CardBg = Color(0xFF0E232B)
+// DP-13: the Filter panel's blue-green chrome lives in the central studio palette
+// (ui/theme/Color.kt) as the FilterPanel* tokens; the ArPanel* tokens keep ArEffectSelectorPanel's
+// (slightly different) backgrounds/borders so neither panel's rendered look changes.
 
 enum class FilterToolsTab(val title: String, val icon: ImageVector) {
   FILTERS("Filters", Icons.Default.FilterVintage),
@@ -258,9 +261,9 @@ fun FilterToolsPanel(
   }
 
   Surface(
-    color = BlueGreenDarkBottom,
+    color = FilterPanelBgBottom,
     shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
-    border = BorderStroke(1.dp, BlueGreenBorder),
+    border = BorderStroke(1.dp, FilterPanelBorder),
     modifier = modifier.fillMaxWidth().fillMaxHeight()
   ) {
     Column(
@@ -268,7 +271,7 @@ fun FilterToolsPanel(
         .fillMaxSize()
         .background(
           Brush.verticalGradient(
-            listOf(BlueGreenDarkTop, BlueGreenDarkBottom)
+            listOf(FilterPanelBgTop, FilterPanelBgBottom)
           )
         )
         .navigationBarsPadding()
@@ -327,7 +330,7 @@ fun FilterToolsPanel(
           )
           Text(
             text = if (selectedClip != null) "Clip: ${selectedClip.name.take(18)}" else "Timeline Master",
-            color = BlueGreenAccent,
+            color = BlueGreenEmerald,
             fontSize = 9.sp,
             fontWeight = FontWeight.Medium
           )
@@ -367,10 +370,10 @@ fun FilterToolsPanel(
 
           Surface(
             shape = RoundedCornerShape(6.dp),
-            color = if (isSelected) BlueGreenAccent.copy(alpha = 0.2f) else Color(0xFF0C2028),
+            color = if (isSelected) BlueGreenEmerald.copy(alpha = 0.2f) else Color(0xFF0C2028),
             border = BorderStroke(
               width = if (isSelected) 1.5.dp else 1.dp,
-              color = if (isSelected) BlueGreenAccent else BlueGreenBorder
+              color = if (isSelected) BlueGreenEmerald else FilterPanelBorder
             ),
             modifier = Modifier
               .weight(1f)
@@ -387,7 +390,7 @@ fun FilterToolsPanel(
               Icon(
                 imageVector = tab.icon,
                 contentDescription = null,
-                tint = if (isSelected) BlueGreenAccent else TextSecondary,
+                tint = if (isSelected) BlueGreenEmerald else TextSecondary,
                 modifier = Modifier.size(13.dp)
               )
               Spacer(modifier = Modifier.width(4.dp))
@@ -403,7 +406,7 @@ fun FilterToolsPanel(
                   modifier = Modifier
                     .size(5.dp)
                     .clip(CircleShape)
-                    .background(BlueGreenAccent)
+                    .background(BlueGreenEmerald)
                 )
               }
             }
@@ -416,7 +419,7 @@ fun FilterToolsPanel(
         modifier = Modifier
           .fillMaxWidth()
           .height(1.dp)
-          .background(BlueGreenBorder)
+          .background(FilterPanelBorder)
       )
 
       // 3. TAB CONTENT
@@ -558,7 +561,7 @@ private fun LiveLookStatusBar(
   ) {
     Text(
       text = scope,
-      color = BlueGreenAccent,
+      color = BlueGreenEmerald,
       fontSize = 9.5.sp,
       fontWeight = FontWeight.Bold,
       maxLines = 1,
@@ -584,8 +587,8 @@ private fun LiveLookStatusBar(
         entries.forEach { entry ->
           Surface(
             shape = RoundedCornerShape(8.dp),
-            color = BlueGreenAccent.copy(alpha = 0.16f),
-            border = BorderStroke(1.dp, BlueGreenAccent.copy(alpha = 0.55f)),
+            color = BlueGreenEmerald.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, BlueGreenEmerald.copy(alpha = 0.55f)),
             contentColor = Color.White,
             onClick = entry.onClear,
             modifier = Modifier.testTag("live_look_chip_${entry.key}")
@@ -596,7 +599,7 @@ private fun LiveLookStatusBar(
             ) {
               Text(text = entry.label, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
               Spacer(modifier = Modifier.width(3.dp))
-              Text(text = entry.value, color = BlueGreenAccent, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
+              Text(text = entry.value, color = BlueGreenEmerald, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
               Spacer(modifier = Modifier.width(3.dp))
               Icon(
                 Icons.Default.Close,
@@ -729,8 +732,8 @@ private fun FiltersTabContent(
         val isCatSelected = selectedCategory == cat
         Surface(
           shape = RoundedCornerShape(12.dp),
-          color = if (isCatSelected) BlueGreenAccent.copy(alpha = 0.25f) else Color(0xFF0C2028),
-          border = BorderStroke(1.dp, if (isCatSelected) BlueGreenAccent else BlueGreenBorder),
+          color = if (isCatSelected) BlueGreenEmerald.copy(alpha = 0.25f) else Color(0xFF0C2028),
+          border = BorderStroke(1.dp, if (isCatSelected) BlueGreenEmerald else FilterPanelBorder),
           modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
             .clickable { selectedCategory = cat }
@@ -738,7 +741,7 @@ private fun FiltersTabContent(
         ) {
           Text(
             text = cat,
-            color = if (isCatSelected) BlueGreenAccent else TextSecondary,
+            color = if (isCatSelected) BlueGreenEmerald else TextSecondary,
             fontWeight = if (isCatSelected) FontWeight.Bold else FontWeight.Normal,
             fontSize = 10.5.sp,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
@@ -753,7 +756,7 @@ private fun FiltersTabContent(
       Surface(
         shape = RoundedCornerShape(10.dp),
         color = Color(0xFF0A1F26),
-        border = BorderStroke(1.dp, BlueGreenBorder),
+        border = BorderStroke(1.dp, FilterPanelBorder),
         modifier = Modifier.fillMaxWidth()
       ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
@@ -771,7 +774,7 @@ private fun FiltersTabContent(
             )
             Text(
               text = "${(currentFilter.intensity.coerceIn(0f, 1f) * 100f).roundToInt()}%",
-              color = BlueGreenAccent,
+              color = BlueGreenEmerald,
               fontWeight = FontWeight.Bold,
               fontSize = 11.5.sp,
               modifier = Modifier.testTag("selected_filter_intensity")
@@ -790,9 +793,9 @@ private fun FiltersTabContent(
             },
             valueRange = 0f..100f,
             colors = SliderDefaults.colors(
-              thumbColor = BlueGreenAccent,
-              activeTrackColor = BlueGreenAccent,
-              inactiveTrackColor = BlueGreenBorder
+              thumbColor = BlueGreenEmerald,
+              activeTrackColor = BlueGreenEmerald,
+              inactiveTrackColor = FilterPanelBorder
             ),
             modifier = Modifier
               .height(24.dp)
@@ -920,10 +923,10 @@ private fun LutCardItem(
       .height(86.dp)
       .alpha(if (enabled) 1f else 0.4f),
     radius = 8.dp,
-    background = CardBg,
+    background = FilterPanelCardBg,
     selectedBackground = Color(0xFF133640),
-    borderColor = BlueGreenBorder,
-    selectedBorderColor = BlueGreenAccent,
+    borderColor = FilterPanelBorder,
+    selectedBorderColor = BlueGreenEmerald,
     borderWidth = 1.dp,
     selectedBorderWidth = 2.dp,
     tag = tag,
@@ -942,7 +945,7 @@ private fun LutCardItem(
       when {
         isNone -> Icon(
           Icons.Default.Block, contentDescription = "No LUT",
-          tint = if (isSelected) BlueGreenAccent else TextSecondary, modifier = Modifier.size(22.dp)
+          tint = if (isSelected) BlueGreenEmerald else TextSecondary, modifier = Modifier.size(22.dp)
         )
         bitmap != null && !bitmap.isRecycled -> Image(
           bitmap = bitmap.asImageBitmap(),
@@ -964,7 +967,7 @@ private fun LutCardItem(
             .padding(2.dp)
             .size(15.dp)
             .clip(CircleShape)
-            .background(BlueGreenAccent),
+            .background(BlueGreenEmerald),
           contentAlignment = Alignment.Center
         ) {
           Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.Black, modifier = Modifier.size(10.dp))
@@ -973,7 +976,7 @@ private fun LutCardItem(
     }
     Text(
       text = name,
-      color = if (isSelected) BlueGreenAccent else TextPrimary,
+      color = if (isSelected) BlueGreenEmerald else PanelTextBright,
       fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
       fontSize = 9.sp,
       maxLines = 1,
@@ -1015,10 +1018,10 @@ private fun FilterCardItem(
       .fillMaxWidth()
       .height(86.dp),
     radius = 8.dp,
-    background = CardBg,
+    background = FilterPanelCardBg,
     selectedBackground = Color(0xFF133640),
-    borderColor = BlueGreenBorder,
-    selectedBorderColor = BlueGreenAccent,
+    borderColor = FilterPanelBorder,
+    selectedBorderColor = BlueGreenEmerald,
     borderWidth = 1.dp,
     selectedBorderWidth = 2.dp,
     tag = "filter_preset_${type.name.lowercase()}",
@@ -1044,14 +1047,14 @@ private fun FilterCardItem(
           Icon(
             imageVector = Icons.Default.Block,
             contentDescription = "None",
-            tint = if (isSelected) BlueGreenAccent else TextSecondary,
+            tint = if (isSelected) BlueGreenEmerald else TextSecondary,
             modifier = Modifier.size(22.dp)
           )
           Spacer(modifier = Modifier.height(2.dp))
           Text(
             text = "Original",
             fontSize = 9.sp,
-            color = if (isSelected) BlueGreenAccent else TextSecondary,
+            color = if (isSelected) BlueGreenEmerald else TextSecondary,
             fontWeight = FontWeight.Medium
           )
         }
@@ -1079,7 +1082,7 @@ private fun FilterCardItem(
             .padding(2.dp)
             .size(15.dp)
             .clip(CircleShape)
-            .background(BlueGreenAccent),
+            .background(BlueGreenEmerald),
           contentAlignment = Alignment.Center
         ) {
           Icon(
@@ -1095,7 +1098,7 @@ private fun FilterCardItem(
     // Title
     Text(
       text = type.displayName,
-      color = if (isSelected) BlueGreenAccent else TextPrimary,
+      color = if (isSelected) BlueGreenEmerald else PanelTextBright,
       fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
       fontSize = 9.sp,
       maxLines = 1,
@@ -1139,7 +1142,7 @@ private fun AdjustTabContent(
         val isSel = mode == m
         Surface(
           shape = RoundedCornerShape(6.dp),
-          color = if (isSel) BlueGreenAccent else Color.Transparent,
+          color = if (isSel) BlueGreenEmerald else Color.Transparent,
           modifier = Modifier
             .weight(1f)
             .height(28.dp)
@@ -1184,7 +1187,7 @@ private fun AdjustTabContent(
               color = if (isSel) Color(0xFF133942) else Color(0xFF0C2028),
               border = BorderStroke(
                 width = if (isSel) 1.5.dp else 1.dp,
-                color = if (isSel) BlueGreenAccent else BlueGreenBorder
+                color = if (isSel) BlueGreenEmerald else FilterPanelBorder
               ),
               modifier = Modifier
                 .weight(1f)
@@ -1203,14 +1206,14 @@ private fun AdjustTabContent(
                 Icon(
                   imageVector = tool.icon,
                   contentDescription = tool.title,
-                  tint = if (isSel) BlueGreenAccent else if (isActive) BlueAccent else TextSecondary,
+                  tint = if (isSel) BlueGreenEmerald else if (isActive) BlueGreenCyan else TextSecondary,
                   modifier = Modifier.size(20.dp)
                 )
                 Text(
                   text = tool.title,
                   fontSize = 10.sp,
                   fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                  color = if (isSel) Color.White else TextPrimary,
+                  color = if (isSel) Color.White else PanelTextBright,
                   textAlign = TextAlign.Center,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis
@@ -1218,7 +1221,7 @@ private fun AdjustTabContent(
                 Text(
                   text = if (isActive) "$valueStrength%" else "Off",
                   fontSize = 9.sp,
-                  color = if (isActive) BlueGreenAccent else TextSecondary,
+                  color = if (isActive) BlueGreenEmerald else TextSecondary,
                   fontWeight = FontWeight.SemiBold
                 )
               }
@@ -1238,7 +1241,7 @@ private fun AdjustTabContent(
         Surface(
           shape = RoundedCornerShape(10.dp),
           color = Color(0xFF0A1F26),
-          border = BorderStroke(1.dp, BlueGreenBorder),
+          border = BorderStroke(1.dp, FilterPanelBorder),
           modifier = Modifier.fillMaxWidth()
         ) {
           Column(
@@ -1254,7 +1257,7 @@ private fun AdjustTabContent(
                 Icon(
                   selectedSmartAutoTool.icon,
                   contentDescription = null,
-                  tint = BlueGreenAccent,
+                  tint = BlueGreenEmerald,
                   modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1268,7 +1271,7 @@ private fun AdjustTabContent(
 
               Text(
                 text = "${currentValue.roundToInt()}",
-                color = BlueGreenAccent,
+                color = BlueGreenEmerald,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp
               )
@@ -1287,9 +1290,9 @@ private fun AdjustTabContent(
               },
               valueRange = 0f..100f,
               colors = SliderDefaults.colors(
-                thumbColor = BlueGreenAccent,
-                activeTrackColor = BlueGreenAccent,
-                inactiveTrackColor = BlueGreenBorder
+                thumbColor = BlueGreenEmerald,
+                activeTrackColor = BlueGreenEmerald,
+                inactiveTrackColor = FilterPanelBorder
               ),
               modifier = Modifier
                 .height(30.dp)
@@ -1337,7 +1340,7 @@ private fun AdjustTabContent(
               color = if (isSel) Color(0xFF133942) else Color(0xFF0C2028),
               border = BorderStroke(
                 width = if (isSel) 1.5.dp else 1.dp,
-                color = if (isSel) BlueGreenAccent else BlueGreenBorder
+                color = if (isSel) BlueGreenEmerald else FilterPanelBorder
               ),
               modifier = Modifier
                 .width(66.dp)
@@ -1356,14 +1359,14 @@ private fun AdjustTabContent(
                 Icon(
                   imageVector = tool.icon,
                   contentDescription = tool.title,
-                  tint = if (isSel) BlueGreenAccent else if (isModified) BlueAccent else TextSecondary,
+                  tint = if (isSel) BlueGreenEmerald else if (isModified) BlueGreenCyan else TextSecondary,
                   modifier = Modifier.size(18.dp)
                 )
                 Text(
                   text = tool.title,
                   fontSize = 9.sp,
                   fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
-                  color = if (isSel) Color.White else TextPrimary,
+                  color = if (isSel) Color.White else PanelTextBright,
                   textAlign = TextAlign.Center,
                   maxLines = 1,
                   overflow = TextOverflow.Ellipsis
@@ -1373,7 +1376,7 @@ private fun AdjustTabContent(
                   modifier = Modifier
                     .size(4.dp)
                     .clip(CircleShape)
-                    .background(if (isModified) BlueGreenAccent else Color.Transparent)
+                    .background(if (isModified) BlueGreenEmerald else Color.Transparent)
                 )
               }
             }
@@ -1388,7 +1391,7 @@ private fun AdjustTabContent(
         Surface(
           shape = RoundedCornerShape(10.dp),
           color = Color(0xFF0A1F26),
-          border = BorderStroke(1.dp, BlueGreenBorder),
+          border = BorderStroke(1.dp, FilterPanelBorder),
           modifier = Modifier.fillMaxWidth()
         ) {
           Column(
@@ -1404,7 +1407,7 @@ private fun AdjustTabContent(
                 Icon(
                   selectedCustomiseTool.icon,
                   contentDescription = null,
-                  tint = BlueGreenAccent,
+                  tint = BlueGreenEmerald,
                   modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
@@ -1418,7 +1421,7 @@ private fun AdjustTabContent(
 
               Text(
                 text = spec.format(sliderValue),
-                color = BlueGreenAccent,
+                color = BlueGreenEmerald,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
                 modifier = Modifier.testTag("custom_tool_value")
@@ -1432,9 +1435,9 @@ private fun AdjustTabContent(
               },
               valueRange = spec.min..spec.max,
               colors = SliderDefaults.colors(
-                thumbColor = BlueGreenAccent,
-                activeTrackColor = BlueGreenAccent,
-                inactiveTrackColor = BlueGreenBorder
+                thumbColor = BlueGreenEmerald,
+                activeTrackColor = BlueGreenEmerald,
+                inactiveTrackColor = FilterPanelBorder
               ),
               modifier = Modifier
                 .height(30.dp)
@@ -1506,7 +1509,7 @@ private fun VideoQualityTabContent(
       Surface(
         shape = RoundedCornerShape(8.dp),
         color = Color(0xFF0A1F26),
-        border = BorderStroke(1.dp, if (isActive) BlueGreenAccent.copy(alpha = 0.6f) else BlueGreenBorder),
+        border = BorderStroke(1.dp, if (isActive) BlueGreenEmerald.copy(alpha = 0.6f) else FilterPanelBorder),
         modifier = Modifier.fillMaxWidth()
       ) {
         Column(
@@ -1521,7 +1524,7 @@ private fun VideoQualityTabContent(
               Icon(
                 tool.icon,
                 contentDescription = null,
-                tint = if (isActive) BlueGreenAccent else TextSecondary,
+                tint = if (isActive) BlueGreenEmerald else TextSecondary,
                 modifier = Modifier.size(15.dp)
               )
               Spacer(modifier = Modifier.width(6.dp))
@@ -1535,7 +1538,7 @@ private fun VideoQualityTabContent(
 
             Text(
               text = if (isActive) "${(tool.currentValue * 100).roundToInt()}%" else "Off",
-              color = if (isActive) BlueGreenAccent else TextSecondary,
+              color = if (isActive) BlueGreenEmerald else TextSecondary,
               fontWeight = FontWeight.Bold,
               fontSize = 11.sp
             )
@@ -1548,9 +1551,9 @@ private fun VideoQualityTabContent(
             },
             valueRange = 0f..100f,
             colors = SliderDefaults.colors(
-              thumbColor = if (isActive) BlueGreenAccent else TextSecondary,
-              activeTrackColor = BlueGreenAccent,
-              inactiveTrackColor = BlueGreenBorder
+              thumbColor = if (isActive) BlueGreenEmerald else TextSecondary,
+              activeTrackColor = BlueGreenEmerald,
+              inactiveTrackColor = FilterPanelBorder
             ),
             modifier = Modifier
               .height(24.dp)

@@ -52,14 +52,16 @@ import com.example.engine.text.TextAnimatePresets
 import com.example.engine.text.TextLayerRenderer
 import com.example.engine.text.TextMotionCatalog
 import kotlin.math.roundToInt
+import com.example.ui.theme.TextToolAccent
+import com.example.ui.theme.TextToolAccentSoft
+import com.example.ui.theme.TextToolCardBorder
+import com.example.ui.theme.TextToolChipIdle
+import com.example.ui.theme.TextToolChipIdleBorder
+import com.example.ui.theme.TextToolPanelFill
+import com.example.ui.theme.TextToolThumbBg
 
-private val GalleryAccent = Color(0xFF10B981)
-private val GalleryAccentSoft = Color(0xFF34D399)
-private val CatIdle = Color(0xFF0F2C2C)
-private val CatIdleBorder = Color(0xFF194444)
-private val CardBg = Color(0xFF0E2530)
-private val CardBorder = Color(0xFF1A4557)
-private val ThumbBg = Color(0xFF07141C)
+// DP-13: gallery palette lives in the central studio palette (ui/theme/Color.kt);
+// the identical private copies this file used to declare are gone.
 
 /** One loop of every Animate-gallery thumbnail, in ms. Entry plays at the head, exit at the tail. */
 private const val ANIMATE_LOOP_MS = 2400L
@@ -120,8 +122,8 @@ internal fun TextAnimateGalleryView(
         val selected = category == cat
         Surface(
           shape = RoundedCornerShape(16.dp),
-          color = if (selected) GalleryAccent else CatIdle,
-          border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) GalleryAccentSoft else CatIdleBorder),
+          color = if (selected) TextToolAccent else TextToolChipIdle,
+          border = androidx.compose.foundation.BorderStroke(1.dp, if (selected) TextToolAccentSoft else TextToolChipIdleBorder),
           modifier = Modifier.clickable { category = cat }.testTag(cat.tag)
         ) {
           Text(
@@ -252,8 +254,8 @@ private fun ThinDurationSliderRow(
       onValueChange = { onPercentChange(it.toInt().coerceIn(1, 100)) },
       valueRange = 1f..100f,
       colors = SliderDefaults.colors(
-        thumbColor = GalleryAccent,
-        activeTrackColor = GalleryAccent,
+        thumbColor = TextToolAccent,
+        activeTrackColor = TextToolAccent,
         inactiveTrackColor = Color(0xFF1E3A3A)
       ),
       modifier = Modifier
@@ -306,10 +308,10 @@ private fun TextAnimateCard(
     modifier = Modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(8.dp))
-      .background(CardBg)
+      .background(TextToolPanelFill)
       .border(
         width = if (selected) 2.dp else 1.dp,
-        color = if (selected) Color.White else CardBorder,
+        color = if (selected) Color.White else TextToolCardBorder,
         shape = RoundedCornerShape(8.dp)
       )
       .clickable(onClick = onClick)
@@ -322,7 +324,7 @@ private fun TextAnimateCard(
         .fillMaxWidth()
         .aspectRatio(1.05f)
         .clip(RoundedCornerShape(6.dp))
-        .background(ThumbBg)
+        .background(TextToolThumbBg)
     ) {
       Canvas(modifier = Modifier.fillMaxSize().testTag("animate_thumb_${preset.key}")) {
         val w = size.width.toInt().coerceAtLeast(1)
@@ -358,7 +360,7 @@ private fun TextAnimateCard(
             .padding(3.dp)
             .size(16.dp)
             .clip(CircleShape)
-            .background(if (settingsOpen) GalleryAccent else Color(0xB30B172A))
+            .background(if (settingsOpen) TextToolAccent else Color(0xB30B172A))
             .clickable(onClick = onToggleSettings)
             .testTag("animate_card_settings_${preset.key}"),
           contentAlignment = Alignment.Center

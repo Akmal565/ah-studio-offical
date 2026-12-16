@@ -48,11 +48,13 @@ import com.example.domain.model.TextClip
 import com.example.engine.text.animator.TextAnimatorEngine
 import com.example.engine.text.animator.TextAnimatorRecipes
 import com.example.ui.theme.StudioSliderRow
+import com.example.ui.theme.TextToolAccent
+import com.example.ui.theme.TextToolAccentSoft
+import com.example.ui.theme.TextToolChipIdle
+import com.example.ui.theme.TextToolChipIdleBorder
 
-private val Accent = Color(0xFF10B981)
-private val AccentSoft = Color(0xFF34D399)
-private val ChipIdle = Color(0xFF0F2C2C)
-private val ChipIdleBorder = Color(0xFF194444)
+// DP-13: accent/chip colors live in the central studio palette (ui/theme/Color.kt);
+// the identical private copies this file used to declare are gone.
 private val FillPalette = listOf(
   0xFFFFEB3B, 0xFFFF5252, 0xFFFF9800, 0xFF00E5FF, 0xFF69F0AE, 0xFFE040FB, 0xFFFFFFFF
 )
@@ -201,7 +203,7 @@ internal fun TextAnimatorSubToolView(
         Switch(
           checked = selected.randomize,
           onCheckedChange = { v -> edit { it.copy(randomize = v) } },
-          colors = SwitchDefaults.colors(checkedTrackColor = Accent)
+          colors = SwitchDefaults.colors(checkedTrackColor = TextToolAccent)
         )
       }
 
@@ -242,7 +244,7 @@ internal fun TextAnimatorSubToolView(
         Switch(
           checked = selected.useFill,
           onCheckedChange = { v -> edit { it.copy(useFill = v) } },
-          colors = SwitchDefaults.colors(checkedTrackColor = Accent)
+          colors = SwitchDefaults.colors(checkedTrackColor = TextToolAccent)
         )
       }
       if (selected.useFill) {
@@ -257,7 +259,7 @@ internal fun TextAnimatorSubToolView(
                 .size(28.dp)
                 .clip(CircleShape)
                 .background(Color(argb.toInt()))
-                .border(if (isOn) 2.dp else 1.dp, if (isOn) Color.White else ChipIdleBorder, CircleShape)
+                .border(if (isOn) 2.dp else 1.dp, if (isOn) Color.White else TextToolChipIdleBorder, CircleShape)
                 .clickable { edit { it.copy(fillColor = argb) } }
             )
           }
@@ -272,7 +274,7 @@ internal fun TextAnimatorSubToolView(
 private fun SectionLabel(text: String) {
   Text(
     text = text.uppercase(),
-    color = AccentSoft,
+    color = TextToolAccentSoft,
     fontSize = 10.sp,
     fontWeight = FontWeight.Bold,
     modifier = Modifier.padding(top = 6.dp)
@@ -283,8 +285,8 @@ private fun SectionLabel(text: String) {
 private fun Chip(label: String, selected: Boolean, tag: String? = null, onClick: () -> Unit) {
   Surface(
     shape = RoundedCornerShape(16.dp),
-    color = if (selected) Accent else ChipIdle,
-    border = BorderStroke(1.dp, if (selected) AccentSoft else ChipIdleBorder),
+    color = if (selected) TextToolAccent else TextToolChipIdle,
+    border = BorderStroke(1.dp, if (selected) TextToolAccentSoft else TextToolChipIdleBorder),
     modifier = Modifier
       .clickable(onClick = onClick)
       .then(if (tag != null) Modifier.testTag(tag) else Modifier)
@@ -329,7 +331,7 @@ private fun ParamSlider(
     valueText = String.format("%.${decimals}f", value) + unit,
     onChange = onChange,
     sliderHeight = 28.dp,
-    accent = Accent,
+    accent = TextToolAccent,
     inactiveTrack = Color(0xFF1E3A3A),
     tag = tag,
     labelColor = Color(0xFFCBD5E1),

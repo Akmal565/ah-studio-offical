@@ -43,7 +43,9 @@ private val DarkPanelBg = Color(0xFF0C101A)
 private val SurfaceCardBg = Color(0xFF141926)
 private val BorderStrokeColor = Color(0xFF232C42)
 private val CyanAccent = Color(0xFF00E5FF)
-private val PurpleAccent = Color(0xFF7000FF)
+// DP-13: a private PurpleAccent = Color(0xFF7000FF) used to shadow the theme token here with a
+// different value; it had zero usages in this file (the elements' 0xFF7000FF default lives in
+// ElementModels/BundledElementsCatalog data) so the shadowing copy was deleted.
 
 @Composable
 fun ElementsToolPanel(

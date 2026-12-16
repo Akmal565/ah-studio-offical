@@ -14,6 +14,7 @@ import com.example.engine.timeline.TransitionDurationLimits
 import com.example.engine.timeline.ClipView
 import com.example.engine.timeline.TimelineClipQueries
 import com.example.engine.timeline.TimelineFrameMath
+import com.example.engine.timeline.TimelineAudioNav
 import com.example.engine.timeline.TimelineSelection
 import com.example.engine.timeline.TimelineSourceEdits
 import com.example.engine.timeline.TimelineSplitEngine
@@ -6264,37 +6265,17 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
   /**
    * Jumps playhead to the next audio peak / rhythm beat in the timeline.
+   * XC-14: candidate selection + waveform lookup + peak search extracted to [TimelineAudioNav];
+   * this body keeps only the playhead threshold check and the seek (behavior unchanged).
    */
   fun jumpToNextAudioPeak(): Boolean {
     val currentMs = _currentPositionMs.value
     val selectedId = (_selectedElement.value as? SelectedTrackElement.Audio)?.clipId
-    val clips = if (selectedId != null) {
-      _timeline.value.audioClips.filter { it.id == selectedId }
-    } else {
-      _timeline.value.audioClips.filter { it.timelineStartMs + it.durationMs >= currentMs }
-    }
-
-    for (clip in clips) {
-      val waveform = if (clip.waveformData.isNotEmpty()) {
-        com.example.engine.audio.AudioWaveformManager.sliceForTrim(
-          clip.waveformData,
-          clip.sourceStartMs,
-          clip.sourceEndMs,
-          clip.durationMs
-        )
-      } else {
-        com.example.engine.audio.AudioWaveformManager.getOrGenerateWaveform(clip.id, clip.uri, clip.title, clip.durationMs)
-      }
-
-      val analysis = com.example.engine.audio.AudioWaveformManager.analyzeWaveform(waveform, clip.durationMs)
-      val relPosMs = (currentMs - clip.timelineStartMs).coerceAtLeast(0L)
-      val nextPeak = com.example.engine.audio.AudioWaveformManager.findNextPeak(relPosMs, analysis.peaks)
-      if (nextPeak != null) {
-        val targetMs = clip.timelineStartMs + nextPeak.timeMs
-        if (targetMs > currentMs + 20L) {
-          seekTo(targetMs)
-          return true
-        }
+    for (clip in TimelineAudioNav.candidatesForward(_timeline.value, selectedId, currentMs)) {
+      val targetMs = TimelineAudioNav.nextPeakTargetMs(clip, currentMs) ?: continue
+      if (targetMs > currentMs + 20L) {
+        seekTo(targetMs)
+        return true
       }
     }
     return false
@@ -6302,37 +6283,16 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
   /**
    * Jumps playhead to the previous audio peak / rhythm beat in the timeline.
+   * XC-14: candidate selection + waveform lookup + peak search extracted to [TimelineAudioNav].
    */
   fun jumpToPrevAudioPeak(): Boolean {
     val currentMs = _currentPositionMs.value
     val selectedId = (_selectedElement.value as? SelectedTrackElement.Audio)?.clipId
-    val clips = if (selectedId != null) {
-      _timeline.value.audioClips.filter { it.id == selectedId }
-    } else {
-      _timeline.value.audioClips.filter { it.timelineStartMs <= currentMs }.reversed()
-    }
-
-    for (clip in clips) {
-      val waveform = if (clip.waveformData.isNotEmpty()) {
-        com.example.engine.audio.AudioWaveformManager.sliceForTrim(
-          clip.waveformData,
-          clip.sourceStartMs,
-          clip.sourceEndMs,
-          clip.durationMs
-        )
-      } else {
-        com.example.engine.audio.AudioWaveformManager.getOrGenerateWaveform(clip.id, clip.uri, clip.title, clip.durationMs)
-      }
-
-      val analysis = com.example.engine.audio.AudioWaveformManager.analyzeWaveform(waveform, clip.durationMs)
-      val relPosMs = (currentMs - clip.timelineStartMs).coerceIn(0L, clip.durationMs)
-      val prevPeak = com.example.engine.audio.AudioWaveformManager.findPrevPeak(relPosMs, analysis.peaks)
-      if (prevPeak != null) {
-        val targetMs = clip.timelineStartMs + prevPeak.timeMs
-        if (targetMs < currentMs - 20L) {
-          seekTo(targetMs)
-          return true
-        }
+    for (clip in TimelineAudioNav.candidatesBackward(_timeline.value, selectedId, currentMs)) {
+      val targetMs = TimelineAudioNav.prevPeakTargetMs(clip, currentMs) ?: continue
+      if (targetMs < currentMs - 20L) {
+        seekTo(targetMs)
+        return true
       }
     }
     return false
@@ -6340,37 +6300,16 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
   /**
    * Jumps playhead to the start of the next silence interval in the timeline.
+   * XC-14: candidate selection + waveform lookup + silence search extracted to [TimelineAudioNav].
    */
   fun jumpToNextAudioSilence(): Boolean {
     val currentMs = _currentPositionMs.value
     val selectedId = (_selectedElement.value as? SelectedTrackElement.Audio)?.clipId
-    val clips = if (selectedId != null) {
-      _timeline.value.audioClips.filter { it.id == selectedId }
-    } else {
-      _timeline.value.audioClips.filter { it.timelineStartMs + it.durationMs >= currentMs }
-    }
-
-    for (clip in clips) {
-      val waveform = if (clip.waveformData.isNotEmpty()) {
-        com.example.engine.audio.AudioWaveformManager.sliceForTrim(
-          clip.waveformData,
-          clip.sourceStartMs,
-          clip.sourceEndMs,
-          clip.durationMs
-        )
-      } else {
-        com.example.engine.audio.AudioWaveformManager.getOrGenerateWaveform(clip.id, clip.uri, clip.title, clip.durationMs)
-      }
-
-      val analysis = com.example.engine.audio.AudioWaveformManager.analyzeWaveform(waveform, clip.durationMs)
-      val relPosMs = (currentMs - clip.timelineStartMs).coerceAtLeast(0L)
-      val nextSilence = com.example.engine.audio.AudioWaveformManager.findNextSilence(relPosMs, analysis.silenceRegions)
-      if (nextSilence != null) {
-        val targetMs = clip.timelineStartMs + nextSilence.startMs
-        if (targetMs > currentMs + 20L) {
-          seekTo(targetMs)
-          return true
-        }
+    for (clip in TimelineAudioNav.candidatesForward(_timeline.value, selectedId, currentMs)) {
+      val targetMs = TimelineAudioNav.nextSilenceTargetMs(clip, currentMs) ?: continue
+      if (targetMs > currentMs + 20L) {
+        seekTo(targetMs)
+        return true
       }
     }
     return false
@@ -6378,37 +6317,16 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
   /**
    * Jumps playhead to the previous silence interval in the timeline.
+   * XC-14: candidate selection + waveform lookup + silence search extracted to [TimelineAudioNav].
    */
   fun jumpToPrevAudioSilence(): Boolean {
     val currentMs = _currentPositionMs.value
     val selectedId = (_selectedElement.value as? SelectedTrackElement.Audio)?.clipId
-    val clips = if (selectedId != null) {
-      _timeline.value.audioClips.filter { it.id == selectedId }
-    } else {
-      _timeline.value.audioClips.filter { it.timelineStartMs <= currentMs }.reversed()
-    }
-
-    for (clip in clips) {
-      val waveform = if (clip.waveformData.isNotEmpty()) {
-        com.example.engine.audio.AudioWaveformManager.sliceForTrim(
-          clip.waveformData,
-          clip.sourceStartMs,
-          clip.sourceEndMs,
-          clip.durationMs
-        )
-      } else {
-        com.example.engine.audio.AudioWaveformManager.getOrGenerateWaveform(clip.id, clip.uri, clip.title, clip.durationMs)
-      }
-
-      val analysis = com.example.engine.audio.AudioWaveformManager.analyzeWaveform(waveform, clip.durationMs)
-      val relPosMs = (currentMs - clip.timelineStartMs).coerceIn(0L, clip.durationMs)
-      val prevSilence = com.example.engine.audio.AudioWaveformManager.findPrevSilence(relPosMs, analysis.silenceRegions)
-      if (prevSilence != null) {
-        val targetMs = clip.timelineStartMs + prevSilence.startMs
-        if (targetMs < currentMs - 20L) {
-          seekTo(targetMs)
-          return true
-        }
+    for (clip in TimelineAudioNav.candidatesBackward(_timeline.value, selectedId, currentMs)) {
+      val targetMs = TimelineAudioNav.prevSilenceTargetMs(clip, currentMs) ?: continue
+      if (targetMs < currentMs - 20L) {
+        seekTo(targetMs)
+        return true
       }
     }
     return false

@@ -58,10 +58,12 @@ import com.example.engine.text.registry.TextTemplateSyncState
 // separate from TextEffectsGallery's cyan family because the two looks are intentional.
 import com.example.ui.theme.TemplateGridSelectedBorder
 import com.example.ui.theme.TemplateGridSelectedFill
+import com.example.ui.theme.TextToolCardBorder
+import com.example.ui.theme.TextToolPanelFill
+import com.example.ui.theme.TextToolThumbBg
 
-private val CardBg = Color(0xFF0E2530)
-private val CardBorder = Color(0xFF1A4557)
-private val ThumbBg = Color(0xFF07141C)
+// DP-13: card/thumbnail colors live in the central studio palette (ui/theme/Color.kt);
+// the identical private copies this file used to declare are gone.
 private const val GRID_COLUMNS = 4
 
 @Composable
@@ -240,7 +242,7 @@ private fun NoneTemplateCard(onClick: () -> Unit) {
         .fillMaxWidth()
         .aspectRatio(1.05f)
         .clip(RoundedCornerShape(6.dp))
-        .background(ThumbBg),
+        .background(TextToolThumbBg),
       contentAlignment = Alignment.Center
     ) {
       Text("None", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
@@ -269,8 +271,8 @@ private fun TextTemplateCard(
     modifier = Modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(8.dp))
-      .background(if (selected) TemplateGridSelectedFill else CardBg)
-      .border(1.dp, if (selected) TemplateGridSelectedBorder else CardBorder, RoundedCornerShape(8.dp))
+      .background(if (selected) TemplateGridSelectedFill else TextToolPanelFill)
+      .border(1.dp, if (selected) TemplateGridSelectedBorder else TextToolCardBorder, RoundedCornerShape(8.dp))
       .clickable(onClick = onClick)
       .testTag("text_template_card_${template.id}")
       .padding(4.dp),
@@ -281,7 +283,7 @@ private fun TextTemplateCard(
         .fillMaxWidth()
         .aspectRatio(1.05f)
         .clip(RoundedCornerShape(6.dp))
-        .background(ThumbBg)
+        .background(TextToolThumbBg)
     ) {
       AnimatedTextTemplateThumbnail(
         clip = template.templateClip,

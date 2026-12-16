@@ -46,6 +46,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * XC-13 format-compatibility tests for the ONE production Timeline JSON stack
@@ -74,7 +77,13 @@ import org.junit.Test
  *  - a known-good historical autosave JSON (old-schema field subset; missing fields must fall
  *    back to Kotlin defaults) parses to the expected model;
  *  - the v2 ProjectPackage wrapper is unwrapped to the identical inner timeline.
+ *
+ * Robolectric is required (same as TimelineSerializerSafetyTest): [TimelineSerializer.fromJsonOrNull]
+ * uses android.util.Log in its failure paths and org.json.JSONObject for the v2-wrapper unwrap step,
+ * neither of which exists on the bare JVM android.jar stubs.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class TimelineFormatCompatTest {
 
   /** Historical timeline JSON in the format older app versions wrote (subset of today's schema). */

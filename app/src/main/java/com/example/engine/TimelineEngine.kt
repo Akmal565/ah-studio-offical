@@ -79,6 +79,16 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
   @PublishedApi
   internal val stateLock = java.util.concurrent.locks.ReentrantLock()
 
+  /**
+   * XC-06 contract: EVERY read-modify-write of [_timeline] must run inside [withStateLock].
+   * The write itself (`_timeline.value = ...`) is atomic per assignment, but the read-copy-write
+   * sequence is not - interleaved writers from different threads lose updates. All mutators in
+   * this file wrap their whole mutation in [withStateLock] for exactly this reason (see
+   * addOverlayClip's Dispatchers.Default note below); a plain MutableStateFlow.update{} CAS loop
+   * is deliberately NOT used because these are multi-step operations (history record + element
+   * lookup + list map + selection) that must stay atomic as a whole, which update{} cannot
+   * guarantee. If you add a new timeline mutator, wrap it in [withStateLock].
+   */
   inline fun <T> withStateLock(block: () -> T): T {
     stateLock.lock()
     try {
@@ -2030,7 +2040,14 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     newName: String,
     newDurationMs: Long? = null,
     isVideo: Boolean? = null
-  ): Boolean {
+  ): Boolean = withStateLock {
+    // XC-06: the whole mutation runs under the state lock. This method is invoked from UI
+    // coroutines on Dispatchers.Default (the Replace Media picker extracts metadata off the
+    // main thread first), while every other mutator runs on Main - the previously unlocked
+    // read-modify-write of videoClips/overlayClips/audioClips could interleave with a
+    // concurrent Main writer and lose one side's update (same race addOverlayClip was
+    // fixed for). withStateLock, not update{}: history record + element lookup + list map
+    // must stay atomic together (see the withStateLock contract above).
     val element = findTrackElementForClip(clipId)
     when (element) {
       is SelectedTrackElement.Video -> {

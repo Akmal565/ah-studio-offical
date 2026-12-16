@@ -25,6 +25,8 @@ import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -101,6 +103,14 @@ import com.example.ui.components.timeline.*
 import com.example.ui.theme.*
 import kotlin.math.sin
 
+/** CP-06: name-based saver for the nullable text-tool modal state (enum is not Parcelable). */
+private val textToolCategorySaver = Saver<TextToolCategory?, String>(
+  save = { it?.name ?: "" },
+  restore = { name ->
+    if (name.isEmpty()) null else TextToolCategory.values().firstOrNull { it.name == name }
+  }
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EditorScreen(
@@ -112,7 +122,11 @@ fun EditorScreen(
   val aspectRatio by viewModel.activeAspectRatio.collectAsState()
   val timeline by viewModel.timelineEngine.timeline.collectAsState()
   val livePreviewLook by viewModel.livePreviewLook.collectAsState()
-  val currentPosMs by viewModel.timelineEngine.currentPositionMs.collectAsState()
+  // XC-02/TL-10: the playhead State is collected here but NOT read at this scope. A delegated
+  // read at root scope used to re-run this whole ~4000-line screen on every playback tick
+  // (MasterPlaybackClock emits per vsync). The State object is passed down and read inside the
+  // leaf composables that render it (preview surface, timecodes, timeline CTI, overlays).
+  val playheadState = viewModel.timelineEngine.currentPositionMs.collectAsState()
   val isPlaying by viewModel.timelineEngine.isPlaying.collectAsState()
   // Overlay clips whose video player exists, so PIP layers switch from placeholder to video
   // as soon as the player is created.
@@ -175,8 +189,11 @@ fun EditorScreen(
   var isFullscreenPreview by remember { mutableStateOf(false) }
   var showMoreToolsDialog by remember { mutableStateOf(false) }
   var isEditToolsOpen by remember { mutableStateOf(false) }
-  var isTextToolsOpen by remember { mutableStateOf(false) }
-  var activeTextToolModal by remember { mutableStateOf<TextToolCategory?>(null) }
+  var isTextToolsOpen by rememberSaveable { mutableStateOf(false) }
+  // CP-06: text-tools panel state survives process death / config change. TextToolCategory is a
+  // plain enum (not Parcelable), so it saves through an explicit name-based Saver; an unknown
+  // restored name (enum constant removed between releases) restores to the closed/default state.
+  var activeTextToolModal by rememberSaveable(stateSaver = textToolCategorySaver) { mutableStateOf<TextToolCategory?>(null) }
   var showDrawingDialog by remember { mutableStateOf(false) }
   var showOpacityDialog by remember { mutableStateOf(false) }
   var pendingReplaceClipId by remember { mutableStateOf<String?>(null) }
@@ -740,7 +757,7 @@ fun EditorScreen(
       ) {
         VideoPreviewSurface(
           timeline = timeline,
-          currentPosMs = currentPosMs,
+          playheadState = playheadState,
           isPlaying = isPlaying,
           aspectRatio = aspectRatio,
           editorViewModel = viewModel,
@@ -773,7 +790,7 @@ fun EditorScreen(
           onToggleFullscreen = { isFullscreenPreview = true },
           onAddMedia = safeLaunchMediaPicker,
           animationOverlayContent = {
-            EditorAnimationPreviewOverlay(viewModel, currentPosMs, activeTab)
+            EditorAnimationPreviewOverlay(viewModel, playheadState, activeTab)
           },
           modifier = Modifier
             .fillMaxHeight(0.98f)
@@ -810,17 +827,14 @@ fun EditorScreen(
         // Tracked stickers/text keep rendering through InteractiveTransformOverlay.
         if (trackingUiState.shouldShowDiagnostics(activeTab == EditorToolbarTab.MOTION_TRACKING)) {
           val activeTrackClip = viewModel.getSelectedVideoClip()
-          com.example.ui.components.tracking.MotionTrackingPreviewOverlay(
+          // XC-02/TL-10: playhead read confined to the wrapper below.
+          PlayheadMotionTrackingPreviewOverlay(
+            playheadState = playheadState,
             uiState = trackingUiState,
-            sourceTimeUs = (activeTrackClip?.timelineToSourceMs(currentPosMs) ?: currentPosMs) * 1000L,
-            videoWidth = activeTrackClip?.width ?: 0,
-            videoHeight = activeTrackClip?.height ?: 0,
-            naturalRotation = activeTrackClip?.naturalRotation ?: 0,
+            activeTrackClip = activeTrackClip,
             canvasAspect = aspectRatio.ratio,
             interactive = activeTab == EditorToolbarTab.MOTION_TRACKING,
-            onUpdateRegion = { viewModel.updateTrackingRegion(it) },
-            onSelectDetection = { viewModel.selectLiveDetection(it) },
-            onAttach = { viewModel.attachTrackingToLayer(it) },
+            viewModel = viewModel,
             // Same contain-size rule as the preview canvas, for the same reason as the brush.
             modifier = Modifier
               .previewCanvasSize(aspectRatio.ratio)
@@ -850,15 +864,16 @@ fun EditorScreen(
           val rawW = (arClip?.width ?: 0).toFloat()
           val rawH = (arClip?.height ?: 0).toFloat()
           val arAspect = if (rawW > 0f && rawH > 0f) (if (upright) rawH / rawW else rawW / rawH) else 0f
-          com.example.ui.components.ar.ArOverlayPreviewOverlay(
+          // XC-02/TL-10: playhead read confined to the wrapper below.
+          PlayheadArPreviewOverlay(
+            playheadState = playheadState,
             activeFilter = arPreviewFilter,
             showTrackingGrid = arPreviewGrid,
             scaleFactor = arScale,
             offsetYFactor = arOffsetY,
-            opacity = arOpacity,
             offsetXFactor = arOffsetX,
+            opacity = arOpacity,
             rotationDeg = arRotation,
-            positionMs = currentPosMs,
             videoAspect = arAspect,
             flipHorizontal = arClip?.flipHorizontal == true,
             facesProvider = { viewModel.arPreviewFaces() },
@@ -874,13 +889,13 @@ fun EditorScreen(
           if (retouchClip != null) {
             val selectedRetouchFace by viewModel.retouchSelectedFace.collectAsState()
             val retouchCompareClips by viewModel.retouchCompareClips.collectAsState()
-            com.example.ui.components.retouch.RetouchPreviewOverlay(
+            // XC-02/TL-10: playhead read confined to the wrapper below.
+            PlayheadRetouchPreviewOverlay(
+              playheadState = playheadState,
               viewModel = viewModel,
               clipId = retouchClip.id,
-              positionMs = currentPosMs,
               selectedFaceKey = selectedRetouchFace,
               comparing = retouchClip.id in retouchCompareClips,
-              onSelectFace = { viewModel.selectRetouchFace(it) },
               modifier = Modifier.fillMaxSize()
             )
           }
@@ -897,8 +912,10 @@ fun EditorScreen(
         horizontalArrangement = Arrangement.SpaceBetween
       ) {
         // Left: Timecode Display (e.g. 00:04 / 00:12)
-        Text(
-          text = "${formatDurationShort(currentPosMs)} / ${formatDurationShort(timeline.totalDurationMs)}",
+        // XC-02/TL-10: playhead read confined to the timecode composable below.
+        PlayheadTimecodeText(
+          playheadState = playheadState,
+          totalDurationMs = timeline.totalDurationMs,
           style = MaterialTheme.typography.bodyMedium.copy(
             color = Color.White,
             fontWeight = FontWeight.Bold,
@@ -1053,83 +1070,23 @@ fun EditorScreen(
                     .fillMaxWidth()
                     .weight(1f)
                 ) {
-                  com.example.ui.components.timeline.MultiTrackTimeline(
+                  PlayheadMultiTrackTimeline(
+                    playheadState = playheadState,
+                    viewModel = viewModel,
                     timeline = timeline,
-                    currentPosMs = currentPosMs,
                     zoom = multiTrackZoom,
                     selectedElement = selectedElement,
                     selectedClipIds = selectedClipIds,
                     isMultiSelectMode = isMultiSelectMode,
                     snapIndicatorMs = snapIndicatorMs,
-                    onSeek = { targetMs ->
-                      viewModel.seekTo(targetMs)
-                    },
-                    onPausePlayback = {
-                      viewModel.timelineEngine.pause()
-                      viewModel.playbackEngine.pause()
-                    },
-                    onSelectElement = { viewModel.timelineEngine.selectElement(it) },
-                    onToggleClipSelection = { viewModel.timelineEngine.toggleClipSelection(it) },
-                    onZoomChange = { multiTrackZoom = it },
-                    onMoveClip = { id, delta -> viewModel.timelineEngine.moveClipByDelta(id, delta) },
-                    onMoveTrack = { trackType, trackIndex, delta -> viewModel.timelineEngine.moveTrackByDelta(trackType, trackIndex, delta) },
-                    // Continuous-action transactions: one undo step per drag gesture
-                    // instead of one full timeline snapshot per pointer-move delta.
-                    onMoveClipStart = { id -> viewModel.beginMoveClip(id) },
-                    onMoveClipEnd = { id -> viewModel.endMoveClip() },
-                    onTrimClipLeft = { id, delta -> viewModel.timelineEngine.trimClipLeftByDelta(id, delta) },
-                    onTrimClipRight = { id, delta -> viewModel.timelineEngine.trimClipRightByDelta(id, delta) },
-                    onTrimClipLeftStart = { id -> viewModel.beginTrimClipLeft(id) },
-                    onTrimClipLeftEnd = { id -> viewModel.endTrimClipLeft() },
-                    onTrimClipRightStart = { id -> viewModel.beginTrimClipRight(id) },
-                    onTrimClipRightEnd = { id -> viewModel.endTrimClipRight() },
-                    onToggleTrackLock = { viewModel.timelineEngine.toggleTrackLock(it) },
-                    onToggleTrackHide = { viewModel.timelineEngine.toggleTrackHide(it) },
-                    onToggleTrackMute = { viewModel.timelineEngine.toggleTrackMute(it) },
-                    onToggleTrackSolo = { viewModel.timelineEngine.toggleTrackSolo(it) },
-                    onCycleTrackHeight = { viewModel.timelineEngine.cycleTrackHeight(it) },
-                    onReorderVideoClips = { from, to -> viewModel.timelineEngine.reorderVideoClips(from, to) },
                     isPlaying = isPlaying,
-                    onTogglePlayPause = { viewModel.timelineEngine.togglePlayPause() },
-                    onSplitClip = { viewModel.timelineEngine.splitAtPlayhead() },
-                    onTrimLeftToPlayhead = { viewModel.timelineEngine.trimClipLeftToPlayhead() },
-                    onTrimRightToPlayhead = { viewModel.timelineEngine.trimClipRightToPlayhead() },
-                    onDeleteClip = { viewModel.timelineEngine.deleteSelected() },
-                    onDuplicateClip = { viewModel.timelineEngine.duplicateSelected() },
-                    onCopyClip = { viewModel.timelineEngine.copySelectedClips() },
-                    onPasteClip = { viewModel.timelineEngine.pasteClipsAtPlayhead() },
-                    onToggleMultiSelect = { viewModel.timelineEngine.toggleMultiSelectMode() },
-                    onNextPeak = { viewModel.timelineEngine.jumpToNextAudioPeak() },
-                    onPrevPeak = { viewModel.timelineEngine.jumpToPrevAudioPeak() },
-                    onNextSilence = { viewModel.timelineEngine.jumpToNextAudioSilence() },
-                    onPrevSilence = { viewModel.timelineEngine.jumpToPrevAudioSilence() },
-                    onRemoveSilence = {
-                      val clipId = viewModel.timelineEngine.selectedClipIds.value.firstOrNull()
-                      if (clipId != null) viewModel.timelineEngine.removeSilenceFromAudioClip(clipId)
-                    },
-                    onToggleWaveformStyle = { viewModel.cycleWaveformStyle() },
                     fps = timelineFps,
                     isFrameSnapping = isFrameSnapping,
-                    onStepFrames = { viewModel.timelineEngine.stepFrames(it) },
-                    onSeekToPrevCut = { viewModel.timelineEngine.seekToPreviousCut() },
-                    onSeekToNextCut = { viewModel.timelineEngine.seekToNextCut() },
-                    onToggleFrameSnapping = { viewModel.timelineEngine.toggleFrameSnapping() },
+                    isTracksSyncEnabled = isTracksSyncEnabled,
                     selectedKeyframeIds = selectedKeyframeIds,
-                    onSelectKeyframe = { viewModel.timelineEngine.selectKeyframe(it) },
-                    onMoveKeyframe = { id, time -> viewModel.timelineEngine.moveKeyframe(id, time) },
-                    onAddAudioKeyframe = { id, time, vol -> viewModel.timelineEngine.addAudioVolumeKeyframe(id, time, vol) },
-                    onUpdateAudioKeyframe = { id, kfId, time, vol -> viewModel.timelineEngine.updateAudioVolumeKeyframe(id, kfId, time, vol) },
-                    onDeleteAudioKeyframe = { id, kfId -> viewModel.timelineEngine.deleteAudioVolumeKeyframe(id, kfId) },
+                    onZoomChange = { multiTrackZoom = it },
                     onAddMedia = safeLaunchMediaPicker,
                     onAddOverlay = safeLaunchOverlayPicker,
-                    onToggleMuteAllVideo = { viewModel.timelineEngine.toggleTrackMute(TrackType.MAIN_VIDEO) },
-                    isTracksSyncEnabled = isTracksSyncEnabled,
-                    onToggleTracksSync = { viewModel.timelineEngine.toggleTracksSync() },
-                    onMoveToPlayhead = { viewModel.timelineEngine.moveSelectedClipToPlayhead() },
-                    onSplitAllTracks = { viewModel.timelineEngine.splitAllTracksAtPlayhead() },
-                    onScrubStart = { viewModel.onScrubStart() },
-                    onScrubProgress = { viewModel.onScrubProgress(it) },
-                    onScrubStop = { viewModel.onScrubStop() },
                     modifier = Modifier.fillMaxSize()
                   )
                 }
@@ -1244,7 +1201,7 @@ fun EditorScreen(
                       val newId = java.util.UUID.randomUUID().toString()
                       val newClip = tmpl.templateClip.copy(
                         id = newId,
-                        timelineStartMs = currentPosMs.coerceAtLeast(0L),
+                        timelineStartMs = playheadState.value.coerceAtLeast(0L),
                         durationMs = 3000L
                       )
                       viewModel.timelineEngine.addTextClipObject(newClip)
@@ -1646,7 +1603,7 @@ fun EditorScreen(
       ) {
         VideoPreviewSurface(
           timeline = timeline,
-          currentPosMs = currentPosMs,
+          playheadState = playheadState,
           isPlaying = isPlaying,
           aspectRatio = aspectRatio,
           selectedElement = selectedElement,
@@ -1675,24 +1632,21 @@ fun EditorScreen(
           onToggleFullscreen = { isFullscreenPreview = false },
           onAddMedia = safeLaunchMediaPicker,
           animationOverlayContent = {
-            EditorAnimationPreviewOverlay(viewModel, currentPosMs, activeTab)
+            EditorAnimationPreviewOverlay(viewModel, playheadState, activeTab)
           },
           modifier = Modifier.fillMaxSize()
         )
 
         if (trackingUiState.shouldShowDiagnostics(activeTab == EditorToolbarTab.MOTION_TRACKING)) {
           val activeTrackClip = viewModel.getSelectedVideoClip()
-          com.example.ui.components.tracking.MotionTrackingPreviewOverlay(
+          // XC-02/TL-10: playhead read confined to the wrapper below.
+          PlayheadMotionTrackingPreviewOverlay(
+            playheadState = playheadState,
             uiState = trackingUiState,
-            sourceTimeUs = (activeTrackClip?.timelineToSourceMs(currentPosMs) ?: currentPosMs) * 1000L,
-            videoWidth = activeTrackClip?.width ?: 0,
-            videoHeight = activeTrackClip?.height ?: 0,
-            naturalRotation = activeTrackClip?.naturalRotation ?: 0,
+            activeTrackClip = activeTrackClip,
             canvasAspect = aspectRatio.ratio,
             interactive = activeTab == EditorToolbarTab.MOTION_TRACKING,
-            onUpdateRegion = { viewModel.updateTrackingRegion(it) },
-            onSelectDetection = { viewModel.selectLiveDetection(it) },
-            onAttach = { viewModel.attachTrackingToLayer(it) },
+            viewModel = viewModel,
             modifier = Modifier.fillMaxSize()
           )
         }
@@ -1725,12 +1679,15 @@ fun EditorScreen(
             )
           )
 
-          Text(
-            text = "${formatDuration(currentPosMs)} / ${formatDurationShort(timeline.totalDurationMs)}",
+          // XC-02/TL-10: playhead read confined to the timecode composable below.
+          PlayheadTimecodeText(
+            playheadState = playheadState,
+            totalDurationMs = timeline.totalDurationMs,
             style = MaterialTheme.typography.labelMedium.copy(
               color = CyanAccent,
               fontWeight = FontWeight.Bold
-            )
+            ),
+            currentFormatter = ::formatDuration
           )
         }
 
@@ -1805,6 +1762,220 @@ fun EditorScreen(
     modifier = Modifier.fillMaxSize()
   )
 }
+}
+
+// --- XC-02/TL-10: minimal-scope playhead consumers -------------------------------------------
+// EditorScreen's root collects the playhead State but never reads it at root scope. Each leaf
+// composable below is the only place that reads it, so per-frame clock ticks recompose just
+// the smallest subtree that renders the new time instead of the whole editor screen.
+
+/** Timecode text bound to the playhead; formatters/styles are passed in to keep each mount's exact visuals. */
+@Composable
+private fun PlayheadTimecodeText(
+  playheadState: State<Long>,
+  totalDurationMs: Long,
+  style: androidx.compose.ui.text.TextStyle,
+  modifier: Modifier = Modifier,
+  currentFormatter: (Long) -> String = ::formatDurationShort
+) {
+  val currentPosMs = playheadState.value
+  Text(
+    text = "${currentFormatter(currentPosMs)} / ${formatDurationShort(totalDurationMs)}",
+    style = style,
+    modifier = modifier
+  )
+}
+
+/** Motion-tracking diagnostics overlay; the playhead read is confined to this wrapper. */
+@Composable
+private fun PlayheadMotionTrackingPreviewOverlay(
+  playheadState: State<Long>,
+  uiState: com.example.engine.ai.MotionTrackingUiState,
+  activeTrackClip: VideoClip?,
+  canvasAspect: Float,
+  interactive: Boolean,
+  viewModel: StudioViewModel,
+  modifier: Modifier = Modifier
+) {
+  val currentPosMs = playheadState.value
+  com.example.ui.components.tracking.MotionTrackingPreviewOverlay(
+    uiState = uiState,
+    sourceTimeUs = (activeTrackClip?.timelineToSourceMs(currentPosMs) ?: currentPosMs) * 1000L,
+    videoWidth = activeTrackClip?.width ?: 0,
+    videoHeight = activeTrackClip?.height ?: 0,
+    naturalRotation = activeTrackClip?.naturalRotation ?: 0,
+    canvasAspect = canvasAspect,
+    interactive = interactive,
+    onUpdateRegion = { viewModel.updateTrackingRegion(it) },
+    onSelectDetection = { viewModel.selectLiveDetection(it) },
+    onAttach = { viewModel.attachTrackingToLayer(it) },
+    modifier = modifier
+  )
+}
+
+/** AR face-filter preview overlay; the playhead read is confined to this wrapper. */
+@Composable
+private fun PlayheadArPreviewOverlay(
+  playheadState: State<Long>,
+  activeFilter: com.example.ui.components.ar.ArFilterItem?,
+  showTrackingGrid: Boolean,
+  scaleFactor: Float,
+  offsetYFactor: Float,
+  offsetXFactor: Float,
+  opacity: Float,
+  rotationDeg: Float,
+  videoAspect: Float,
+  flipHorizontal: Boolean,
+  facesProvider: () -> List<com.ahstudio.face.core.TrackedFace>,
+  clip: VideoClip?,
+  modifier: Modifier = Modifier
+) {
+  val currentPosMs = playheadState.value
+  com.example.ui.components.ar.ArOverlayPreviewOverlay(
+    activeFilter = activeFilter,
+    showTrackingGrid = showTrackingGrid,
+    scaleFactor = scaleFactor,
+    offsetYFactor = offsetYFactor,
+    opacity = opacity,
+    offsetXFactor = offsetXFactor,
+    rotationDeg = rotationDeg,
+    positionMs = currentPosMs,
+    videoAspect = videoAspect,
+    flipHorizontal = flipHorizontal,
+    facesProvider = facesProvider,
+    clip = clip,
+    modifier = modifier
+  )
+}
+
+/** Retouch preview overlay; the playhead read is confined to this wrapper. */
+@Composable
+private fun PlayheadRetouchPreviewOverlay(
+  playheadState: State<Long>,
+  viewModel: StudioViewModel,
+  clipId: String,
+  selectedFaceKey: String,
+  comparing: Boolean,
+  modifier: Modifier = Modifier
+) {
+  val currentPosMs = playheadState.value
+  com.example.ui.components.retouch.RetouchPreviewOverlay(
+    viewModel = viewModel,
+    clipId = clipId,
+    positionMs = currentPosMs,
+    selectedFaceKey = selectedFaceKey,
+    comparing = comparing,
+    onSelectFace = { viewModel.selectRetouchFace(it) },
+    modifier = modifier
+  )
+}
+
+/**
+ * The multi-track timeline mounted with the playhead read at THIS scope instead of the editor
+ * root: per-frame clock ticks recompose only the timeline subtree (XC-02/TL-10). All gesture
+ * callbacks are the same viewModel forwards the previous inline call made.
+ */
+@Composable
+private fun PlayheadMultiTrackTimeline(
+  playheadState: State<Long>,
+  viewModel: StudioViewModel,
+  timeline: Timeline,
+  zoom: Float,
+  selectedElement: SelectedTrackElement,
+  selectedClipIds: Set<String>,
+  isMultiSelectMode: Boolean,
+  snapIndicatorMs: Long?,
+  isPlaying: Boolean,
+  fps: Int,
+  isFrameSnapping: Boolean,
+  isTracksSyncEnabled: Boolean,
+  selectedKeyframeIds: Set<String>,
+  onZoomChange: (Float) -> Unit,
+  onAddMedia: () -> Unit,
+  onAddOverlay: () -> Unit,
+  modifier: Modifier = Modifier
+) {
+  // The single per-frame read of this subtree (XC-02/TL-10).
+  val currentPosMs = playheadState.value
+  com.example.ui.components.timeline.MultiTrackTimeline(
+    timeline = timeline,
+    currentPosMs = currentPosMs,
+    zoom = zoom,
+    selectedElement = selectedElement,
+    selectedClipIds = selectedClipIds,
+    isMultiSelectMode = isMultiSelectMode,
+    snapIndicatorMs = snapIndicatorMs,
+    onSeek = { targetMs ->
+      viewModel.seekTo(targetMs)
+    },
+    onPausePlayback = {
+      viewModel.timelineEngine.pause()
+      viewModel.playbackEngine.pause()
+    },
+    onSelectElement = { viewModel.timelineEngine.selectElement(it) },
+    onToggleClipSelection = { viewModel.timelineEngine.toggleClipSelection(it) },
+    onZoomChange = onZoomChange,
+    onMoveClip = { id, delta -> viewModel.timelineEngine.moveClipByDelta(id, delta) },
+    onMoveTrack = { trackType, trackIndex, delta -> viewModel.timelineEngine.moveTrackByDelta(trackType, trackIndex, delta) },
+    // Continuous-action transactions: one undo step per drag gesture
+    // instead of one full timeline snapshot per pointer-move delta.
+    onMoveClipStart = { id -> viewModel.beginMoveClip(id) },
+    onMoveClipEnd = { id -> viewModel.endMoveClip() },
+    onTrimClipLeft = { id, delta -> viewModel.timelineEngine.trimClipLeftByDelta(id, delta) },
+    onTrimClipRight = { id, delta -> viewModel.timelineEngine.trimClipRightByDelta(id, delta) },
+    onTrimClipLeftStart = { id -> viewModel.beginTrimClipLeft(id) },
+    onTrimClipLeftEnd = { id -> viewModel.endTrimClipLeft() },
+    onTrimClipRightStart = { id -> viewModel.beginTrimClipRight(id) },
+    onTrimClipRightEnd = { id -> viewModel.endTrimClipRight() },
+    onToggleTrackLock = { viewModel.timelineEngine.toggleTrackLock(it) },
+    onToggleTrackHide = { viewModel.timelineEngine.toggleTrackHide(it) },
+    onToggleTrackMute = { viewModel.timelineEngine.toggleTrackMute(it) },
+    onToggleTrackSolo = { viewModel.timelineEngine.toggleTrackSolo(it) },
+    onCycleTrackHeight = { viewModel.timelineEngine.cycleTrackHeight(it) },
+    onReorderVideoClips = { from, to -> viewModel.timelineEngine.reorderVideoClips(from, to) },
+    isPlaying = isPlaying,
+    onTogglePlayPause = { viewModel.timelineEngine.togglePlayPause() },
+    onSplitClip = { viewModel.timelineEngine.splitAtPlayhead() },
+    onTrimLeftToPlayhead = { viewModel.timelineEngine.trimClipLeftToPlayhead() },
+    onTrimRightToPlayhead = { viewModel.timelineEngine.trimClipRightToPlayhead() },
+    onDeleteClip = { viewModel.timelineEngine.deleteSelected() },
+    onDuplicateClip = { viewModel.timelineEngine.duplicateSelected() },
+    onCopyClip = { viewModel.timelineEngine.copySelectedClips() },
+    onPasteClip = { viewModel.timelineEngine.pasteClipsAtPlayhead() },
+    onToggleMultiSelect = { viewModel.timelineEngine.toggleMultiSelectMode() },
+    onNextPeak = { viewModel.timelineEngine.jumpToNextAudioPeak() },
+    onPrevPeak = { viewModel.timelineEngine.jumpToPrevAudioPeak() },
+    onNextSilence = { viewModel.timelineEngine.jumpToNextAudioSilence() },
+    onPrevSilence = { viewModel.timelineEngine.jumpToPrevAudioSilence() },
+    onRemoveSilence = {
+      val clipId = viewModel.timelineEngine.selectedClipIds.value.firstOrNull()
+      if (clipId != null) viewModel.timelineEngine.removeSilenceFromAudioClip(clipId)
+    },
+    onToggleWaveformStyle = { viewModel.cycleWaveformStyle() },
+    fps = fps,
+    isFrameSnapping = isFrameSnapping,
+    onStepFrames = { viewModel.timelineEngine.stepFrames(it) },
+    onSeekToPrevCut = { viewModel.timelineEngine.seekToPreviousCut() },
+    onSeekToNextCut = { viewModel.timelineEngine.seekToNextCut() },
+    onToggleFrameSnapping = { viewModel.timelineEngine.toggleFrameSnapping() },
+    selectedKeyframeIds = selectedKeyframeIds,
+    onSelectKeyframe = { viewModel.timelineEngine.selectKeyframe(it) },
+    onMoveKeyframe = { id, time -> viewModel.timelineEngine.moveKeyframe(id, time) },
+    onAddAudioKeyframe = { id, time, vol -> viewModel.timelineEngine.addAudioVolumeKeyframe(id, time, vol) },
+    onUpdateAudioKeyframe = { id, kfId, time, vol -> viewModel.timelineEngine.updateAudioVolumeKeyframe(id, kfId, time, vol) },
+    onDeleteAudioKeyframe = { id, kfId -> viewModel.timelineEngine.deleteAudioVolumeKeyframe(id, kfId) },
+    onAddMedia = onAddMedia,
+    onAddOverlay = onAddOverlay,
+    onToggleMuteAllVideo = { viewModel.timelineEngine.toggleTrackMute(TrackType.MAIN_VIDEO) },
+    isTracksSyncEnabled = isTracksSyncEnabled,
+    onToggleTracksSync = { viewModel.timelineEngine.toggleTracksSync() },
+    onMoveToPlayhead = { viewModel.timelineEngine.moveSelectedClipToPlayhead() },
+    onSplitAllTracks = { viewModel.timelineEngine.splitAllTracksAtPlayhead() },
+    onScrubStart = { viewModel.onScrubStart() },
+    onScrubProgress = { viewModel.onScrubProgress(it) },
+    onScrubStop = { viewModel.onScrubStop() },
+    modifier = modifier
+  )
 }
 
 @Composable
@@ -1997,10 +2168,13 @@ private fun LiveLookHud(
 @Composable
 private fun EditorAnimationPreviewOverlay(
   viewModel: StudioViewModel,
-  currentPosMs: Long,
+  playheadState: State<Long>,
   activeTab: EditorToolbarTab?
 ) {
   if (activeTab != EditorToolbarTab.ANIMATIONS && activeTab != EditorToolbarTab.ADVANCED_ANIMATION) return
+  // XC-02/TL-10: the playhead read happens AFTER the visibility guard, so the per-frame
+  // subscription exists only while an animation tool tab is open.
+  val currentPosMs = playheadState.value
   val toastContext = androidx.compose.ui.platform.LocalContext.current
   com.example.ui.components.animation.AnimationPreviewOverlay(
     viewModel = viewModel,
@@ -2060,7 +2234,7 @@ private fun EditorAnimationPreviewOverlay(
 @Composable
 fun VideoPreviewSurface(
   timeline: Timeline,
-  currentPosMs: Long,
+  playheadState: State<Long>,
   isPlaying: Boolean = false,
   aspectRatio: AspectRatio,
   selectedElement: SelectedTrackElement = SelectedTrackElement.None,
@@ -2105,6 +2279,10 @@ fun VideoPreviewSurface(
   modifier: Modifier = Modifier
 ) {
   com.example.engine.ai.TrackingEvalContext.bind(timeline)
+  // XC-02/TL-10: the playhead is read HERE — the preview's own scope — instead of in
+  // EditorScreen's root, so per-frame clock ticks recompose only this preview content,
+  // never the whole editor screen. Values and timing are identical to the old root read.
+  val currentPosMs = playheadState.value
   // The player fallback and its edit targets must use the same time, visibility and painter
   // order as the GL preview/export. Selection is not a reason to paint an inactive clip.
   val evaluator = remember { com.example.engine.timeline.TimelineEvaluator() }

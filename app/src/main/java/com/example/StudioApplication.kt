@@ -38,9 +38,15 @@ class StudioApplication : Application() {
     // Global safety uncaught exception handler. Two jobs:
     //  1. Persist every crash to filesDir/last_crash.txt so a crash the user saw can be
     //     diagnosed afterwards (stack trace, thread, app version).
-    //  2. Keep background-thread crashes from hard-killing the process (zombie-recovery),
-    //     while main-thread crashes still delegate to the platform handler because a dead
-    //     main thread cannot be recovered from.
+    //  2. Surface EVERY uncaught exception through the platform handler. XC-08: the old handler
+    //     swallowed background-thread crashes ("zombie-recovery"): the process survived with
+    //     half-torn engines (an export dying mid-mux, a GPU render thread gone) and the
+    //     watchdogs then hung or misreported - silent corruption instead of a visible failure.
+    //     Main-thread crashes always delegated (a dead main thread cannot be recovered from);
+    //     background-thread crashes now do too, so the user gets the standard crash flow and
+    //     the process restarts cleanly. The persistence above still carries the full stack for
+    //     diagnosis. The one known recoverable case has its own dedicated, honest mechanism:
+    //     RetouchDetectionCanary (previous native death during ML analysis -> box fallback).
     val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
       lastCrashLogPath = try {
@@ -62,10 +68,9 @@ class StudioApplication : Application() {
       } catch (_: Throwable) {
         null
       }
-      Log.e("StudioApplication", "Handled uncaught exception on thread: ${thread.name}: ${throwable.message}", throwable)
-      if (thread == android.os.Looper.getMainLooper().thread) {
-        defaultHandler?.uncaughtException(thread, throwable)
-      }
+      Log.e("StudioApplication", "Uncaught exception on thread: ${thread.name}: ${throwable.message}", throwable)
+      // XC-08: propagate on every thread - background crashes must surface, not be swallowed.
+      defaultHandler?.uncaughtException(thread, throwable)
     }
 
     // 2. Native library load moved OFF the critical launch path: System.loadLibrary

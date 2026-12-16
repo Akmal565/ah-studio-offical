@@ -3180,7 +3180,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   /** Audio option of the next reverse job (see [com.example.engine.media.reverse.ReverseAudioMode]). */
   fun setReverseAudioMode(mode: com.example.engine.media.reverse.ReverseAudioMode) {
     if (_reverseState.value.isRunning) return
-    _reverseState.value = _reverseState.value.copy(audioMode = mode)
+    // XC-06: atomic read-modify-write - this state is also written from the reverse engine's
+    // progress callback (worker thread), so unlocked read-copy-write can lose updates.
+    _reverseState.update { it.copy(audioMode = mode) }
   }
 
   /**
@@ -3193,41 +3195,41 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   fun startReverseSelectedClip() {
     val clip = reverseTargetClip()
     if (clip == null) {
-      _reverseState.value = _reverseState.value.copy(
+      _reverseState.update { it.copy(
         error = "Select a video clip on the timeline first.",
         canRetry = false
-      )
+      ) }
       return
     }
     if (!clip.isVideo) {
-      _reverseState.value = _reverseState.value.copy(
+      _reverseState.update { it.copy(
         error = "This clip is an image. Only video clips can be reversed.",
         canRetry = false,
         clipId = clip.id,
         clipName = clip.name
-      )
+      ) }
       return
     }
     val state = _reverseState.value
     if (state.isRunning) {
-      _reverseState.value = state.copy(
+      _reverseState.update { it.copy(
         error = if (state.clipId == clip.id) {
           "This clip is already being reversed (${state.percent}%)."
         } else {
           "Another clip is being reversed right now. Cancel it or wait for it to finish."
         }
-      )
+      ) }
       return
     }
     val windowStart = minOf(clip.sourceStartMs, clip.sourceEndMs).coerceAtLeast(0L)
     val windowEnd = maxOf(clip.sourceStartMs, clip.sourceEndMs)
     if (windowEnd - windowStart < 50L) {
-      _reverseState.value = state.copy(
+      _reverseState.update { it.copy(
         error = "This clip has no source range to reverse (${windowEnd - windowStart} ms).",
         canRetry = false,
         clipId = clip.id,
         clipName = clip.name
-      )
+      ) }
       return
     }
     val request = com.example.engine.media.reverse.ReverseRequest(
@@ -3245,7 +3247,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   /** Cancels the running job; the engine deletes its temporary frames and the partial MP4. */
   fun cancelReverse() {
     if (!_reverseState.value.isRunning) return
-    _reverseState.value = _reverseState.value.copy(cancelRequested = true, stage = "Cancelling...")
+    _reverseState.update { it.copy(cancelRequested = true, stage = "Cancelling...") }
     reverseJob?.cancel()
   }
 
@@ -3253,7 +3255,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   fun retryReverse() {
     val last = lastReverseRequest
     if (last == null) {
-      _reverseState.value = _reverseState.value.copy(error = "There is no reverse job to retry yet.", canRetry = false)
+      _reverseState.update { it.copy(error = "There is no reverse job to retry yet.", canRetry = false) }
       return
     }
     if (_reverseState.value.isRunning) return
@@ -3264,7 +3266,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   /** Clears the success/error banner without touching the timeline. */
   fun dismissReverseStatus() {
     if (_reverseState.value.isRunning) return
-    _reverseState.value = ReverseToolUiState(audioMode = _reverseState.value.audioMode)
+    // XC-06: atomic reset so a concurrent progress-callback write cannot resurrect old fields.
+    _reverseState.update { ReverseToolUiState(audioMode = it.audioMode) }
   }
 
   /**
@@ -3274,45 +3277,45 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   fun restoreReverseOriginal() {
     val clip = reverseTargetClip()
     if (clip == null) {
-      _reverseState.value = _reverseState.value.copy(error = "Select the reversed clip first.", canRetry = false)
+      _reverseState.update { it.copy(error = "Select the reversed clip first.", canRetry = false) }
       return
     }
     val original = clip.reverseSourceUri
     if (original.isNullOrBlank()) {
-      _reverseState.value = _reverseState.value.copy(error = "This clip has no original media to restore.", canRetry = false)
+      _reverseState.update { it.copy(error = "This clip has no original media to restore.", canRetry = false) }
       return
     }
     if (_reverseState.value.isRunning) return
-    _reverseState.value = _reverseState.value.copy(
+    _reverseState.update { it.copy(
       isRunning = true, progress = 0f, stage = "Restoring the original media...",
       clipId = clip.id, clipName = clip.name, error = null, successMessage = null
-    )
+    ) }
     viewModelScope.launch {
       val meta = withContext(Dispatchers.IO) {
         runCatching { MediaMetadataHelper.extractMetadata(getApplication(), original) }.getOrNull()
       }
       if (meta == null || meta.durationMs <= 0L) {
-        _reverseState.value = _reverseState.value.copy(
+        _reverseState.update { it.copy(
           isRunning = false, stage = "",
           error = "The original media could not be read back, so nothing was restored.",
           canRetry = false
-        )
+        ) }
         return@launch
       }
       val restored = timelineEngine.restoreOriginalClipMedia(clip.id, meta.durationMs, meta.hasAudio)
       if (restored) {
         runCatching { playbackEngine.onClipMediaReplaced(clip.id) }
-        _reverseState.value = _reverseState.value.copy(
+        _reverseState.update { it.copy(
           isRunning = false, progress = 1f, stage = "Completed",
           successMessage = "Original media restored.",
           error = null, canRetry = false, warnings = emptyList(), canRestoreOriginal = false
-        )
+        ) }
       } else {
-        _reverseState.value = _reverseState.value.copy(
+        _reverseState.update { it.copy(
           isRunning = false, stage = "",
           error = "The clip is locked or was removed, so the original media was not restored.",
           canRetry = false
-        )
+        ) }
       }
     }
   }
@@ -3338,19 +3341,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     reverseJob = viewModelScope.launch {
       try {
         val result = engine.reverse(request) { progress ->
-          val current = _reverseState.value
-          if (current.isRunning && current.clipId == clipId) {
-            _reverseState.value = current.copy(
-              progress = progress.fraction.coerceIn(0f, 1f),
-              stage = progress.stage,
-              cancelRequested = current.cancelRequested
-            )
+          // XC-06 (the concrete race): this callback runs on the reverse engine's worker
+          // thread while the coroutine below runs on Main. A plain read-copy-write could
+          // interleave with the terminal Main-thread writes and resurrect a stale
+          // "isRunning=true" state (tool stuck at an old progress forever). update{} applies
+          // the progress atomically against the freshest value, so a terminal state written
+          // between the read and write is never lost.
+          _reverseState.update { current ->
+            if (current.isRunning && current.clipId == clipId) {
+              current.copy(
+                progress = progress.fraction.coerceIn(0f, 1f),
+                stage = progress.stage
+              )
+            } else current
           }
         }
-        _reverseState.value = _reverseState.value.copy(
+        _reverseState.update { it.copy(
           progress = 0.99f,
           stage = "Applying to timeline\u2026"
-        )
+        ) }
         val applied = timelineEngine.applyReversedMedia(
           clipId = clipId,
           reversedUri = result.outputUri,
@@ -3370,7 +3379,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
         runCatching { engineController.invalidateClip(clipId) }
         runCatching { playbackEngine.onClipMediaReplaced(clipId) }
-        _reverseState.value = _reverseState.value.copy(
+        _reverseState.update { it.copy(
           isRunning = false,
           progress = 1f,
           stage = "Completed",
@@ -3380,11 +3389,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           warnings = result.warnings,
           canRestoreOriginal = true,
           cancelRequested = false
-        )
+        ) }
       } catch (e: kotlinx.coroutines.CancellationException) {
         // Only the user's Cancel reaches here: the timeline was NOT touched, and the engine already
         // deleted its temporary frames and partial output in its own finally block.
-        _reverseState.value = _reverseState.value.copy(
+        _reverseState.update { it.copy(
           isRunning = false,
           progress = 0f,
           stage = "",
@@ -3392,11 +3401,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           successMessage = "Reverse cancelled. The timeline still uses the original clip.",
           error = null,
           canRetry = lastReverseRequest != null
-        )
+        ) }
         throw e
       } catch (e: com.example.engine.media.reverse.ReverseException) {
         android.util.Log.w("ReverseTool", "Reverse failed: ${e.describe()}", e)
-        _reverseState.value = _reverseState.value.copy(
+        _reverseState.update { it.copy(
           isRunning = false,
           progress = 0f,
           stage = "",
@@ -3408,17 +3417,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
               ""
             },
           canRetry = e.retryable
-        )
+        ) }
       } catch (t: Throwable) {
         android.util.Log.e("ReverseTool", "Reverse failed with an unexpected error", t)
-        _reverseState.value = _reverseState.value.copy(
+        _reverseState.update { it.copy(
           isRunning = false,
           progress = 0f,
           stage = "",
           cancelRequested = false,
           error = "Reversing this clip failed: ${t.localizedMessage ?: t.javaClass.simpleName}",
           canRetry = true
-        )
+        ) }
       }
     }
   }
@@ -6160,6 +6169,16 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   )
     internal set
 
+  /**
+   * EX-09: codec profile the sheet's Export Now hands to the pipeline. The sheet itself does not
+   * render codec option chips (no such plumbing exists), but it DOES disclose the resolved
+   * encoding via [com.example.ui.components.export.ExportSettingsSheet]'s
+   * "Encodes as ..." note, which inspects [buildExportConfigFromSheet] - so a profile set through
+   * this state is honestly reflected there. Default stays [CodecProfile.AUTO] (previous behavior).
+   */
+  var exportSheetCodecProfile: CodecProfile by mutableStateOf(CodecProfile.AUTO)
+    internal set
+
   fun setExportSheetResolution(resolution: Resolution) {
     exportSheetResolution = resolution
   }
@@ -6170,6 +6189,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
   fun setExportSheetBitrateMbps(mbps: Int) {
     exportSheetBitrateMbps = com.example.ui.components.export.ExportSheetSpec.clampBitrateMbps(mbps)
+  }
+
+  /** EX-09: user-selectable codec profile for the export sheet (default AUTO = previous behavior). */
+  fun setExportSheetCodecProfile(profile: CodecProfile) {
+    exportSheetCodecProfile = profile
   }
 
   /**
@@ -6183,7 +6207,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     frameRate = exportSheetFps,
     quality = ExportQuality.CUSTOM,
     customBitrateKbps = com.example.ui.components.export.ExportSheetSpec.bitrateKbps(exportSheetBitrateMbps),
-    codecProfile = CodecProfile.AUTO
+    // EX-09: selectable through setExportSheetCodecProfile; AUTO keeps the historical behavior.
+    codecProfile = exportSheetCodecProfile
   )
 
   /**
@@ -6277,8 +6302,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_FOREGROUND)
       }
       val timelineSnapshot = timelineEngine.timeline.value
+      // XC-09/DP: stage the render into cacheDir/exports/ instead of the cacheDir root. One
+      // dedicated subdir keeps stray staging files contained and mirrors the exported-library's
+      // filesDir/exports backing store. The FileProvider declaration covers it (cache-path
+      // path="."), and GalleryMediaSaver reads the verified file from any path, so nothing else
+      // changes.
+      val exportStagingDir = File(getApplication<Application>().cacheDir, "exports")
+      if (!exportStagingDir.exists()) exportStagingDir.mkdirs()
       val outputFile = File(
-        getApplication<Application>().cacheDir,
+        exportStagingDir,
         "ah_studio_" + System.currentTimeMillis() + ".mp4"
       )
 
@@ -6668,6 +6700,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // XC-05/XC-07: drop the static cancel hook (a dead-VM reference) and the foreground anchor.
     com.example.engine.export.ExportForegroundService.onCancelRequested = null
     runCatching { com.example.engine.export.ExportForegroundService.stop(getApplication()) }
+    // XC-07: the remaining process-singleton callback hooks were registered in init and capture
+    // this ViewModel (persistClipCutout / engineController / playbackEngine / ::onRetouchMeshReady).
+    // The next StudioViewModel instance overwrites them in its own init, but until then they keep
+    // the dead VM and its StateFlows reachable. Register-on-start / unregister-on-cleared, same
+    // contract as the ExportForegroundService hook above. SubjectCutoutRegistry.onMaskReady is
+    // already dropped by SubjectCutoutRegistry.clear() below.
+    com.example.engine.ai.cutout.ClipCutoutRunner.onPersist = null
+    com.example.engine.ai.cutout.ClipCutoutRunner.onReady = null
+    com.example.engine.retouch.detection.RetouchSourceInstaller.currentTracker()?.onMeshReady = null
     persistLookJob?.cancel()
     autoSaveJob?.cancel()
     trackingAutoDismissJob?.cancel()

@@ -19,3 +19,5 @@ __pycache__/
 
 # Local secrets — never commit
 .env
+download/*.apk
+download/*.sha256

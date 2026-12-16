@@ -73,6 +73,7 @@ import com.example.engine.retouch.core.RetouchThumbGrid
 import com.example.engine.retouch.state.RetouchState
 import com.example.engine.retouch.state.RetouchStroke
 import com.example.ui.StudioViewModel
+import com.example.ui.theme.TextSecondary
 
 /**
  * Professional Retouch panel - design replicates the uploaded "Retouch Panel" HTML reference:
@@ -96,7 +97,8 @@ internal val CardSelectedBg = Color(0xFF1A344C) // #151E30 + cyan 14%
 internal val Accent = Color(0xFF38BDF8)
 internal val AccentSoft = Color(0xFF7DD3FC)
 internal val TextPrimary = Color(0xFFF1F5F9)
-internal val TextSecondary = Color(0xFF94A3B8)
+// DP-13: the retouch package previously re-declared its own TextSecondary (same 0xFF94A3B8
+// value); it now references the central studio palette token.
 internal val TextBody = Color(0xFFCBD5E1)
 internal val ControlDisabled = Color(0xFF475569)
 internal val PillBorder = Color(0xFF2A3650)

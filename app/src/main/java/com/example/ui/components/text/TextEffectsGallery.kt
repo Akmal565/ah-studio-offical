@@ -41,12 +41,14 @@ import com.example.domain.model.TextClip
 import com.example.engine.text.TextLayerRenderer
 import com.example.engine.text.effects.TextEffectCatalog
 import com.example.ui.theme.PresetCard
+// DP-13: selection accents moved into the central studio palette; the cyan family is kept
+// separate from TextTemplateGrid's green family because the two looks are intentional.
+import com.example.ui.theme.TextEffectsSelectedBorder
+import com.example.ui.theme.TextEffectsSelectedGlow
 
 private val CardBg = Color(0xFF0E1B2E)
 private val CardBorder = Color(0xFF24324A)
 private val ThumbBg = Color(0xFF05070A)
-private val SelectedBorder = Color(0xFF22D3EE)   // cyan selection per the Effects spec
-private val SelectedGlow = Color(0xFF7DD3FC)
 private const val GALLERY_COLUMNS = 4
 
 /**
@@ -120,7 +122,7 @@ private fun TextEffectCard(
     radius = 8.dp,
     background = CardBg,
     borderColor = CardBorder,
-    selectedBorderColor = SelectedBorder,
+    selectedBorderColor = TextEffectsSelectedBorder,
     borderWidth = 1.dp,
     selectedBorderWidth = 2.dp,
     tag = "effects_card_${preset.id}",
@@ -148,13 +150,13 @@ private fun TextEffectCard(
             .padding(3.dp)
             .size(6.dp)
             .clip(CircleShape)
-            .background(SelectedGlow)
+            .background(TextEffectsSelectedGlow)
         )
       }
     }
     Text(
       text = preset.label,
-      color = if (selected) SelectedGlow else Color(0xFFCBD5E1),
+      color = if (selected) TextEffectsSelectedGlow else Color(0xFFCBD5E1),
       fontSize = 9.sp,
       fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
       maxLines = 1,

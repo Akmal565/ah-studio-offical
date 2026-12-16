@@ -56,6 +56,7 @@ import com.example.data.presets.StickerPresetItem
 import com.example.data.presets.StickersCatalog
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.PresetCard
+import com.example.ui.theme.TextSecondary
 import kotlinx.coroutines.delay
 
 // Modern Studio Palette (Deep obsidian surface with vibrant emerald/cyan accents)
@@ -65,7 +66,7 @@ private val CardBg = Color(0xFF0F1829)
 private val CardBorder = Color(0xFF17283E)
 private val EmeraldAccent = Color(0xFF00D1B2)
 private val TextWhite = Color(0xFFFFFFFF)
-private val TextMuted = Color(0xFF94A3B8)
+// DP-13: was a private TextMuted duplicate of the studio palette's TextSecondary (same value).
 private val CategoryInactiveBg = Color(0xFF131D2E)
 private val CategoryInactiveBorder = Color(0xFF1E2F48)
 
@@ -190,7 +191,7 @@ fun StickersToolPanel(
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
-                        tint = TextMuted,
+                        tint = TextSecondary,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -254,7 +255,7 @@ fun StickersToolPanel(
                     ) {
                         Text(
                             text = "No stickers available",
-                            color = TextMuted,
+                            color = TextSecondary,
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center
                         )
@@ -333,7 +334,7 @@ private fun StickerCardItem(
                     Text(
                         text = item.name,
                         fontSize = 8.5.sp,
-                        color = TextMuted,
+                        color = TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -357,7 +358,7 @@ private fun StickerCardItem(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = item.name,
-                    color = TextMuted,
+                    color = TextSecondary,
                     fontSize = 8.5.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

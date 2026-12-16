@@ -54,11 +54,13 @@ import com.example.engine.text.registry.RegisteredTextTemplate
 import com.example.engine.text.registry.TextAssetRegistry
 import com.example.engine.text.registry.TextTemplateCatalog
 import com.example.engine.text.registry.TextTemplateSyncState
+// DP-13: selection accents moved into the central studio palette; the green family is kept
+// separate from TextEffectsGallery's cyan family because the two looks are intentional.
+import com.example.ui.theme.TemplateGridSelectedBorder
+import com.example.ui.theme.TemplateGridSelectedFill
 
 private val CardBg = Color(0xFF0E2530)
 private val CardBorder = Color(0xFF1A4557)
-private val SelectedFill = Color(0xFF10B981).copy(alpha = 0.22f)
-private val SelectedBorder = Color(0xFF10B981)
 private val ThumbBg = Color(0xFF07141C)
 private const val GRID_COLUMNS = 4
 
@@ -148,7 +150,7 @@ internal fun TextTemplateSyncBar(modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(8.dp)
       ) {
         CircularProgressIndicator(
-          color = SelectedBorder,
+          color = TemplateGridSelectedBorder,
           strokeWidth = 2.dp,
           modifier = Modifier.size(14.dp)
         )
@@ -169,7 +171,7 @@ internal fun TextTemplateSyncBar(modifier: Modifier = Modifier) {
           Icon(
             imageVector = Icons.Default.CloudDownload,
             contentDescription = null,
-            tint = SelectedBorder,
+            tint = TemplateGridSelectedBorder,
             modifier = Modifier.size(14.dp)
           )
           Text(
@@ -202,7 +204,7 @@ internal fun TextTemplateSyncBar(modifier: Modifier = Modifier) {
         )
         Surface(
           shape = RoundedCornerShape(12.dp),
-          color = SelectedBorder,
+          color = TemplateGridSelectedBorder,
           modifier = Modifier
             .clickable { TextTemplateCatalog.refreshRemoteTemplates(context) }
             .testTag("text_templates_sync_retry")
@@ -267,8 +269,8 @@ private fun TextTemplateCard(
     modifier = Modifier
       .fillMaxWidth()
       .clip(RoundedCornerShape(8.dp))
-      .background(if (selected) SelectedFill else CardBg)
-      .border(1.dp, if (selected) SelectedBorder else CardBorder, RoundedCornerShape(8.dp))
+      .background(if (selected) TemplateGridSelectedFill else CardBg)
+      .border(1.dp, if (selected) TemplateGridSelectedBorder else CardBorder, RoundedCornerShape(8.dp))
       .clickable(onClick = onClick)
       .testTag("text_template_card_${template.id}")
       .padding(4.dp),
@@ -305,7 +307,7 @@ private fun TextTemplateCard(
             .align(Alignment.TopEnd)
             .padding(3.dp)
             .clip(RoundedCornerShape(50))
-            .background(SelectedBorder)
+            .background(TemplateGridSelectedBorder)
             .testTag("text_template_cloud_badge_${template.id}")
             .padding(3.dp)
         ) {

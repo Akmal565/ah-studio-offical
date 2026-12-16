@@ -77,6 +77,9 @@ import com.example.engine.ai.TrackingAccuracyMode
 import com.example.engine.ai.TrackingCategory
 import com.example.engine.ai.TrackingEngineState
 import com.example.ui.StudioViewModel
+// DP-13: this panel's muted text color had drifted to 0xFF9BA6B5 while every production screen
+// renders the canonical theme TextSecondary (0xFF94A3B8); reconciled to the central token.
+import com.example.ui.theme.TextSecondary
 
 /**
  * Motion Tracking bottom sheet — simplified 3-step design (approved sample):
@@ -95,7 +98,6 @@ private val DividerColor = Color(0xFF232A33)
 private val BorderColor = Color(0xFF30363D)
 private val Accent = Color(0xFF00E5FF)
 private val TextPrimary = Color(0xFFF3F4F6)
-private val TextSecondary = Color(0xFF9BA6B5)
 private val WarningAmber = Color(0xFFFFB74D)
 private val DangerRed = Color(0xFFFF5C5C)
 private val DoneGreen = Color(0xFF35D08F)

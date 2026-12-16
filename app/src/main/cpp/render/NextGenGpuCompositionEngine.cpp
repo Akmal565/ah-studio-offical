@@ -1,5 +1,6 @@
 #include "NextGenGpuCompositionEngine.h"
 #include <algorithm>
+#include <android/log.h>
 #include <chrono>
 #include <cmath>
 #include <cstring>

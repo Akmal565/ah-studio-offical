@@ -54,6 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.PresetCard
+import com.example.ui.theme.TextSecondary
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -64,7 +65,6 @@ private val BlueGreenBorder = Color(0xFF133C45)      // Elegant Teal Border
 private val BlueGreenAccent = Color(0xFF00D1B2)      // Bright Emerald Teal
 private val BlueAccent = Color(0xFF00B4D8)           // Cyan Blue
 private val TextPrimary = Color(0xFFF1F5F9)
-private val TextSecondary = Color(0xFF94A3B8)
 private val CardBg = Color(0xFF0E232B)
 
 enum class FilterToolsTab(val title: String, val icon: ImageVector) {

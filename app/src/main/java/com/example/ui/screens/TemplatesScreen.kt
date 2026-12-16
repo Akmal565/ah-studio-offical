@@ -1,9 +1,5 @@
 package com.example.ui.screens
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -37,12 +33,11 @@ import com.example.data.presets.TemplatesCatalog
 import com.example.data.presets.VideoTemplate
 import com.example.data.repository.NotificationRepository
 import com.example.domain.model.AspectRatio
-import com.example.domain.model.FrameRate
-import com.example.domain.model.Resolution
 import com.example.ui.AppScreen
 import com.example.ui.StudioViewModel
 import com.example.ui.components.home.PremierBottomNavigation
 import com.example.ui.components.home.PremierHeader
+import com.example.ui.components.rememberStartNewProjectLauncher
 import com.example.ui.theme.*
 
 @Composable
@@ -63,27 +58,8 @@ fun TemplatesScreen(
   var selectedCategory by remember { mutableStateOf("All") }
   val categories = remember { listOf("All", "Trending", "Reel", "Business", "Cinematic", "Product Ads") }
 
-  val instantVideoPicker = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
-  ) { uris: List<Uri> ->
-    if (uris.isNotEmpty()) {
-      viewModel.createProjectWithMedia("Video Project", uris.map { it.toString() }, isVideo = true)
-    }
-  }
-
-  val onStartNewProject: () -> Unit = {
-    if (settings.openEditorDirectlyOnNewProject) {
-      viewModel.createNewProject(
-        name = "New Project",
-        aspectRatio = AspectRatio.RATIO_9_16,
-        resolution = Resolution.RES_1080P,
-        fps = FrameRate.FPS_30,
-        initialMediaClips = emptyList()
-      )
-    } else {
-      instantVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-    }
-  }
+  // DP-12: shared "start new project" handler (was duplicated here verbatim).
+  val onStartNewProject = rememberStartNewProjectLauncher(viewModel, settings)
 
   val filteredTemplates = remember(allTemplates, searchQuery, selectedCategory) {
     allTemplates.filter { tpl ->

@@ -47,6 +47,7 @@ import com.example.engine.retouch.skin.SkinLookPanel
 import com.example.engine.retouch.skin.SkinLookPresets
 import com.example.engine.retouch.state.RetouchState
 import com.example.ui.StudioViewModel
+import com.example.ui.theme.TextSecondary
 import kotlin.math.abs
 
 /**

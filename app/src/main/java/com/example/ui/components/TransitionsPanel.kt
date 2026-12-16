@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.TransitionType
 import com.example.ui.StudioViewModel
+import com.example.ui.theme.TextSecondary
 import java.util.Locale
 
 // Modern Blue + Green color scheme
@@ -88,7 +89,7 @@ private val BlueGreenHighlight = Color(0xFF00E5FF)
 private val CategoryInactiveBg = Color(0xFF131D2E)
 private val CategoryInactiveBorder = Color(0xFF1E2F48)
 private val TextWhite = Color(0xFFFFFFFF)
-private val TextMuted = Color(0xFF94A3B8)
+// DP-13: was a private TextMuted duplicate of the studio palette's TextSecondary (same value).
 
 enum class TransitionTabCategory(val title: String) {
   ALL("All"),
@@ -355,7 +356,7 @@ fun TransitionsPanel(
           Icon(
             imageVector = Icons.Default.Close,
             contentDescription = "Close Transitions Panel",
-            tint = TextMuted,
+            tint = TextSecondary,
             modifier = Modifier.size(18.dp)
           )
         }
@@ -417,7 +418,7 @@ fun TransitionsPanel(
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowBack,
               contentDescription = "Previous cut",
-              tint = if (currentCutIndex > 0) TextWhite else TextMuted,
+              tint = if (currentCutIndex > 0) TextWhite else TextSecondary,
               modifier = Modifier.size(16.dp)
             )
           }
@@ -440,7 +441,7 @@ fun TransitionsPanel(
             Icon(
               imageVector = Icons.AutoMirrored.Filled.ArrowForward,
               contentDescription = "Next cut",
-              tint = if (currentCutIndex < totalCuts - 1) TextWhite else TextMuted,
+              tint = if (currentCutIndex < totalCuts - 1) TextWhite else TextSecondary,
               modifier = Modifier.size(16.dp)
             )
           }
@@ -519,7 +520,7 @@ fun TransitionsPanel(
             )
             Text(
               text = String.format(Locale.US, "%.1fs", durationMs / 1000f),
-              color = TextMuted,
+              color = TextSecondary,
               fontSize = 11.5.sp
             )
           }
@@ -556,7 +557,7 @@ fun TransitionsPanel(
           Icon(
             imageVector = Icons.Default.Refresh,
             contentDescription = "Remove transition",
-            tint = if (currentTransition != null) TextWhite else TextMuted,
+            tint = if (currentTransition != null) TextWhite else TextSecondary,
             modifier = Modifier.size(16.dp)
           )
         }
@@ -648,7 +649,7 @@ private fun TransitionGridItemCard(
     // Transition Name
     Text(
       text = item.name,
-      color = if (isSelected) BlueGreenHighlight else TextMuted,
+      color = if (isSelected) BlueGreenHighlight else TextSecondary,
       fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
       fontSize = 10.sp,
       maxLines = 1,

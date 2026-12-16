@@ -33,6 +33,7 @@ import com.ahstudio.face.deformation.isActive
 import com.ahstudio.face.overlay.ArAdjustmentSpecs
 import com.ahstudio.face.overlay.ArSliderMetrics
 import com.example.ui.StudioViewModel
+import com.example.ui.theme.TextSecondary
 
 private val BlueGreenDarkTop = Color(0xFF091E26)
 private val BlueGreenDarkBottom = Color(0xFF06151B)
@@ -42,7 +43,6 @@ private val CyanBlue = Color(0xFF00B4D8)
 private val CardBg = Color(0xFF0D252E)
 private val SectionBg = Color(0xFF07171E)
 private val TextPrimary = Color(0xFFF1F5F9)
-private val TextSecondary = Color(0xFF94A3B8)
 
 @Composable
 fun ArEffectSelectorPanel(

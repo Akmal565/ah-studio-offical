@@ -1,10 +1,6 @@
 package com.example.ui.screens
 
 import android.content.Intent
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,14 +41,12 @@ import com.example.data.presets.TemplatesCatalog
 import com.example.data.presets.VideoTemplate
 import com.example.data.repository.NotificationRepository
 import com.example.diagnostics.CrashReport
-import com.example.domain.model.AspectRatio
-import com.example.domain.model.FrameRate
-import com.example.domain.model.Resolution
 import com.example.ui.AppScreen
 import com.example.ui.StudioViewModel
 import com.example.ui.components.home.HomeNavTab
 import com.example.ui.components.home.PremierBottomNavigation
 import com.example.ui.components.home.PremierHeader
+import com.example.ui.components.rememberStartNewProjectLauncher
 import com.example.ui.theme.*
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -141,28 +135,8 @@ fun HomeScreen(
     allTemplates.sortedByDescending { it.usesCount }.take(6)
   }
 
-  // Media Picker for New Project
-  val instantVideoPicker = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
-  ) { uris: List<Uri> ->
-    if (uris.isNotEmpty()) {
-      viewModel.createProjectWithMedia("Video Project", uris.map { it.toString() }, isVideo = true)
-    }
-  }
-
-  val onStartNewProject: () -> Unit = {
-    if (settings.openEditorDirectlyOnNewProject) {
-      viewModel.createNewProject(
-        name = "New Project",
-        aspectRatio = AspectRatio.RATIO_9_16,
-        resolution = Resolution.RES_1080P,
-        fps = FrameRate.FPS_30,
-        initialMediaClips = emptyList()
-      )
-    } else {
-      instantVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
-    }
-  }
+  // DP-12: shared "start new project" handler (was duplicated here verbatim).
+  val onStartNewProject = rememberStartNewProjectLauncher(viewModel, settings)
 
   Scaffold(
     modifier = modifier.fillMaxSize(),

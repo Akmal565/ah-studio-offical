@@ -40,8 +40,21 @@ val RoseAccent = Color(0xFFF43F5E)
 
 // Text Colors (Crisp White & Light Slate text on dark surfaces)
 val TextPrimary = Color(0xFFF8FAFC) // Crisp white primary text
+// DP-13: canonical muted-slate secondary text color. Several tool panels used to
+// re-declare a private "TextSecondary/TextMuted" per file; MotionTrackingPanel had drifted to
+// 0xFF9BA6B5 while this value was what the production screens render, so the theme value wins
+// and the panel now references this token.
 val TextSecondary = Color(0xFF94A3B8) // Slate secondary text
 val TextTertiary = Color(0xFF64748B) // Muted slate tertiary text
+
+// DP-13: selected-state accents. Two panels reuse the name "SelectedBorder" with DIFFERENT
+// values because the looks are intentional per panel (green selection in the text-template
+// grid vs cyan selection in the text-effects gallery). They are kept as two honestly-named
+// tokens here instead of being merged into one wrong shared value.
+val TemplateGridSelectedFill = Color(0xFF10B981).copy(alpha = 0.22f) // TextTemplateGrid selected-card fill
+val TemplateGridSelectedBorder = Color(0xFF10B981) // TextTemplateGrid selected-card border (green)
+val TextEffectsSelectedBorder = Color(0xFF22D3EE) // TextEffectsGallery selected-card border (Effects-spec cyan)
+val TextEffectsSelectedGlow = Color(0xFF7DD3FC) // TextEffectsGallery selected-card glow
 
 // Track Colors
 val VideoTrackColor = Color(0xFF1E68F6)

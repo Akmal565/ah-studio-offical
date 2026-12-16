@@ -103,12 +103,13 @@ class AudioEngine(private val context: Context) {
    * Starts real microphone voice recording to an AAC/M4A file using MediaRecorder.
    */
   fun startVoiceRecording(onDurationTick: (Long) -> Unit) {
+    var recorder: MediaRecorder? = null
     try {
       val outputDir = File(context.cacheDir, "audio_recordings").apply { if (!exists()) mkdirs() }
       val file = File(outputDir, "voiceover_${System.currentTimeMillis()}.m4a")
       currentRecordingFile = file
 
-      val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         MediaRecorder(context)
       } else {
         @Suppress("DEPRECATION")
@@ -130,6 +131,7 @@ class AudioEngine(private val context: Context) {
       _recordingDurationMs.value = 0L
 
       val startTime = System.currentTimeMillis()
+      val runningRecorder = recorder // immutable snapshot for the meter coroutine
       recordingJob?.cancel()
       recordingJob = scope.launch {
         while (isActive && _isRecording.value) {
@@ -137,7 +139,7 @@ class AudioEngine(private val context: Context) {
           _recordingDurationMs.value = elapsed
           onDurationTick(elapsed)
 
-          val amp = try { recorder.maxAmplitude } catch (e: Exception) { 0 }
+          val amp = try { runningRecorder?.maxAmplitude ?: 0 } catch (e: Exception) { 0 }
           val db = if (amp > 0) (20 * log10(amp / 32767f)).coerceIn(-60f, 0f) else -60f
           _currentDecibels.value = db
           delay(100L)
@@ -146,6 +148,15 @@ class AudioEngine(private val context: Context) {
     } catch (e: Exception) {
       Log.e(tag, "Failed to start real audio recording", e)
       _isRecording.value = false
+      // AU-08: prepare()/start() can throw (permission revoked mid-flow, mic held by another app).
+      // The local recorder was never assigned to mediaRecorder in that path, so without this
+      // release it leaked its native resources and kept the mic busy for every later attempt.
+      try {
+        recorder?.release()
+      } catch (releaseError: Exception) {
+        Log.w(tag, "MediaRecorder release after failed start", releaseError)
+      }
+      currentRecordingFile = null
     }
   }
 

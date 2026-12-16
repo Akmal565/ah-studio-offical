@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.presets.StickerPresetItem
 import com.example.data.presets.StickersCatalog
 import com.example.ui.StudioViewModel
+import com.example.ui.theme.PresetCard
 import kotlinx.coroutines.delay
 
 // Modern Studio Palette (Deep obsidian surface with vibrant emerald/cyan accents)
@@ -298,15 +299,14 @@ private fun StickerCardItem(
     item: StickerPresetItem,
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = CardBg,
-        border = BorderStroke(1.dp, CardBorder),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .testTag("sticker_item_${item.id}")
+    PresetCard(
+        isSelected = false,
+        onClick = onClick,
+        radius = 10.dp,
+        background = CardBg,
+        borderColor = CardBorder,
+        tag = "sticker_item_${item.id}",
+        contentModifier = Modifier.fillMaxWidth(),
     ) {
         if (item.badgeType != null) {
             // Badges display with pill background & icon

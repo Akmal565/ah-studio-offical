@@ -73,6 +73,7 @@ import com.example.engine.text.TextMotionCatalog
 import com.example.engine.text.registry.RegisteredTextTemplate
 import com.example.engine.text.registry.TextTemplateCatalog
 import com.example.ui.StudioViewModel
+import com.example.ui.theme.StudioSliderRow
 import com.example.util.FontManager
 import com.example.util.FontOption
 import java.util.UUID
@@ -723,23 +724,23 @@ private fun CompactSlider(
   tag: String? = null,
   onChange: (Float) -> Unit
 ) {
-  Column {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-      Text(label, color = Color(0xFFCBD5E1), fontSize = 12.sp, modifier = Modifier.weight(1f))
-      Text("${value.toInt()}$unit", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-    }
-    Slider(
-      value = value.coerceIn(range.start, range.endInclusive),
-      onValueChange = onChange,
-      valueRange = range,
-      colors = SliderDefaults.colors(
-        thumbColor = Accent,
-        activeTrackColor = Accent,
-        inactiveTrackColor = Color(0xFF1E3A3A)
-      ),
-      modifier = Modifier.height(28.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier)
-    )
-  }
+  StudioSliderRow(
+    label = label,
+    value = value,
+    range = range,
+    valueText = "${value.toInt()}$unit",
+    onChange = onChange,
+    sliderHeight = 28.dp,
+    accent = Accent,
+    inactiveTrack = Color(0xFF1E3A3A),
+    tag = tag,
+    labelColor = Color(0xFFCBD5E1),
+    labelFontSize = 12.sp,
+    labelFills = true,
+    valueColor = Color.White,
+    valueFontSize = 12.sp,
+    valueFontWeight = FontWeight.SemiBold,
+  )
 }
 
 @Composable

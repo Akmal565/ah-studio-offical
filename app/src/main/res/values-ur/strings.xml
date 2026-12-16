@@ -32,11 +32,7 @@
     <string name="become_creator_desc">دلکش ویڈیو ٹائم لائنز بنائیں اور دنیا بھر میں شیئر کریں۔</string>
     <string name="create_template">+ ٹیمپلیٹ بنائیں</string>
     <string name="creator_level">تخلیق کار کی سطح</string>
-    <string name="creator_rewards">تخلیق کار کے انعامات</string>
     <string name="your_templates">آپ کے ٹیمپلیٹس</string>
-    <string name="published">شائع شدہ</string>
-    <string name="in_review">زیر جائزہ</string>
-    <string name="draft">ڈرافٹ</string>
     <string name="profile">پروفائل</string>
     <string name="account_security">اکاؤنٹ کی حفاظت</string>
     <string name="storage">اسٹوریج</string>

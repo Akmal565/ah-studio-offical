@@ -44,4 +44,39 @@ object TimelineFrameMath {
       String.format(Locale.US, "%02d:%02d:%02d", minutes, seconds, frames)
     }
   }
+
+  /**
+   * `MM:SS.t` decisecond duration readout — the single shared implementation behind the UI's
+   * duration/caption/trim labels (DP-11 consolidation; was hand-duplicated four times).
+   * Negative input clamps to zero so a transiently negative position never renders garbage.
+   */
+  fun formatDurationTenths(timeMs: Long): String {
+    val safe = timeMs.coerceAtLeast(0L)
+    val totalSec = safe / 1000
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    val tenths = (safe % 1000) / 100
+    return String.format(Locale.US, "%02d:%02d.%d", min, sec, tenths)
+  }
+
+  /** `MM:SS` compact duration readout (whole seconds). */
+  fun formatDurationShort(timeMs: Long): String {
+    val totalSec = timeMs / 1000
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return String.format(Locale.US, "%02d:%02d", min, sec)
+  }
+
+  /** Ruler tick label: `MM:SS` from one minute on, `S.Ts` below it (e.g. `3.4s`). */
+  fun formatRulerLabel(timeMs: Long): String {
+    val totalSeconds = timeMs / 1000
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    val millis = timeMs % 1000
+    return if (minutes > 0) {
+      String.format(Locale.US, "%02d:%02d", minutes, seconds)
+    } else {
+      String.format(Locale.US, "%d.%ds", seconds, millis / 100)
+    }
+  }
 }

@@ -114,17 +114,39 @@ class AndroidAudioRecorder(private val context: Context, private val scope: Coro
         val file = File(dir, "rec_${System.currentTimeMillis()}.wav")
         val wav = WavWriter(file, config.sampleRate, config.channels, config.bitDepth == 32)
         val s = RecordingSession(file, config.sampleRate, config.channels)
+        val channelIn = if (config.channels == 1) AF.CHANNEL_IN_MONO else AF.CHANNEL_IN_STEREO
+        val encoding = if (config.bitDepth == 32) AF.ENCODING_PCM_FLOAT else AF.ENCODING_PCM_16BIT
+        // AU-06: init used to happen inside the recording job, AFTER Success was already reported
+        // and the session published. A busy mic, a negative minimum buffer or a SecurityException
+        // then left the session set forever: isRecording() stayed true and every future start
+        // failed with "Recording already active". Init therefore runs synchronously here —
+        // Success is only returned once the hardware actually came up.
+        val minBuf = AudioRecord.getMinBufferSize(config.sampleRate, channelIn, encoding)
+        if (minBuf <= 0) {
+            wav.close(); file.delete()
+            return AudioEngineResult.Failure(AudioEngineError.RECORD_FAILED,
+                "AudioRecord minimum buffer unavailable ($minBuf)")
+        }
+        val record: AudioRecord = try {
+            AudioRecord(MediaRecorder.AudioSource.MIC, config.sampleRate, channelIn, encoding, minBuf * 2)
+        } catch (e: Exception) {
+            wav.close(); file.delete()
+            return AudioEngineResult.Failure(AudioEngineError.RECORD_FAILED,
+                "AudioRecord init failed: ${e.message}")
+        }
+        if (record.state != AudioRecord.STATE_INITIALIZED) {
+            record.release()
+            wav.close(); file.delete()
+            return AudioEngineResult.Failure(AudioEngineError.RECORD_FAILED,
+                "AudioRecord init failed (state=${record.state})")
+        }
         session = s; cancelled.set(false); stopped.set(false)
-        val minBuf = AudioRecord.getMinBufferSize(config.sampleRate,
-            if (config.channels == 1) AF.CHANNEL_IN_MONO else AF.CHANNEL_IN_STEREO,
-            if (config.bitDepth == 32) AF.ENCODING_PCM_FLOAT else AF.ENCODING_PCM_16BIT)
         job = scope.launch(Dispatchers.IO) {
-            val record = AudioRecord(MediaRecorder.AudioSource.MIC, config.sampleRate,
-                if (config.channels == 1) AF.CHANNEL_IN_MONO else AF.CHANNEL_IN_STEREO,
-                if (config.bitDepth == 32) AF.ENCODING_PCM_FLOAT else AF.ENCODING_PCM_16BIT, minBuf * 2)
             try {
-                check(record.state == AudioRecord.STATE_INITIALIZED) { "AudioRecord init failed" }
                 record.startRecording()
+                if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
+                    throw IllegalStateException("AudioRecord failed to start recording")
+                }
                 val chunk = 1024
                 val fbuf = FloatArray(chunk * config.channels)
                 val sbuf = ShortArray(chunk * config.channels)
@@ -139,6 +161,12 @@ class AndroidAudioRecorder(private val context: Context, private val scope: Coro
                     if (pk > s.peak) s.peak = pk
                     synchronized(s) { wav.write(fbuf, n / config.channels); s.framesWritten += n / config.channels }
                 }
+            } catch (t: Throwable) {
+                // Mid-loop failure (device disconnect, write error, scope cancellation): the
+                // session must be torn down, otherwise isRecording() reports a recording that no
+                // longer exists. Logged, not swallowed.
+                android.util.Log.w("AndroidAudioRecorder", "Recording aborted", t)
+                session = null
             } finally {
                 try { record.stop() } catch (_: Exception) {}
                 record.release()
@@ -150,8 +178,16 @@ class AndroidAudioRecorder(private val context: Context, private val scope: Coro
 
     fun pause() { session?.paused = true }
     fun resume() { session?.paused = false }
-    suspend fun cancel() { cancelled.set(true); job?.join(); session = null; sessionFile()?.delete() }
-    private fun sessionFile(): File? = session?.file
+
+    suspend fun cancel() {
+        cancelled.set(true); job?.join()
+        // AU-09: the file must be captured BEFORE the session is nulled — the old order read
+        // session?.file after session = null, so the delete was always a no-op and every aborted
+        // recording accumulated in cacheDir/recordings.
+        val file = session?.file
+        session = null
+        file?.delete()
+    }
 
     suspend fun finish(): AudioEngineResult<RecordingSession> {
         val s = session ?: return AudioEngineResult.Failure(AudioEngineError.RECORD_FAILED, "No active recording")

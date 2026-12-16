@@ -15,6 +15,7 @@ import com.example.domain.model.Timeline
 import com.example.domain.model.VideoClip
 import com.example.domain.model.VideoAdjustments
 import com.example.engine.composition.ColorFilterGenerator
+import com.example.engine.composition.gpu.GlslNoiseLib
 
 /**
  * Supported ML-inspired and artistic style transfer effects running via hardware-accelerated OpenGL shaders.
@@ -584,14 +585,12 @@ uniform float uIntensity;
 uniform float uTime;
 varying vec2 vTexSamplingCoord;
 
-float rand(vec2 co) {
-  return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
-}
+${GlslNoiseLib.RAND_VEC2_FN}
 
 void main() {
   vec2 uv = clamp(vTexSamplingCoord, 0.0, 1.0);
   float sliceY = floor(uv.y * 32.0);
-  float sliceNoise = fract(sin(dot(vec2(sliceY, floor(uTime * 14.0)), vec2(12.9898, 78.233))) * 43758.5453);
+  float sliceNoise = rand(vec2(sliceY, floor(uTime * 14.0)));
   float glitchShift = 0.0;
   if (sliceNoise > 0.62) {
     glitchShift = (sliceNoise - 0.62) * 0.18 * uIntensity;

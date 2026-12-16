@@ -202,8 +202,7 @@ object FirebaseTemplateManager {
         "audioTitle" to (timeline.audioClips.firstOrNull()?.title ?: "Original Audio"),
         "thumbnailGradientStart" to gradientStart,
         "thumbnailGradientEnd" to gradientEnd,
-        "iconEmoji" to iconEmoji,
-        "isPro" to false
+        "iconEmoji" to iconEmoji
       )
 
       // Create the local VideoTemplate object and inject into StateFlow immediately
@@ -292,7 +291,6 @@ object FirebaseTemplateManager {
     val createdAt = (data["createdAt"] as? Number)?.toLong() ?: System.currentTimeMillis()
     val timelineJson = data["timelineJson"] as? String ?: ""
     val iconEmoji = data["iconEmoji"] as? String ?: "🎬"
-    val isPro = (data["isPro"] as? Boolean) ?: false
 
     val aspectRatio = when (aspectRatioStr) {
       "9:16" -> AspectRatio.RATIO_9_16
@@ -368,7 +366,6 @@ object FirebaseTemplateManager {
       mediaPlaceholders = mediaPlaceholders,
       textPlaceholders = textPlaceholders,
       audioTitle = (data["audioTitle"] as? String) ?: "Soundtrack",
-      isPro = isPro,
       savedTimeline = parsedTimeline,
       creatorId = creatorId,
       creatorName = creatorName,

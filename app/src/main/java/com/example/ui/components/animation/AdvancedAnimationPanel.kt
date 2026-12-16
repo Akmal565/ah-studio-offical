@@ -35,6 +35,7 @@ import com.example.engine.KeyframeInterpolator
 import com.example.engine.SelectedTrackElement
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.*
+import com.example.ui.theme.StudioSliderRow
 import kotlin.math.abs
 
 /**
@@ -622,19 +623,19 @@ private fun AdvKfSlider(
     displayScale: Float = 1f,
     onValue: (Float) -> Unit
 ) {
-    Column {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, fontSize = 9.sp, color = TextSecondary)
-            Text(String.format(format, value * displayScale), fontSize = 9.sp, color = AccentCyan)
-        }
-        Slider(
-            value = value.coerceIn(rangeStart, rangeEnd),
-            onValueChange = onValue,
-            valueRange = rangeStart..rangeEnd,
-            colors = SliderDefaults.colors(thumbColor = AccentCyan, activeTrackColor = AccentCyan),
-            modifier = Modifier.height(14.dp)
-        )
-    }
+    StudioSliderRow(
+        label = label,
+        value = value,
+        range = rangeStart..rangeEnd,
+        valueText = String.format(format, value * displayScale),
+        onChange = onValue,
+        sliderHeight = 14.dp,
+        accent = AccentCyan,
+        labelColor = TextSecondary,
+        labelFontSize = 9.sp,
+        valueColor = AccentCyan,
+        valueFontSize = 9.sp,
+    )
 }
 
 // -------------------------------------------------------------------------------------------------
@@ -995,25 +996,24 @@ private fun Adv3DAnimationsTabContent(
 
 @Composable
 private fun Animation3DNoneCard(isSelected: Boolean, onClick: () -> Unit) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (isSelected) AdvCardBgSelected else AdvCardBg,
-        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) AccentCyan else Color.White.copy(alpha = 0.08f)),
-        modifier = Modifier
-            .height(74.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .testTag("card_3d_none")
+    PresetCard(
+        isSelected = isSelected,
+        onClick = onClick,
+        modifier = Modifier.height(74.dp),
+        radius = 8.dp,
+        background = AdvCardBg,
+        selectedBackground = AdvCardBgSelected,
+        borderColor = Color.White.copy(alpha = 0.08f),
+        selectedBorderColor = AccentCyan,
+        borderWidth = 1.dp,
+        selectedBorderWidth = 1.5.dp,
+        tag = "card_3d_none",
+        contentModifier = Modifier.fillMaxSize().padding(4.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Icon(Icons.Default.Block, contentDescription = null, tint = TextTertiary, modifier = Modifier.size(18.dp))
-            Spacer(modifier = Modifier.height(3.dp))
-            Text("None", fontSize = 10.sp, color = if (isSelected) AccentCyan else TextPrimary, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
-        }
+        Icon(Icons.Default.Block, contentDescription = null, tint = TextTertiary, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.height(3.dp))
+        Text("None", fontSize = 10.sp, color = if (isSelected) AccentCyan else TextPrimary, fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium, maxLines = 1)
     }
 }
 
@@ -1024,37 +1024,36 @@ private fun Animation3DPresetCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (isSelected) AdvCardBgSelected else AdvCardBg,
-        border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) AccentCyan else Color.White.copy(alpha = 0.08f)),
-        modifier = Modifier
-            .height(74.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .testTag("card_3d_${presetKey.replace("_", "-")}")
+    PresetCard(
+        isSelected = isSelected,
+        onClick = onClick,
+        modifier = Modifier.height(74.dp),
+        radius = 8.dp,
+        background = AdvCardBg,
+        selectedBackground = AdvCardBgSelected,
+        borderColor = Color.White.copy(alpha = 0.08f),
+        selectedBorderColor = AccentCyan,
+        borderWidth = 1.dp,
+        selectedBorderWidth = 1.5.dp,
+        tag = "card_3d_${presetKey.replace("_", "-")}",
+        contentModifier = Modifier.fillMaxSize().padding(4.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            ThreeDAnimThumbnail(
-                presetKey = presetKey,
-                accent = if (isSelected) AccentCyan else SkyBlueLight,
-                modifier = Modifier.size(34.dp)
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = label,
-                fontSize = 9.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) AccentCyan else TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
-        }
+        ThreeDAnimThumbnail(
+            presetKey = presetKey,
+            accent = if (isSelected) AccentCyan else SkyBlueLight,
+            modifier = Modifier.size(34.dp)
+        )
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = label,
+            fontSize = 9.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = if (isSelected) AccentCyan else TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

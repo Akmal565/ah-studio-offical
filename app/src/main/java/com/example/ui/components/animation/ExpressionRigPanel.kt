@@ -36,6 +36,8 @@ import com.example.engine.motion.BodyMotionState
 import com.example.engine.motion.RigFocus
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.SkyBlue
+import com.example.ui.theme.StudioSliderLayout
+import com.example.ui.theme.StudioSliderRow
 import kotlin.math.roundToInt
 
 // Styling (mirrors the sibling animation panels; one accent marks every active item).
@@ -466,37 +468,28 @@ private fun ErToggleChip(
 
 @Composable
 private fun ErSlider(label: String, value: Int, enabled: Boolean, onChange: (Int) -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            label,
-            fontSize = 10.sp,
-            color = ErTextPrimary,
-            modifier = Modifier.width(62.dp)
-        )
-        Slider(
-            value = value.toFloat(),
-            onValueChange = { onChange(it.roundToInt()) },
-            valueRange = 0f..100f,
-            enabled = enabled,
-            colors = SliderDefaults.colors(
-                thumbColor = ErAccent,
-                activeTrackColor = ErAccent,
-                inactiveTrackColor = ErBorder
-            ),
-            modifier = Modifier.weight(1f).height(26.dp).testTag("exprig_slider_${label.lowercase()}")
-        )
-        Text(
-            "$value",
-            fontSize = 10.sp,
-            fontWeight = FontWeight.Bold,
-            color = ErTextSecondary,
-            textAlign = TextAlign.End,
-            modifier = Modifier.width(30.dp)
-        )
-    }
+    StudioSliderRow(
+        label = label,
+        value = value.toFloat(),
+        range = 0f..100f,
+        valueText = "$value",
+        onChange = { onChange(it.roundToInt()) },
+        layout = StudioSliderLayout.LABEL_LEADING,
+        enabled = enabled,
+        sliderHeight = 26.dp,
+        accent = ErAccent,
+        inactiveTrack = ErBorder,
+        tag = "exprig_slider_${label.lowercase()}",
+        labelColor = ErTextPrimary,
+        labelFontSize = 10.sp,
+        labelWidth = 62.dp,
+        rowMinHeight = 36.dp,
+        valueColor = ErTextSecondary,
+        valueFontSize = 10.sp,
+        valueFontWeight = FontWeight.Bold,
+        valueWidth = 30.dp,
+        valueTextAlign = TextAlign.End,
+    )
 }
 
 @Composable

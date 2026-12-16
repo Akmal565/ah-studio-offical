@@ -41,7 +41,6 @@ class EngineMemoryManager private constructor(context: Context) : ComponentCallb
 
   val bitmapPool = RenderBitmapPool(maxPoolSizeBytes = 160 * 1024 * 1024L) // 160MB cap
   val texturePool = GlTexturePool()
-  val framebufferPool = GlFramebufferPool()
   val directBufferPool = DirectBufferPool()
   val renderFrameCache = RenderFrameCache(maxCacheSizeMb = 64)
 
@@ -68,7 +67,6 @@ class EngineMemoryManager private constructor(context: Context) : ComponentCallb
     val targetBitmapBytes = if (forceFullFlush) 0L else 32 * 1024 * 1024L
     bitmapPool.trimToSize(targetBitmapBytes)
     texturePool.trim()
-    framebufferPool.trim()
     renderFrameCache.clear()
     if (forceFullFlush) {
       directBufferPool.clear()
@@ -152,34 +150,6 @@ class GlTexturePool {
       val arr = toDelete.toIntArray()
       GLES20.glDeleteTextures(arr.size, arr, 0)
       Log.d(tag, "Freed ${toDelete.size} pooled GL textures")
-    }
-  }
-}
-
-/**
- * Reusable Framebuffer Pool for Offscreen Multi-Pass Shaders.
- */
-class GlFramebufferPool {
-  private val pool = ConcurrentLinkedQueue<com.example.engine.composition.gpu.GlFramebuffer>()
-
-  fun acquire(width: Int, height: Int): com.example.engine.composition.gpu.GlFramebuffer {
-    val fbo = pool.poll() ?: com.example.engine.composition.gpu.GlFramebuffer()
-    fbo.setup(width, height)
-    return fbo
-  }
-
-  fun release(fbo: com.example.engine.composition.gpu.GlFramebuffer?) {
-    if (fbo == null) return
-    if (pool.size < 12) {
-      pool.offer(fbo)
-    } else {
-      fbo.release()
-    }
-  }
-
-  fun trim() {
-    while (pool.isNotEmpty()) {
-      pool.poll()?.release()
     }
   }
 }

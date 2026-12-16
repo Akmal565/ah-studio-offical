@@ -1,4 +1,18 @@
 import java.io.File
+
+// XC-12: release signing inputs. The upload keystore is either provided via KEYSTORE_PATH (CI)
+// or lives at <root>/my-upload-key.jks; STORE_PASSWORD must be set alongside it.
+val releaseKeystoreFile = file(System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks")
+val releaseKeystorePresent = releaseKeystoreFile.exists() && !System.getenv("STORE_PASSWORD").isNullOrBlank()
+
+// XC-15: x86_64 is an emulator-only ABI (CI runs connectedDebugAndroidTest on an API 30 x86_64
+// emulator). Shipping it inside release artifacts roughly doubles the native payload
+// (libah_engine + libah_whisper per ABI). Any invocation that requests a release artifact
+// (assembleRelease / bundleRelease / etc.) therefore builds arm64-v8a + armeabi-v7a only;
+// debug and test builds keep x86_64 so emulator testing is unaffected.
+val releaseArtifactRequested = gradle.startParameter.taskNames.any { it.contains("release", ignoreCase = true) }
+val targetAbis = listOf("arm64-v8a", "armeabi-v7a") + if (releaseArtifactRequested) emptyList() else listOf("x86_64")
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
@@ -46,11 +60,12 @@ android {
     applicationId = "com.aistudio.videostudio.hkmqzp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 1
-    versionName = "1.0"
+    versionCode = 2
+    versionName = "1.1.0"
 
     ndk {
-      abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+      // XC-15: see targetAbis above — x86_64 only when no release artifact is requested.
+      abiFilters += targetAbis
     }
     externalNativeBuild {
       cmake {
@@ -91,8 +106,11 @@ android {
       isMinifyEnabled = true
       isShrinkResources = true
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      val releaseKeystore = file(System.getenv("KEYSTORE_PATH") ?: "${rootDir}/my-upload-key.jks")
-      signingConfig = if (releaseKeystore.exists() && System.getenv("STORE_PASSWORD") != null) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+      // XC-12: this used to silently sign "release" with the DEBUG key whenever the upload
+      // keystore was missing — shipping debug-signed artifacts whose provenance is unverifiable.
+      // A release build now either uses the real upload key or stays unsigned, and any release
+      // packaging task fails fast with a clear error (see the guard below the android block).
+      signingConfig = if (releaseKeystorePresent) signingConfigs.getByName("release") else null
     }
     debug { }
   }
@@ -110,8 +128,13 @@ android {
     arg("room.schemaLocation", "$projectDir/schemas")
   }
   lint {
+    // XC-17: lint used to be fully muted (abortOnError=false + checkReleaseBuilds=false).
+    // Pragmatic re-enable: builds still never fail on lint findings (abortOnError=false,
+    // no warnings-as-errors) but the default check set actually runs and reports —
+    // `lintDebug` (already part of the CI postpatch workflow) produces full reports and
+    // release builds run the fatal-only "vital" checks again instead of silently skipping them.
     abortOnError = false
-    checkReleaseBuilds = false
+    warningsAsErrors = false
   }
   testOptions {
     // AndroidX Test Orchestrator: each instrumented test runs in its OWN instrumentation
@@ -165,6 +188,26 @@ android {
   }
 }
 
+// XC-12: fail fast when a release artifact is requested without the upload keystore, instead
+// of silently producing a debug-signed (or unsigned) "release". Debug builds are unaffected:
+// this guard only fires on release packaging/bundling tasks.
+if (!releaseKeystorePresent) {
+  tasks.matching { task ->
+    task.name.startsWith("packageRelease") ||
+      task.name.startsWith("assembleRelease") ||
+      task.name.startsWith("bundleRelease")
+  }.configureEach {
+    doFirst {
+      throw GradleException(
+        "XC-12: release keystore not found at '$releaseKeystoreFile' (or STORE_PASSWORD unset). " +
+          "Provide KEYSTORE_PATH, STORE_PASSWORD and KEY_PASSWORD — or place the keystore at " +
+          "${rootDir}/my-upload-key.jks — to sign release builds. Refusing to produce an " +
+          "unidentifiable (unsigned/debug-signed) release artifact."
+      )
+    }
+  }
+}
+
 // Configure the Secrets Gradle Plugin to use .env and .env.example files
 // to match the convention used in Web projects.
 secrets {
@@ -211,7 +254,6 @@ dependencies {
   // model above. Used as an automatic fallback by SubjectMaskWorker.
   implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
   implementation(libs.coil.compose)
-  implementation(libs.converter.moshi)
 
   // Authentication & Credential Manager dependencies (Google sign-in via Credential Manager,
   // accounts stored locally in Room — no Firebase backend)
@@ -222,10 +264,11 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
-  implementation(libs.logging.interceptor)
+  // XC-17: logging-interceptor, retrofit and converter-moshi removed — zero source references
+  // (okhttp3 is used directly by GeminiAIProvider; Moshi by TimelineSerializer; nothing
+  // imports retrofit2 or okhttp3.logging.HttpLoggingInterceptor anywhere).
   implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
-  implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)

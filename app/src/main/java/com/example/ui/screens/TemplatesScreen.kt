@@ -280,24 +280,7 @@ private fun TemplateGridCard(
         }
       }
 
-      // Pro Tag
-      if (template.isPro) {
-        Box(
-          modifier = Modifier
-            .align(Alignment.TopStart)
-            .padding(6.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFFEAB308))
-            .padding(horizontal = 5.dp, vertical = 2.dp)
-        ) {
-          Text(
-            text = "PRO",
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.Black
-          )
-        }
-      }
+      // PRO tag removed (FK-11): no tier system exists — see HomeScreen note.
 
       // Bottom Info Gradient Overlay
       Column(

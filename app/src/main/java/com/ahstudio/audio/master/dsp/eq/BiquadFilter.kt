@@ -84,13 +84,23 @@ open class BiquadFilter(private var type: BiquadType = BiquadType.PEAKING) : Aud
                 BiquadType.NOTCH -> { b0 = 1.0; b1 = -2 * cw; b2 = 1.0; a0 = 1 + alpha; a1 = -2 * cw; a2 = 1 - alpha }
                 BiquadType.PEAKING -> { b0 = 1 + alpha * A; b1 = -2 * cw; b2 = 1 - alpha * A; a0 = 1 + alpha / A; a1 = -2 * cw; a2 = 1 - alpha / A }
                 BiquadType.LOW_SHELF -> {
-                    val al = sw / 2.0 * sqrt((A + 1 / A) * 2.0)
+                    // RBJ cookbook shelf: alpha = sin(w0)/2 * sqrt((A + 1/A)*(1/S - 1) + 2).
+                    // The shelf-slope S is derived from this filter's Q exactly the way
+                    // BiquadSection (the effects-chain biquad) does it: substituting the shelf's
+                    // 2*sqrt(A)*alpha term gives sqrt((A + 1/A)*(1/S - 1) + 2) == 1/Q, i.e.
+                    // al = sin(w0)/(2Q). At the default Q = 1/sqrt(2) that IS the cookbook's
+                    // S = 1 shelf: al = sin(w0)/2*sqrt(2). The previous sqrt((A + 1/A)*2) grew
+                    // with A (2.06 vs the correct 1.41 at +6 dB) and widened every non-zero
+                    // shelf's transition band — including the K-weighting +4 dB shelf used by
+                    // AudioMeters' LoudnessMeter.
+                    val al = sw / (2.0 * q.coerceIn(0.05f, 20f))
                     b0 = A * ((A + 1) - (A - 1) * cw + 2 * sA * al); b1 = 2 * A * ((A - 1) - (A + 1) * cw)
                     b2 = A * ((A + 1) - (A - 1) * cw - 2 * sA * al)
                     a0 = (A + 1) + (A - 1) * cw + 2 * sA * al; a1 = -2 * ((A - 1) + (A + 1) * cw); a2 = (A + 1) + (A - 1) * cw - 2 * sA * al
                 }
                 BiquadType.HIGH_SHELF -> {
-                    val al = sw / 2.0 * sqrt((A + 1 / A) * 2.0)
+                    // Same RBJ shelf alpha as LOW_SHELF (see the derivation above).
+                    val al = sw / (2.0 * q.coerceIn(0.05f, 20f))
                     b0 = A * ((A + 1) + (A - 1) * cw + 2 * sA * al); b1 = -2 * A * ((A - 1) + (A + 1) * cw)
                     b2 = A * ((A + 1) + (A - 1) * cw - 2 * sA * al)
                     a0 = (A + 1) - (A - 1) * cw + 2 * sA * al; a1 = 2 * ((A - 1) - (A + 1) * cw); a2 = (A + 1) - (A - 1) * cw - 2 * sA * al

@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.theme.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.unit.Dp
+import com.example.engine.timeline.TimelineFrameMath
 
 fun BorderStroke.copy(width: Dp = this.width, brush: Brush = this.brush): BorderStroke = BorderStroke(width, brush)
 
@@ -188,17 +189,10 @@ fun StudioCard(
   }
 }
 
-fun formatDuration(ms: Long): String {
-  val totalSec = ms / 1000
-  val min = totalSec / 60
-  val sec = totalSec % 60
-  val tenths = (ms % 1000) / 100
-  return String.format("%02d:%02d.%d", min, sec, tenths)
-}
+/**
+ * Shared UI re-exports: the logic lives only in [TimelineFrameMath] (single source, DP-11).
+ * EditorScreen and other panels import these names, so they stay as thin delegates.
+ */
+fun formatDuration(ms: Long): String = TimelineFrameMath.formatDurationTenths(ms)
 
-fun formatDurationShort(ms: Long): String {
-  val totalSec = ms / 1000
-  val min = totalSec / 60
-  val sec = totalSec % 60
-  return String.format("%02d:%02d", min, sec)
-}
+fun formatDurationShort(ms: Long): String = TimelineFrameMath.formatDurationShort(ms)

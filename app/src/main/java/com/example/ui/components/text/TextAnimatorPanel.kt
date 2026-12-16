@@ -47,6 +47,7 @@ import com.example.domain.model.TextAnimatorSpec
 import com.example.domain.model.TextClip
 import com.example.engine.text.animator.TextAnimatorEngine
 import com.example.engine.text.animator.TextAnimatorRecipes
+import com.example.ui.theme.StudioSliderRow
 
 private val Accent = Color(0xFF10B981)
 private val AccentSoft = Color(0xFF34D399)
@@ -321,26 +322,21 @@ private fun ParamSlider(
   tag: String? = null,
   onChange: (Float) -> Unit
 ) {
-  Column {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-      Text(label, color = Color(0xFFCBD5E1), fontSize = 11.sp, modifier = Modifier.weight(1f))
-      Text(
-        text = String.format("%.${decimals}f", value) + unit,
-        color = Color.White,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.SemiBold
-      )
-    }
-    Slider(
-      value = value.coerceIn(range.start, range.endInclusive),
-      onValueChange = onChange,
-      valueRange = range,
-      colors = SliderDefaults.colors(
-        thumbColor = Accent,
-        activeTrackColor = Accent,
-        inactiveTrackColor = Color(0xFF1E3A3A)
-      ),
-      modifier = Modifier.height(28.dp).then(if (tag != null) Modifier.testTag(tag) else Modifier)
-    )
-  }
+  StudioSliderRow(
+    label = label,
+    value = value,
+    range = range,
+    valueText = String.format("%.${decimals}f", value) + unit,
+    onChange = onChange,
+    sliderHeight = 28.dp,
+    accent = Accent,
+    inactiveTrack = Color(0xFF1E3A3A),
+    tag = tag,
+    labelColor = Color(0xFFCBD5E1),
+    labelFontSize = 11.sp,
+    labelFills = true,
+    valueColor = Color.White,
+    valueFontSize = 11.sp,
+    valueFontWeight = FontWeight.SemiBold,
+  )
 }

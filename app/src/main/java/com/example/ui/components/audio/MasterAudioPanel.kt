@@ -24,6 +24,8 @@ import com.ahstudio.audio.master.integration.MasterAudioRenderer
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.StudioDark
+import com.example.ui.theme.StudioSliderLayout
+import com.example.ui.theme.StudioSliderRow
 import kotlin.math.roundToInt
 
 private val LocalMasterEditEnabled = staticCompositionLocalOf { false }
@@ -167,11 +169,22 @@ private fun LabeledSlider(
   label: String, value: Float, range: ClosedFloatingPointRange<Float>, display: String,
   onChange: (Float) -> Unit,
 ) {
-  Row(verticalAlignment = Alignment.CenterVertically) {
-    Text(label, color = Color.LightGray, fontSize = 11.sp, modifier = Modifier.width(64.dp))
-    Slider(value = value.coerceIn(range), onValueChange = onChange, enabled = LocalMasterEditEnabled.current, valueRange = range, modifier = Modifier.weight(1f).height(28.dp))
-    Text(display, color = CyanAccent, fontSize = 11.sp, modifier = Modifier.width(58.dp))
-  }
+  StudioSliderRow(
+    label = label,
+    value = value,
+    range = range,
+    valueText = display,
+    onChange = onChange,
+    layout = StudioSliderLayout.LABEL_LEADING,
+    enabled = LocalMasterEditEnabled.current,
+    sliderHeight = 28.dp,
+    labelColor = Color.LightGray,
+    labelFontSize = 11.sp,
+    labelWidth = 64.dp,
+    valueColor = CyanAccent,
+    valueFontSize = 11.sp,
+    valueWidth = 58.dp,
+  )
 }
 
 @Composable

@@ -107,6 +107,12 @@ private:
     GpuRenderStats stats_;
     float projection_[16]{};
     GLuint lastProgram_ = 0, lastTexture_ = 0;
+    // EX-07: the bind cache is keyed on (texture id, target). The same numeric texture name can be
+    // bound to GL_TEXTURE_EXTERNAL_OES for one layer and GL_TEXTURE_2D for the next (a deleted
+    // decoder OES name reused by an image upload), and applyEffectPass binds the composition target
+    // on GL_TEXTURE_2D without going through drawTexture - caching the id alone skipped a bind the
+    // unit actually needed (GL_INVALID_OPERATION / black layer).
+    GLenum lastTextureTarget_ = 0;
 };
 
 } // namespace ah_engine

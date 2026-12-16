@@ -32,11 +32,7 @@
     <string name="become_creator_desc">صمم جداول زمنية مميزة وشاركها مع صناع المحتوى حول العالم.</string>
     <string name="create_template">+ إنشاء قالب</string>
     <string name="creator_level">مستوى صانع المحتوى</string>
-    <string name="creator_rewards">مكافآت صانع المحتوى</string>
     <string name="your_templates">قوالبك</string>
-    <string name="published">منشورة</string>
-    <string name="in_review">قيد المراجعة</string>
-    <string name="draft">مسودة</string>
     <string name="profile">الملف الشخصي</string>
     <string name="account_security">أمان الحساب</string>
     <string name="storage">مساحة التخزين</string>

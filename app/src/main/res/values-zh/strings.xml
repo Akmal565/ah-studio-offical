@@ -32,11 +32,7 @@
     <string name="become_creator_desc">创作精彩视频时间线并与全球创作者分享。</string>
     <string name="create_template">+ 创建模版</string>
     <string name="creator_level">创作者等级</string>
-    <string name="creator_rewards">创作者收益与奖励</string>
     <string name="your_templates">我的模版</string>
-    <string name="published">已发布</string>
-    <string name="in_review">审核中</string>
-    <string name="draft">草稿</string>
     <string name="profile">个人资料</string>
     <string name="account_security">账号安全</string>
     <string name="storage">存储空间</string>

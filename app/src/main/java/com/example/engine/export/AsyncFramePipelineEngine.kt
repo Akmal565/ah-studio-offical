@@ -311,6 +311,14 @@ class AsyncFramePipelineEngine(private val context: Context) {
   private val userCancelled = AtomicBoolean(false)
   private val exportRunning = AtomicBoolean(false)
   private val cleanupPending = AtomicBoolean(false)
+  /**
+   * EX-08: bounded-stage workers abandoned inside a vendor call (MediaCodec/MediaMuxer call that
+   * never returned) whose codec/muxer slot is still occupied. The stage's abandon handler releases
+   * the resources of recoverable abandons (decrementing this back); a stage wedged BEFORE any
+   * resource existed keeps its count. [ABANDONED_STAGE_WORKER_LIMIT] unreclaimed slots make the
+   * next export fail fast instead of cascading into device codec refusals.
+   */
+  private val abandonedStageWorkers = AtomicInteger(0)
   /** True once the current attempt has produced a validated output file (reset at attempt start). */
   @Volatile private var attemptSucceeded = false
   @Volatile private var currentStop: AtomicBoolean? = null
@@ -536,6 +544,19 @@ class AsyncFramePipelineEngine(private val context: Context) {
     try {
       if (cleanupPending.get()) {
         throw ExportPipelineException("Previous GPU export cleanup is still pending; wait or restart the editor.", retryable = false)
+      }
+      // EX-08: bounded stages that timed out wedged their worker inside a vendor call. The abandon
+      // handlers released the codec/muxer of every recoverable abandonment; the ones wedged before
+      // any resource existed keep a codec-service slot until process exit. Once the device has
+      // accumulated too many of those, fail fast with the honest fix (restart) instead of letting
+      // the next export die in a cascade of MediaCodec resource refusals.
+      val stuckWorkers = abandonedStageWorkers.get()
+      if (stuckWorkers >= ABANDONED_STAGE_WORKER_LIMIT) {
+        throw ExportPipelineException(
+          "$stuckWorkers earlier exports left codecs stuck inside the device's codec service. " +
+            "Restart the editor to release them before exporting again.",
+          retryable = false
+        )
       }
       // Set once the attempt has produced a validated file. Lets the finally block tell a
       // "teardown was slow" apart from a real failure without throwing out of the finally block
@@ -876,8 +897,14 @@ class AsyncFramePipelineEngine(private val context: Context) {
   /**
    * Configure a surface-input encoder at exactly [plan.width] x [plan.height].
    * Tries hardware then software, with and without profile/level — never a smaller resolution.
+   *
+   * @param onCodecCreated EX-08: invoked the moment each candidate codec exists (before configure),
+   *   so a bounded stage that times out can release the codec its abandoned worker wedged inside.
    */
-  private fun openVideoEncoder(plan: EncoderPlan): OpenedEncoder {
+  private fun openVideoEncoder(
+    plan: EncoderPlan,
+    onCodecCreated: ((MediaCodec) -> Unit)? = null
+  ): OpenedEncoder {
     require(plan.width % 16 == 0 && plan.height % 16 == 0) { "Surface encoder size must be 16-aligned: ${plan.width}x${plan.height}" }
     val candidates = decoderManager.listExportEncoderCandidates(plan.mime, plan.width, plan.height, requireSurface = true)
       .ifEmpty { listOf(DecoderManager.EncoderCandidate("", plan.mime, hardware = true)) }
@@ -890,6 +917,7 @@ class AsyncFramePipelineEngine(private val context: Context) {
         } else {
           MediaCodec.createEncoderByType(plan.mime)
         }
+        onCodecCreated?.invoke(codec)
         val hardware = !candidate.name.lowercase().let {
           it.contains("google") || it.contains("android") || it.contains("software") || it.startsWith("c2.android.")
         } && candidate.hardware
@@ -941,15 +969,23 @@ class AsyncFramePipelineEngine(private val context: Context) {
    *
    * The step therefore runs on its own thread and the export thread waits with a deadline. On
    * timeout the attempt is abandoned with a message naming the step, tag and codec - the user gets
-   * an error and can retry, instead of a frozen ring. The abandoned worker is deliberately left
-   * alone (interrupting a MediaCodec call is not supported): it keeps one codec instance until the
-   * process exits, which is why a timeout is never retried ([ExportPipelineException.retryable] is
-   * false).
+   * an error and can retry, instead of a frozen ring. EX-08: the abandoned worker is no longer left
+   * holding its codec/muxer forever. [onAbandoned] runs on a dedicated reaper thread (after a short
+   * grace) and releases exactly what the stage may have created; a successful release frees the
+   * device's codec/muxer slot again. Stages whose worker wedged before any resource existed still
+   * leave one slot occupied until process exit - those count in [abandonedStageWorkers], and
+   * [ABANDONED_STAGE_WORKER_LIMIT] of them make the next export fail fast with a "restart the
+   * editor" message (which is also why a timeout is never retried,
+   * [ExportPipelineException.retryable] is false).
+   *
+   * @param onAbandoned invoked ONCE on the reaper thread when the stage times out; returns true when
+   *   it actually released resources (only then does the abandonment stop counting as leaked).
    */
   private fun <T> runBoundedStage(
     label: String,
     timeoutMs: Long,
     stalled: () -> ExportPipelineException?,
+    onAbandoned: (() -> Boolean)? = null,
     block: () -> T
   ): T {
     val executor = Executors.newSingleThreadExecutor { runnable ->
@@ -965,7 +1001,43 @@ class AsyncFramePipelineEngine(private val context: Context) {
           stalled()?.let { throw it }
           checkUserCancelled()
           if (System.currentTimeMillis() > deadlineAt) {
-            future.cancel(true)
+            // Only a stage that is STILL running is abandoned. If cancel() returns false the block
+            // completed inside the last poll window, so there is no wedged worker to account for.
+            if (future.cancel(true)) {
+              abandonedStageWorkers.incrementAndGet()
+              Log.w(
+                tag,
+                "Bounded stage '$label' timed out after ${timeoutMs / 1000}s; its worker is " +
+                  "abandoned inside the vendor call"
+              )
+              // Cross-thread release is the documented way to unblock a call parked inside the
+              // codec service (the AttemptWatchdog already stops the encoder cross-thread for the
+              // same reason). A short grace lets the worker finish naturally if it was merely slow.
+              onAbandoned?.let { releaseAbandoned ->
+                Thread({
+                  try {
+                    Thread.sleep(ABANDONED_STAGE_RELEASE_GRACE_MS)
+                    val released = runCatching { releaseAbandoned() }
+                      .getOrElse {
+                        Log.e(tag, "Releasing the abandoned '$label' worker's resources failed", it)
+                        false
+                      }
+                    if (released) {
+                      abandonedStageWorkers.decrementAndGet()
+                      Log.i(tag, "The abandoned '$label' worker's codec/muxer resources were released")
+                    } else {
+                      Log.e(
+                        tag,
+                        "The abandoned '$label' worker holds no releasable resource; its codec-service " +
+                          "slot stays occupied until the process exits"
+                      )
+                    }
+                  } catch (_: InterruptedException) {
+                    // Process teardown interrupted the reaper; the abandonment stays counted.
+                  }
+                }, "AH-AbandonedStage-Reaper").apply { isDaemon = true }.start()
+              }
+            }
             throw ExportPipelineException(
               "The export is stuck in '$label': the device did not answer within " +
                 "${timeoutMs / 1000}s. The project is untouched, so it can be retried after " +
@@ -978,6 +1050,29 @@ class AsyncFramePipelineEngine(private val context: Context) {
     } catch (e: java.util.concurrent.ExecutionException) {
       throw (e.cause ?: e)
     } finally {
+      // EX-08: the poll loop can also exit while the worker is still inside the vendor call on a
+      // NON-timeout path (user cancellation, or a stall verdict thrown from [stalled]). Cancel the
+      // worker and run the same abandon release as the timeout path, or it would keep the codec /
+      // muxer it holds with nobody releasing it. A stage that already completed is left untouched.
+      if (!future.isDone && future.cancel(true)) {
+        abandonedStageWorkers.incrementAndGet()
+        Log.w(tag, "Bounded stage '$label' was abandoned before it finished (cancel/abort); releasing its resources")
+        onAbandoned?.let { releaseAbandoned ->
+          Thread({
+            try {
+              Thread.sleep(ABANDONED_STAGE_RELEASE_GRACE_MS)
+              val released = runCatching { releaseAbandoned() }
+                .getOrElse {
+                  Log.e(tag, "Releasing the abandoned '$label' worker's resources failed", it)
+                  false
+                }
+              if (released) abandonedStageWorkers.decrementAndGet()
+            } catch (_: InterruptedException) {
+              // Process teardown interrupted the reaper; the abandonment stays counted.
+            }
+          }, "AH-AbandonedStage-Reaper").apply { isDaemon = true }.start()
+        }
+      }
       executor.shutdown()
     }
   }
@@ -1270,11 +1365,25 @@ class AsyncFramePipelineEngine(private val context: Context) {
 
       // 2. Video encoder (surface input). Size is always the plan size — never silently 720p.
       enterPhase(ExportPhase.OPENING_ENCODER)
+      // EX-08: publish each codec the moment it exists, so a timed-out encoder-open stage can
+      // release the codec its abandoned worker wedged inside configure/createInputSurface.
+      var abandonedVideoCodec: MediaCodec? = null
       val opened = runBoundedStage(
         label = "opening the video encoder (${plan.width}x${plan.height} ${plan.mime})",
         timeoutMs = phaseBudget(ExportPhase.OPENING_ENCODER).hardMs,
-        stalled = { stallFailure }
-      ) { openVideoEncoder(plan) }
+        stalled = { stallFailure },
+        onAbandoned = {
+          val codec = abandonedVideoCodec
+          if (codec == null) {
+            false
+          } else {
+            Log.w(tag, "Releasing the video codec an abandoned encoder-open worker left behind (${codec.name})")
+            val released = runCatching { codec.release() }.isSuccess
+            abandonedVideoCodec = null
+            released
+          }
+        }
+      ) { openVideoEncoder(plan) { abandonedVideoCodec = it } }
       videoEncoderRef = opened.codec
       val videoEncoder: MediaCodec = opened.codec
       val surface: Surface = opened.inputSurface
@@ -1397,7 +1506,21 @@ class AsyncFramePipelineEngine(private val context: Context) {
           audioEncoder = runBoundedStage(
             label = "starting the ${if (isWebM) "Opus" else "AAC"} audio encoder",
             timeoutMs = phaseBudget(ExportPhase.OPENING_AUDIO_ENCODER).hardMs,
-            stalled = { stallFailure }
+            stalled = { stallFailure },
+            onAbandoned = {
+              // EX-08: audioEncoderRef is published inside the block the moment the codec exists, so
+              // the abandonment is always recoverable - release it here (which also unblocks the
+              // wedged configure/start call) and let the attempt teardown skip the released codec.
+              val codec = audioEncoderRef
+              if (codec == null) {
+                false
+              } else {
+                Log.w(tag, "Releasing the audio codec an abandoned encoder-open worker left behind (${codec.name})")
+                val released = runCatching { codec.release() }.isSuccess
+                if (released) audioEncoderRef = null
+                released
+              }
+            }
           ) {
             MediaCodec.createEncoderByType(audioMime).also {
               audioEncoderRef = it
@@ -1433,11 +1556,27 @@ class AsyncFramePipelineEngine(private val context: Context) {
         MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4
       }
       val muxerLabel = if (isWebM) "WebM" else "MP4"
+      // EX-08: publish the muxer as soon as its constructor returns, so a timed-out muxer stage can
+      // release the file descriptor its abandoned worker holds (the constructor itself wedges inside
+      // the media framework on some devices - before that point nothing can be released, and the
+      // abandonment stays counted for the fail-fast limit).
+      var abandonedMuxer: MediaMuxer? = null
       val localMuxer = runBoundedStage(
         label = "creating the $muxerLabel muxer",
         timeoutMs = phaseBudget(ExportPhase.OPENING_MUXER).hardMs,
-        stalled = { stallFailure }
-      ) { MediaMuxer(outputFile.absolutePath, muxerFormat) }
+        stalled = { stallFailure },
+        onAbandoned = {
+          val muxer = abandonedMuxer
+          if (muxer == null) {
+            false
+          } else {
+            Log.w(tag, "Releasing the MediaMuxer an abandoned muxer-open worker left behind")
+            val released = runCatching { muxer.release() }.isSuccess
+            abandonedMuxer = null
+            released
+          }
+        }
+      ) { MediaMuxer(outputFile.absolutePath, muxerFormat).also { abandonedMuxer = it } }
       val coordinator = MuxerCoordinator(localMuxer, aenc != null, videoMime = plan.mime)
       muxerCoordinator = coordinator
       coordinator.setOrientationHint(ExportOrientationPolicy.MUXER_ORIENTATION_HINT_DEGREES)
@@ -1445,11 +1584,38 @@ class AsyncFramePipelineEngine(private val context: Context) {
       runBoundedStage(
         label = "starting the video encoder",
         timeoutMs = phaseBudget(ExportPhase.OPENING_MUXER).hardMs,
-        stalled = { stallFailure }
+        stalled = { stallFailure },
+        onAbandoned = {
+          // EX-08: a start() that never answers leaves the whole codec instance wedged in the
+          // encoder service. release() from this reaper thread is what unblocks the call and frees
+          // the slot; the attempt teardown then skips the codec (ref nulled) but still releases its
+          // input surface. No consumer exists yet - the drain thread is created after this stage.
+          val codec = videoEncoderRef
+          if (codec == null) {
+            false
+          } else {
+            Log.w(tag, "Releasing the video codec an abandoned encoder-start worker left behind (${codec.name})")
+            val released = runCatching { codec.release() }.isSuccess
+            if (released) videoEncoderRef = null
+            released
+          }
+        }
       ) { videoEncoder.start() }
 
       // 6. Drain thread: the ONLY consumer of encoder output (video + audio) -> muxer.
       val drainDone = CountDownLatch(1)
+      // EX-06: AAC/Opus encoder priming ("encoder delay") compensation, measured from the codec
+      // itself. An AAC-LC encoder buffers one AAC frame (1024 samples = ~21.3 ms at 48 kHz) before
+      // it can emit the first output frame (MDCT lookahead; Opus adds its own ~6.5 ms pre-skip), and
+      // the encoders that stamp that first buffer with the input PTS CURRENTLY being consumed write
+      // a track whose decoded audio starts ~21 ms AFTER the video even though the first sample fed
+      // carried PTS 0. The first non-config audio output buffer's own PTS is exactly that shift, so
+      // it is measured once per attempt and subtracted from every audio sample written to the
+      // muxer. A codec that already aligns timestamps (first output PTS 0) needs no shift, so the
+      // compensation is a no-op there - same encoded bytes, same track for PCM/WAV paths (they never
+      // pass through a compressed-audio encoder).
+      var audioPrimingShiftUs = 0L
+      var audioPrimingMeasured = false
       // Encoded video the muxer may hold in memory while it waits for the audio track (~12s of
       // 16Mbps output) before the drain throttles the encoder itself. Hard-capped far below the
       // coordinator's abort limit, so the overlap can never balloon memory.
@@ -1564,6 +1730,32 @@ class AsyncFramePipelineEngine(private val context: Context) {
                     if ((aInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && aInfo.size > 0) {
                       val out = aenc.getOutputBuffer(aIndex)
                         ?: throw IllegalStateException("Audio encoder returned a null output buffer")
+                      // EX-06: measure the encoder priming once, on the first decodable audio buffer.
+                      if (!audioPrimingMeasured) {
+                        audioPrimingMeasured = true
+                        val firstOutputPtsUs = aInfo.presentationTimeUs
+                        if (firstOutputPtsUs in 1..MAX_AUDIO_PRIMING_SHIFT_US) {
+                          audioPrimingShiftUs = firstOutputPtsUs
+                          Log.i(
+                            tag,
+                            "Audio encoder priming delay ${firstOutputPtsUs}us compensated " +
+                              "(${firstOutputPtsUs * audioSampleRate / 1_000_000L} samples at ${audioSampleRate}Hz)"
+                          )
+                        } else if (firstOutputPtsUs > MAX_AUDIO_PRIMING_SHIFT_US) {
+                          // Not a priming-shaped offset (AAC frame is ~21 ms, Opus ~6.5 ms); shifting
+                          // a larger timestamp would invent an alignment this measurement cannot
+                          // prove. Left untouched on purpose and logged.
+                          Log.w(
+                            tag,
+                            "First audio output PTS ${firstOutputPtsUs}us is larger than any known " +
+                              "encoder priming delay; timestamps left uncompensated"
+                          )
+                        }
+                      }
+                      if (audioPrimingShiftUs > 0L) {
+                        aInfo.presentationTimeUs =
+                          (aInfo.presentationTimeUs - audioPrimingShiftUs).coerceAtLeast(0L)
+                      }
                       coordinator.writeAudioSample(out, aInfo)
                     }
                   } finally {
@@ -1826,6 +2018,10 @@ class AsyncFramePipelineEngine(private val context: Context) {
       }
 
       /** One ladder attempt: the opened decoder, or why the attempt failed. */
+      // EX-08: the decoder currently being opened (set before its codec configure, cleared as soon
+      // as init returns either way), so a timed-out pre-open stage can release the codec its
+      // abandoned worker wedged inside.
+      var openingDecoder: HardwareClipDecoder? = null
       fun attemptDecoder(clip: VideoClip, preferHardware: Boolean): Pair<HardwareClipDecoder?, String?> {
         val candidate = HardwareClipDecoder(
           context = context,
@@ -1834,8 +2030,10 @@ class AsyncFramePipelineEngine(private val context: Context) {
           decoderHandler = decoderHandler,
           decoderManager = decoderManager,
           preferHardware = preferHardware
-        )
-        if (candidate.init()) return candidate to null
+        ).also { openingDecoder = it }
+        val openedOk = candidate.init()
+        openingDecoder = null
+        if (openedOk) return candidate to null
         val failure = candidate.lastError
           ?: "the decoder for '${clip.name}' could not be opened (${clip.uri})"
         candidate.release()
@@ -1945,7 +2143,20 @@ class AsyncFramePipelineEngine(private val context: Context) {
         runBoundedStage(
           label = "opening the first clip decoder ('${firstVideoClip.name.ifBlank { "clip" }}')",
           timeoutMs = phaseBudget(ExportPhase.OPENING_MUXER).hardMs,
-          stalled = { stallFailure }
+          stalled = { stallFailure },
+          onAbandoned = {
+            val candidate = openingDecoder
+            if (candidate == null || decoders.values.any { it === candidate }) {
+              // Nothing in flight, or it was fully opened and is owned by the decoder map (the
+              // attempt teardown releases the map's decoders).
+              false
+            } else {
+              Log.w(tag, "Releasing the clip decoder an abandoned pre-roll worker left behind ('${candidate.clip.name}')")
+              val released = runCatching { candidate.release() }.isSuccess
+              openingDecoder = null
+              released
+            }
+          }
         ) {
           getOrCreateDecoder(firstVideoClip, setOf(firstVideoClip.id), emptySet())
         }
@@ -2843,6 +3054,30 @@ class AsyncFramePipelineEngine(private val context: Context) {
      * provider is not something the export can succeed at.
      */
     private const val IMAGE_LOAD_DEADLINE_MS = 20_000L
+
+    /**
+     * EX-06: upper bound of the priming ("encoder delay") offset this pipeline compensates in the
+     * muxed audio timestamps. One AAC frame at 48 kHz is 1024 samples ≈ 21.3 ms; two frames ≈ 42.7 ms
+     * on encoders with double lookahead; Opus pre-skip ≈ 6.5 ms. Anything beyond this window is not a
+     * priming-shaped offset and must not be "corrected" by a timestamp guess (see the drain thread).
+     */
+    private const val MAX_AUDIO_PRIMING_SHIFT_US = 50_000L
+
+    /**
+     * EX-08: how many bounded stages may be abandoned mid-vendor-call before the engine refuses to
+     * start another export. An abandonment whose resources could be released by the abandon handler
+     * is decremented again (nothing stays leaked); a stage wedged BEFORE any resource was created
+     * (e.g. inside MediaCodec.createByCodecName) keeps its count - that codec/service slot is held
+     * until the process exits, and enough of them make the device refuse new codecs.
+     */
+    private const val ABANDONED_STAGE_WORKER_LIMIT = 3
+
+    /**
+     * EX-08: grace between abandoning a timed-out bounded stage and releasing what its worker may
+     * hold. Long enough that a worker that was merely slow (not wedged) finishes its own cleanup
+     * first; short enough that the codec/muxer slot is freed well before the user can retry.
+     */
+    private const val ABANDONED_STAGE_RELEASE_GRACE_MS = 2_000L
   }
 
   private fun fetchFallbackBitmap(

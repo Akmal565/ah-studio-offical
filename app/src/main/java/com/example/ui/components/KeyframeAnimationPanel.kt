@@ -82,6 +82,7 @@ import com.example.ui.theme.PurpleAccent
 import com.example.ui.theme.RedAccent
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioDarkBg
+import com.example.ui.theme.StudioSliderRow
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioSurfaceVariant
 import com.example.ui.theme.TextPrimary
@@ -1058,38 +1059,24 @@ private fun KeyframeSliderRow(
   onValueChange: (Float) -> Unit,
   onReset: () -> Unit
 ) {
-  Column(modifier = Modifier.fillMaxWidth()) {
-    Row(
-      modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.SpaceBetween,
-      verticalAlignment = Alignment.CenterVertically
-    ) {
-      Text(label, style = MaterialTheme.typography.bodySmall.copy(color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium))
-      Row(verticalAlignment = Alignment.CenterVertically) {
-        val displayVal = value * displayMultiplier
-        Text(
-          text = String.format(Locale.US, format, displayVal),
-          style = MaterialTheme.typography.bodySmall.copy(color = CyanAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        IconButton(onClick = onReset, modifier = Modifier.size(20.dp)) {
-          Icon(Icons.Default.Refresh, contentDescription = "Reset", tint = TextTertiary, modifier = Modifier.size(12.dp))
-        }
+  StudioSliderRow(
+    label = label,
+    value = value,
+    range = range,
+    valueText = String.format(Locale.US, format, value * displayMultiplier),
+    onChange = onValueChange,
+    sliderHeight = 24.dp,
+    accent = CyanAccent,
+    inactiveTrack = StudioBorder,
+    labelStyle = MaterialTheme.typography.bodySmall.copy(color = TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium),
+    valueStyle = MaterialTheme.typography.bodySmall.copy(color = CyanAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold),
+    headerTrailing = {
+      Spacer(modifier = Modifier.width(4.dp))
+      IconButton(onClick = onReset, modifier = Modifier.size(20.dp)) {
+        Icon(Icons.Default.Refresh, contentDescription = "Reset", tint = TextTertiary, modifier = Modifier.size(12.dp))
       }
-    }
-
-    Slider(
-      value = value.coerceIn(range.start, range.endInclusive),
-      onValueChange = onValueChange,
-      valueRange = range,
-      colors = SliderDefaults.colors(
-        thumbColor = CyanAccent,
-        activeTrackColor = CyanAccent,
-        inactiveTrackColor = StudioBorder
-      ),
-      modifier = Modifier.height(24.dp)
-    )
-  }
+    },
+  )
 }
 
 @Composable

@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="cache" path="." />
+    <!-- XC-09: the exported-videos library backing files now live in filesDir/exports
+         (non-purgeable, unlike the cacheDir export temp the records previously pointed at).
+         The Open / Share actions grant a FileProvider URI for those files - without this
+         entry getUriForFile throws IllegalArgumentException for the new backing location. -->
+    <files-path name="exports" path="exports/" />
     <!-- Export redesign: exports are saved to the PUBLIC gallery folder (GalleryMediaSaver ->
          Movies/VideoStudio). The Open / Share actions grant a FileProvider URI for that public
          file - without this entry getUriForFile threw IllegalArgumentException and the share
-         silently degraded into a success toast. The old files-path exports/ entry is gone:
-         nothing has written to filesDir/exports since the redesign. -->
+         silently degraded into a success toast. -->
     <external-path name="gallery_movies" path="Movies/VideoStudio" />
 </paths>

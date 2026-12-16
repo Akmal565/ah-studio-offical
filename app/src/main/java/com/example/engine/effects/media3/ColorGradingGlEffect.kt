@@ -10,6 +10,7 @@ import androidx.media3.effect.GlEffect
 import androidx.media3.effect.GlShaderProgram
 import com.example.domain.model.FilterSettings
 import com.example.domain.model.VideoAdjustments
+import com.example.engine.composition.gpu.GlslNoiseLib
 import com.example.engine.effects.ColorLookModel
 
 /**
@@ -170,9 +171,7 @@ uniform mat4 uColorMatrix;
 uniform vec4 uColorOffset;
 uniform int uUseColorMatrix;
 
-float rand(vec2 co) {
-  return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
-}
+${GlslNoiseLib.RAND_VEC2_FN}
 
 void main() {
   vec2 uv = clamp(vTexSamplingCoord, 0.0, 1.0);

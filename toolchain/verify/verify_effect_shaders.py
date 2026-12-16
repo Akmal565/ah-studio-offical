@@ -52,9 +52,81 @@ def read(path):
 TRIPLE = re.compile(r'"""(.*?)"""', re.S)
 
 
+# -------------------------------------------------------------------------------
+# DP-14: shared GLSL noise/hash library (GlslNoiseLib.kt).
+#
+# Kotlin shader strings inject the canonical rand() snippet via
+# ${GlslNoiseLib.RAND_VEC2_FN}; static analysis and glslang compilation must see
+# the ASSEMBLED shader, so interpolations of that constant are expanded below.
+# -------------------------------------------------------------------------------
+
+GLSL_NOISE_LIB = "com/example/engine/composition/gpu/GlslNoiseLib.kt"
+_NOISE_CONST_CACHE = None
+
+
+def _glsl_noise_const():
+    try:
+        src = read(GLSL_NOISE_LIB)
+    except OSError:
+        return None
+    m = re.search(r'const val RAND_VEC2_FN: String = """(.*?)"""', src, re.S)
+    return m.group(1) if m else None
+
+
+def expand_shared_glsl(literal):
+    """Expand ${GlslNoiseLib.RAND_VEC2_FN} so validators see the assembled shader."""
+    global _NOISE_CONST_CACHE
+    if "GlslNoiseLib" not in literal:
+        return literal
+    if _NOISE_CONST_CACHE is None:
+        _NOISE_CONST_CACHE = _glsl_noise_const()
+        check("GlslNoiseLib: RAND_VEC2_FN const present", _NOISE_CONST_CACHE is not None)
+        if _NOISE_CONST_CACHE is None:
+            _NOISE_CONST_CACHE = ""
+    return literal.replace("${GlslNoiseLib.RAND_VEC2_FN}", _NOISE_CONST_CACHE)
+
+
 def kotlin_string_literals(src):
-    """All triple-quoted literal contents in a Kotlin file."""
-    return TRIPLE.findall(src)
+    """All triple-quoted literal contents in a Kotlin file, with shared GLSL expanded."""
+    return [expand_shared_glsl(lit) for lit in TRIPLE.findall(src)]
+
+
+def check_noise_constant_parity():
+    """DP-14: the GLSL hash/noise constant pair must stay byte-identical everywhere it
+    appears (Kotlin shader builders must inject the shared GlslNoiseLib snippet; the native
+    engine keeps exactly one copy since C++ cannot reference a Kotlin constant)."""
+    pair = "vec2(12.9898, 78.233)"
+    scale = "43758.5453"
+    lib = read(GLSL_NOISE_LIB)
+    check("GlslNoiseLib: canonical hash pair declared once", lib.count(pair) == 1,
+          f"count={lib.count(pair)}")
+    check("GlslNoiseLib: canonical hash scale declared once", lib.count(scale) == 1,
+          f"count={lib.count(scale)}")
+    hand_copies = []
+    for root, _dirs, files in os.walk(MAIN):
+        for fn in files:
+            if not fn.endswith((".kt", ".java")):
+                continue
+            path = os.path.join(root, fn)
+            if path.endswith("GlslNoiseLib.kt"):
+                continue
+            with open(path, "r", encoding="utf-8") as f:
+                text = f.read()
+            if pair in text:
+                hand_copies.append(os.path.relpath(path, MAIN))
+    check("DP-14: no hand-copied hash pair outside GlslNoiseLib (Kotlin)", not hand_copies,
+          ", ".join(hand_copies))
+    native_path = os.path.join(REPO, "app", "src", "main", "cpp", "render",
+                               "NextGenGpuCompositionEngine.cpp")
+    try:
+        with open(native_path, "r", encoding="utf-8") as f:
+            native = f.read()
+    except OSError:
+        native = ""
+    check("DP-14: native engine hash pair present exactly once",
+          native.count(pair) == 1, f"count={native.count(pair)}")
+    check("DP-14: native engine hash scale present exactly once",
+          native.count(scale) == 1, f"count={native.count(scale)}")
 
 
 def strip_kotlin_comments(s):
@@ -510,6 +582,7 @@ def main():
 
     validate_retouch_shaders()
     check_retouch_mask_contract()
+    check_noise_constant_parity()
 
     print()
     print("=" * 78)

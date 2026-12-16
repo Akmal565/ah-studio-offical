@@ -247,7 +247,9 @@ fun ArEffectSelectorPanel(
                         userScrollEnabled = false,
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        items(filteredItems) { item ->
+                        // XC-18: stable item key — matches the other content grids so state
+                        // survives catalog updates/recompositions.
+                        items(filteredItems, key = { it.id }) { item ->
                             val isSelected = activeArFilter?.id == item.id
                             Surface(
                                 shape = RoundedCornerShape(10.dp),

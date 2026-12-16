@@ -87,11 +87,11 @@ enum class VoiceEffect(val displayName: String) {
   GIANT("Low Giant / Titan"),
   ELF("Tiny Pixie / Elf"),
   MEGAPHONE("Megaphone Bullhorn"),
-  AUTOTUNE("AutoTune Melodic"),
-  CHIPTUNE("8-Bit Chiptune"),
+  AUTOTUNE("Bright Vocal Lift"),
+  CHIPTUNE("8-Bit Crush"),
   VOCODER("Cyberpunk Vocoder"),
-  SPEECH_TO_SONG("Speech to Song"),
-  DISCO("Disco Harmonizer"),
+  SPEECH_TO_SONG("Vocal Tone Enhancer"),
+  DISCO("Disco Chorus"),
   RADIO("Vintage AM Radio"),
   CARTOON("Cartoon Character")
 }

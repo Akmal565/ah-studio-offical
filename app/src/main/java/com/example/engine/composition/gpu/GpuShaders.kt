@@ -218,10 +218,8 @@ object GpuShaders {
       uniform float uMaskOpacity;  // 0f to 1f
       uniform int uMaskInverted;   // 0 or 1
       
-      // Pseudo random generator for grain
-      float rand(vec2 co) {
-        return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
-      }
+      // Pseudo random generator for grain (shared GLSL noise library, DP-14)
+      ${GlslNoiseLib.RAND_VEC2_FN}
       
       void main() {
         vec2 clampedCoord = clamp(vTextureCoord, 0.0, 1.0);
@@ -488,7 +486,7 @@ object GpuShaders {
     """
   }
 
-  const val TRANSITION_FRAGMENT_SHADER = """
+  val TRANSITION_FRAGMENT_SHADER = """
     precision highp float;
     varying vec2 vTextureCoord;
     uniform sampler2D uTextureFrom;
@@ -496,9 +494,7 @@ object GpuShaders {
     uniform float uProgress;
     uniform int uType; // 0=FADE, 1=DISSOLVE, 2=WIPE, 3=SLIDE_LEFT, 4=SLIDE_RIGHT, 5=ZOOM_IN, 6=ZOOM_OUT, 7=SPIN, 8=BLUR, 9=FLASH, 10=GLITCH
     
-    float rand(vec2 co) {
-      return fract(sin(dot(co.xy, vec2(12.9898, 78.233))) * 43758.5453);
-    }
+    ${GlslNoiseLib.RAND_VEC2_FN}
     
     void main() {
       vec2 p = vTextureCoord;
@@ -681,6 +677,8 @@ object GpuShaders {
     uniform float uTime;      // elapsed time in seconds
     uniform vec2 uTexelSize;  // 1.0 / (width, height)
 
+    ${GlslNoiseLib.RAND_VEC2_FN}
+
     void main() {
       vec2 uv = vTextureCoord;
       float intensity = clamp(uIntensity, 0.0, 1.0);
@@ -804,7 +802,7 @@ object GpuShaders {
       
       if (uEffectType == $EFFECT_GLITCH) {
         float sliceY = floor(uv.y * 32.0);
-        float sliceNoise = fract(sin(dot(vec2(sliceY, floor(uTime * 14.0)), vec2(12.9898, 78.233))) * 43758.5453);
+        float sliceNoise = rand(vec2(sliceY, floor(uTime * 14.0)));
         float glitchShift = 0.0;
         if (sliceNoise > 0.62) {
           glitchShift = (sliceNoise - 0.62) * 0.18 * intensity;
@@ -912,7 +910,7 @@ object GpuShaders {
 
       if (uEffectType == $EFFECT_NOISE) {
         vec4 col = texture2D(uTexture, uv);
-        float n = fract(sin(dot(uv + vec2(fract(uTime * 17.0), fract(uTime * 23.0)), vec2(12.9898, 78.233))) * 43758.5453);
+        float n = rand(uv + vec2(fract(uTime * 17.0), fract(uTime * 23.0)));
         vec3 noisy = mix(col.rgb, col.rgb + (vec3(n) - 0.5) * 0.35, intensity);
         gl_FragColor = vec4(clamp(noisy, 0.0, 1.0), col.a);
         return;
@@ -928,7 +926,7 @@ object GpuShaders {
 
       if (uEffectType == $EFFECT_VHS) {
         float scanY = floor(uv.y * 120.0);
-        float tapeNoise = fract(sin(dot(vec2(scanY, floor(uTime * 8.0)), vec2(12.9898, 78.233))) * 43758.5453);
+        float tapeNoise = rand(vec2(scanY, floor(uTime * 8.0)));
         float shift = (tapeNoise > 0.85) ? (tapeNoise - 0.85) * 0.05 * intensity : 0.0;
         vec2 vUv = clamp(uv + vec2(shift, 0.0), 0.0, 1.0);
         float r = texture2D(uTexture, clamp(vUv + vec2(0.008 * intensity, 0.0), 0.0, 1.0)).r;

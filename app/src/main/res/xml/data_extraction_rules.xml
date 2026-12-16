@@ -1,19 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
-   See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
+   XC-11: real data-extraction rules (cloud backup + device transfer for API 31+).
+   The Room database `ah_video_studio.db` stores plaintext OAuth tokens
+   (idToken / refreshToken / accessToken) and the `ah_local_auth` shared-prefs
+   file stores local password-credential records — both must never be extracted
+   to cloud backup or transferred device-to-device. Everything else still backs up.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="database" path="ah_video_studio.db" />
+        <exclude domain="database" path="ah_video_studio.db-wal" />
+        <exclude domain="database" path="ah_video_studio.db-shm" />
+        <exclude domain="database" path="ah_video_studio.db-journal" />
+        <exclude domain="sharedpref" path="ah_local_auth.xml" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="database" path="ah_video_studio.db" />
+        <exclude domain="database" path="ah_video_studio.db-wal" />
+        <exclude domain="database" path="ah_video_studio.db-shm" />
+        <exclude domain="database" path="ah_video_studio.db-journal" />
+        <exclude domain="sharedpref" path="ah_local_auth.xml" />
     </device-transfer>
-    -->
 </data-extraction-rules>

@@ -39,7 +39,6 @@ data class VideoTemplate(
   val mediaPlaceholders: List<MediaPlaceholder> = emptyList(),
   val textPlaceholders: List<TextPlaceholder> = emptyList(),
   val audioTitle: String = "Soundtrack",
-  val isPro: Boolean = false,
   val savedTimeline: Timeline? = null,
   val creatorId: String = "system_official",
   val creatorName: String = "AH Studio",

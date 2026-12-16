@@ -637,46 +637,43 @@ private fun AnimationThumbnailCard(
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = if (isSelected) CardBgSelected else CardBg,
-        border = BorderStroke(
-            width = if (isSelected) 1.5.dp else 1.dp,
-            color = if (isSelected) SkyBlue else Color.White.copy(alpha = 0.08f)
-        ),
+    PresetCard(
+        isSelected = isSelected,
+        onClick = onClick,
         modifier = Modifier
-            .height(72.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
-            .testTag("anim_card_${label.replace(" ", "_").lowercase()}")
+            .height(72.dp),
+        radius = 8.dp,
+        background = CardBg,
+        selectedBackground = CardBgSelected,
+        borderColor = Color.White.copy(alpha = 0.08f),
+        selectedBorderColor = SkyBlue,
+        borderWidth = 1.dp,
+        selectedBorderWidth = 1.5.dp,
+        tag = "anim_card_${label.replace(" ", "_").lowercase()}",
+        contentModifier = Modifier
+            .fillMaxSize()
+            .padding(4.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxSize()
-                .padding(4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .size(28.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(if (isSelected) SkyBlue.copy(alpha = 0.25f) else Color(0xFF0F1B2C)),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(if (isSelected) SkyBlue.copy(alpha = 0.25f) else Color(0xFF0F1B2C)),
-                contentAlignment = Alignment.Center
-            ) {
-                content()
-            }
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                color = if (isSelected) SkyBlue else TextPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            content()
         }
+        Spacer(modifier = Modifier.height(3.dp))
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+            color = if (isSelected) SkyBlue else TextPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

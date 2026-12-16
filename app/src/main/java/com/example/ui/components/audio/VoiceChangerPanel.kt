@@ -46,7 +46,7 @@ fun VoiceChangerPanel(
   val prefs = remember { context.getSharedPreferences("voice_changer_prefs", Context.MODE_PRIVATE) }
 
   var searchQuery by remember { mutableStateOf("") }
-  val categories = listOf("Voice Filters", "Voice Characters", "Speech to Song", "Favourite")
+  val categories = listOf("Voice Filters", "Voice Characters", "Voice FX Presets", "Favourite")
   var selectedCategory by remember { mutableStateOf("Voice Filters") }
   var selectedEffect by remember { mutableStateOf(currentSelectedEffect) }
 
@@ -75,7 +75,7 @@ fun VoiceChangerPanel(
       when (selectedCategory) {
         "Voice Filters" -> VoiceChangerCatalog.FILTERS
         "Voice Characters" -> VoiceChangerCatalog.CHARACTERS
-        "Speech to Song" -> VoiceChangerCatalog.SPEECH_TO_SONG
+        "Voice FX Presets" -> VoiceChangerCatalog.VOICE_FX_PRESETS
         "Favourite" -> all.filter { favoriteIds.contains(it.id) }
         else -> VoiceChangerCatalog.FILTERS
       }
@@ -177,7 +177,7 @@ fun VoiceChangerPanel(
         val count = when (cat) {
           "Voice Filters" -> VoiceChangerCatalog.FILTERS.size
           "Voice Characters" -> VoiceChangerCatalog.CHARACTERS.size
-          "Speech to Song" -> VoiceChangerCatalog.SPEECH_TO_SONG.size
+          "Voice FX Presets" -> VoiceChangerCatalog.VOICE_FX_PRESETS.size
           "Favourite" -> favoriteIds.size
           else -> 0
         }

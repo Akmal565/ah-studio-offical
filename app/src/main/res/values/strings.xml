@@ -33,11 +33,7 @@
     <string name="become_creator_desc">Design engaging video timelines and publish them for thousands of creators worldwide.</string>
     <string name="create_template">+ Create Template</string>
     <string name="creator_level">Creator Level</string>
-    <string name="creator_rewards">Creator Rewards</string>
     <string name="your_templates">Your Templates</string>
-    <string name="published">Published</string>
-    <string name="in_review">In Review</string>
-    <string name="draft">Draft</string>
     <string name="profile">Profile</string>
     <string name="account_security">Account Security</string>
     <string name="storage">Storage</string>

@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.domain.model.Timeline
+import com.example.engine.timeline.TimelineFrameMath
 import com.example.ui.theme.*
 
 @Composable
@@ -202,7 +203,7 @@ fun AccurateTimecodeRuler(
         )
 
         if (isMajor) {
-          val label = formatTimecodeRuler(tickTimeMs)
+          val label = TimelineFrameMath.formatRulerLabel(tickTimeMs)
           drawContext.canvas.nativeCanvas.drawText(
             label,
             x + 4f,
@@ -225,16 +226,4 @@ fun AccurateTimecodeRuler(
 
 private fun msToFrameIndex(ms: Long, fps: Int): Long {
   return (ms * fps / 1000L).coerceAtLeast(0L)
-}
-
-private fun formatTimecodeRuler(ms: Long): String {
-  val totalSeconds = ms / 1000
-  val minutes = totalSeconds / 60
-  val seconds = totalSeconds % 60
-  val millis = ms % 1000
-  return if (minutes > 0) {
-    String.format("%02d:%02d", minutes, seconds)
-  } else {
-    String.format("%d.%ds", seconds, millis / 100)
-  }
 }

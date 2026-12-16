@@ -42,5 +42,9 @@ class LimiterProcessor : AudioDspProcessor {
     }
     override fun reset() { for (d in delay) java.util.Arrays.fill(d, 0f); gain = 1f; pos = 0 }
     override fun setParam(key: String, value: Float) { when (key) {
-        "ceiling" -> ceilingDb = value; "lookahead" -> lookaheadMs = value; "release" -> releaseMs = value } }
+        // AU-11: ceilLin was computed only in prepare(), so a live setParam('ceiling') caller kept
+        // limiting against the stale ceiling until the next prepare(). The registry path is
+        // unaffected: it calls prepare() after setParam and recomputes exactly this value.
+        "ceiling" -> { ceilingDb = value; ceilLin = dbToLin(ceilingDb) }
+        "lookahead" -> lookaheadMs = value; "release" -> releaseMs = value } }
 }

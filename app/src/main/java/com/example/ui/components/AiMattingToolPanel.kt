@@ -34,6 +34,7 @@ import com.example.engine.ai.cutout.CutoutStatus
 import com.example.engine.ai.cutout.SubjectCutoutRegistry
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.*
+import com.example.ui.theme.StudioSliderRow
 import kotlinx.coroutines.launch
 
 /**
@@ -560,41 +561,57 @@ private fun CutoutSlider(
   hint: String? = null,
   onChange: (Float) -> Unit
 ) {
-  Column(modifier = Modifier.fillMaxWidth()) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-      Text(label, fontSize = 12.sp, color = TextSecondary)
-      Text("${(value * 100).toInt()}%", fontSize = 12.sp, color = TextSecondary)
-    }
-    Slider(
+  if (hint == null) {
+    StudioSliderRow(
+      label = label,
       value = value,
-      onValueChange = onChange,
-      valueRange = 0f..1f,
-      modifier = Modifier.testTag(tag),
-      colors = SliderDefaults.colors(thumbColor = StudioPrimary, activeTrackColor = StudioPrimary)
+      range = 0f..1f,
+      valueText = "${(value * 100).toInt()}%",
+      onChange = onChange,
+      modifier = Modifier.fillMaxWidth(),
+      tag = tag,
+      accent = StudioPrimary,
+      labelColor = TextSecondary,
+      labelFontSize = 12.sp,
+      valueColor = TextSecondary,
+      valueFontSize = 12.sp,
     )
-    if (hint != null) Text(hint, fontSize = 10.sp, color = TextSecondary.copy(alpha = 0.75f))
+  } else {
+    StudioSliderRow(
+      label = label,
+      value = value,
+      range = 0f..1f,
+      valueText = "${(value * 100).toInt()}%",
+      onChange = onChange,
+      modifier = Modifier.fillMaxWidth(),
+      tag = tag,
+      accent = StudioPrimary,
+      labelColor = TextSecondary,
+      labelFontSize = 12.sp,
+      valueColor = TextSecondary,
+      valueFontSize = 12.sp,
+      footer = { Text(hint, fontSize = 10.sp, color = TextSecondary.copy(alpha = 0.75f)) },
+    )
   }
 }
 
 /** -1..1 control shown as a centred slider (contract on the left, expand on the right). */
 @Composable
 private fun SignedCutoutSlider(label: String, value: Float, tag: String, onChange: (Float) -> Unit) {
-  Column(modifier = Modifier.fillMaxWidth()) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-      Text(label, fontSize = 12.sp, color = TextSecondary)
-      Text(
-        if (value >= 0f) "+${(value * 100).toInt()}" else "${(value * 100).toInt()}",
-        fontSize = 12.sp, color = TextSecondary
-      )
-    }
-    Slider(
-      value = value,
-      onValueChange = onChange,
-      valueRange = -1f..1f,
-      modifier = Modifier.testTag(tag),
-      colors = SliderDefaults.colors(thumbColor = StudioPrimary, activeTrackColor = StudioPrimary)
-    )
-  }
+  StudioSliderRow(
+    label = label,
+    value = value,
+    range = -1f..1f,
+    valueText = if (value >= 0f) "+${(value * 100).toInt()}" else "${(value * 100).toInt()}",
+    onChange = onChange,
+    modifier = Modifier.fillMaxWidth(),
+    tag = tag,
+    accent = StudioPrimary,
+    labelColor = TextSecondary,
+    labelFontSize = 12.sp,
+    valueColor = TextSecondary,
+    valueFontSize = 12.sp,
+  )
 }
 
 /** A control on its own range (zoom, rotation) with a readable readout. */
@@ -606,22 +623,20 @@ private fun ScaledCutoutSlider(
   tag: String,
   onChange: (Float) -> Unit
 ) {
-  Column(modifier = Modifier.fillMaxWidth()) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-      Text(label, fontSize = 12.sp, color = TextSecondary)
-      Text(
-        if (range.endInclusive > 10f) "${value.toInt()}°" else "${(value * 100).toInt()}%",
-        fontSize = 12.sp, color = TextSecondary
-      )
-    }
-    Slider(
-      value = value.coerceIn(range.start, range.endInclusive),
-      onValueChange = onChange,
-      valueRange = range,
-      modifier = Modifier.testTag(tag),
-      colors = SliderDefaults.colors(thumbColor = StudioPrimary, activeTrackColor = StudioPrimary)
-    )
-  }
+  StudioSliderRow(
+    label = label,
+    value = value,
+    range = range,
+    valueText = if (range.endInclusive > 10f) "${value.toInt()}°" else "${(value * 100).toInt()}%",
+    onChange = onChange,
+    modifier = Modifier.fillMaxWidth(),
+    tag = tag,
+    accent = StudioPrimary,
+    labelColor = TextSecondary,
+    labelFontSize = 12.sp,
+    valueColor = TextSecondary,
+    valueFontSize = 12.sp,
+  )
 }
 
 /** A row of real colour choices: the selected one is written into the clip's params. */

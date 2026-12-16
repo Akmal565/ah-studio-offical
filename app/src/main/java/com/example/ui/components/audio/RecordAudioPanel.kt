@@ -32,12 +32,12 @@ import com.example.domain.model.AudioClip
 import com.example.domain.model.AudioEffectsSettings
 import com.example.domain.model.VoiceEffect
 import com.example.engine.audio.AudioMediaDuration
+import com.example.engine.timeline.TimelineFrameMath
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.CyanAccent
 import com.example.ui.theme.StudioDark
 import com.example.ui.theme.StudioSurface
 import java.io.File
-import java.util.Locale
 
 @Composable
 fun RecordAudioPanel(
@@ -174,10 +174,8 @@ fun RecordAudioPanel(
           fontSize = 13.sp,
           fontWeight = FontWeight.Bold
         )
-        val sec = recordDurationMs / 1000
-        val millis = (recordDurationMs % 1000) / 100
         Text(
-          text = String.format(Locale.US, "%02d:%02d.%d", sec / 60, sec % 60, millis),
+          text = TimelineFrameMath.formatDurationTenths(recordDurationMs),
           color = if (isRecording) Color(0xFFFF4B6E) else CyanAccent,
           fontSize = 12.sp,
           fontWeight = FontWeight.Medium

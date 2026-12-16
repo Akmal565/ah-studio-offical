@@ -281,6 +281,9 @@ void NextGenGpuCompositionEngine::destroyTargets() {
     }
     targetWidth_ = targetHeight_ = 0;
     targetsValid_ = false;
+    // EX-07: the deleted target names must not stay in the bind cache (GL recycles names).
+    lastTexture_ = 0;
+    lastTextureTarget_ = 0;
 }
 
 void NextGenGpuCompositionEngine::destroyPrograms() {
@@ -359,11 +362,16 @@ void NextGenGpuCompositionEngine::drawTexture(GLuint tex, const float* mvp, cons
         stats_.shaderSwitches++;
         lastProgram_ = p;
     }
-    if (lastTexture_ != tex) {
+    // EX-07: cache key is (texture, target). Same numeric id on a different target (OES <-> 2D)
+    // must rebind - skipping the bind left the sampler on the previously bound target and sampled
+    // the wrong texture object (GL_INVALID_OPERATION / black layer).
+    GLenum target = external ? GL_TEXTURE_EXTERNAL_OES : GL_TEXTURE_2D;
+    if (lastTexture_ != tex || lastTextureTarget_ != target) {
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(external ? GL_TEXTURE_EXTERNAL_OES : GL_TEXTURE_2D, tex);
+        glBindTexture(target, tex);
         stats_.textureBinds++;
         lastTexture_ = tex;
+        lastTextureTarget_ = target;
     }
     GLint hm = external ? mvpOes_ : mvp2d_;
     GLint hs = external ? stOes_ : st2d_;
@@ -419,7 +427,11 @@ void NextGenGpuCompositionEngine::renderFrame(const std::vector<RenderLayer>& in
     }
 
     glBindVertexArray(vao_);
+    // EX-07: invalidate the (texture, target) bind cache every frame - targets/decoder textures are
+    // created and deleted between frames and GL texture names are reused, so a stale cached pair
+    // would skip a bind the new frame actually needs.
     lastTexture_ = 0;
+    lastTextureTarget_ = 0;
 
     for (const auto& l : layers) {
         float model[16], mvp[16], st[16];
@@ -465,6 +477,10 @@ void NextGenGpuCompositionEngine::applyEffectPass(const NativeEffectPass& pass) 
 
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, target_[activeTarget_]);
+    // EX-07: this bind bypasses drawTexture, so the bind cache must follow it - a later drawTexture
+    // with the cached id would otherwise skip its bind and sample THIS composition target instead.
+    lastTexture_ = target_[activeTarget_];
+    lastTextureTarget_ = GL_TEXTURE_2D;
     glUniform1i(fxSamplerLoc_, 0);
 
     glBindVertexArray(vao_);
@@ -486,6 +502,7 @@ void NextGenGpuCompositionEngine::renderExternalTexture(GLuint tex, const float*
     glClear(GL_COLOR_BUFFER_BIT);
     glBindVertexArray(vao_);
     lastTexture_ = 0;
+    lastTextureTarget_ = 0;
     drawTexture(tex, mvp, st, 1.0f, BlendMode::NORMAL, true, false);
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -524,6 +541,7 @@ void NextGenGpuCompositionEngine::onContextLost() {
     offscreenActive_ = false;
     targetsValid_ = false;
     lastProgram_ = lastTexture_ = 0;
+    lastTextureTarget_ = 0;
 }
 
 void NextGenGpuCompositionEngine::release() {

@@ -81,7 +81,52 @@ class StudioApplication : Application() {
       }
     }
 
-    // 3. Safe Asynchronous Studio Account & Template Library Initialization (off main thread)
+    // 3. XC-09 relink-on-load for the exported-videos library. Records written by earlier builds
+    //    are backed by purgeable cacheDir files, so a storage-pressure purge silently emptied the
+    //    library (row kept, media gone). At launch: every record whose backing file no longer
+    //    exists is relinked to its surviving copy in the public gallery folder (Movies/VideoStudio,
+    //    matched by the recorded file size and verified on copy), and the repaired path is
+    //    persisted. Unreferenced backing-store files older than a day (deleted rows, or files a
+    //    failed run left behind) are garbage-collected - a file written seconds ago belongs to a
+    //    save in progress and is never touched.
+    appScope.launch(Dispatchers.IO) {
+      try {
+        val dao = com.example.data.local.AppDatabase.getDatabase(applicationContext).exportedVideoDao()
+        val records = dao.getExportedVideosOnce()
+        var relinked = 0
+        for (record in records) {
+          val repaired = com.example.engine.media.GalleryMediaSaver.relinkExportedVideo(
+            applicationContext, record.filePath, record.fileSizeBytes, record.timestamp
+          )
+          if (repaired != null) {
+            dao.updateExportedVideoPath(record.id, repaired.absolutePath)
+            relinked++
+          }
+        }
+        if (relinked > 0) {
+          Log.i("StudioApplication", "Relinked $relinked exported video(s) to their gallery copies")
+        }
+        val referencedPaths = dao.getExportedVideosOnce()
+          .map { java.io.File(it.filePath).canonicalPath }
+          .toHashSet()
+        val orphanAgeMs = 24 * 60 * 60 * 1000L
+        val removed = com.example.engine.media.GalleryMediaSaver.libraryBackingDir(applicationContext)
+          .listFiles()
+          ?.count { file ->
+            file.isFile &&
+              file.canonicalPath !in referencedPaths &&
+              System.currentTimeMillis() - file.lastModified() > orphanAgeMs &&
+              file.delete()
+          } ?: 0
+        if (removed > 0) {
+          Log.i("StudioApplication", "Removed $removed unreferenced export backing file(s)")
+        }
+      } catch (t: Throwable) {
+        Log.w("StudioApplication", "Exported-library relink pass skipped", t)
+      }
+    }
+
+    // 4. Safe Asynchronous Studio Account & Template Library Initialization (off main thread)
     appScope.launch {
       try {
         StudioAccountManager.init(applicationContext)

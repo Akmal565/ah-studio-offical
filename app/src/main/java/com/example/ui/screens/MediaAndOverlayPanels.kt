@@ -281,9 +281,9 @@ fun MediaImportPanel(
     }
   }
 
-  val cameraPermissionLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestPermission()
-  ) { granted: Boolean -> if (granted) startCameraCapture() }
+  // XC-10: no CAMERA permission request here any more. CaptureVideo delegates to the system
+  // camera app, which needs no CAMERA permission from this app — the previous runtime request
+  // (and the manifest declaration it depended on) was removed together.
 
   val pickVideoLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.PickMultipleVisualMedia()
@@ -522,12 +522,7 @@ fun MediaImportPanel(
     }
 
     Button(
-      onClick = {
-        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
-          context, android.Manifest.permission.CAMERA
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (granted) startCameraCapture() else cameraPermissionLauncher.launch(android.Manifest.permission.CAMERA)
-      },
+      onClick = { startCameraCapture() },
       colors = ButtonDefaults.buttonColors(
         containerColor = Color(0xFF1E293B),
         contentColor = TextPrimary

@@ -1,13 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Sample backup rules file; uncomment and customize as necessary.
-   See https://developer.android.com/guide/topics/data/autobackup
-   for details.
-   Note: This file is ignored for devices older than API 31
-   See https://developer.android.com/about/versions/12/backup-restore
+   XC-11: real backup rules (auto-backup for API &lt; 31 devices).
+   The Room database `ah_video_studio.db` stores plaintext OAuth tokens
+   (idToken / refreshToken / accessToken) and the `ah_local_auth` shared-prefs
+   file stores local password-credential records — both must never leave the
+   device via Android cloud backup. Everything else (projects, settings,
+   non-secret prefs) still backs up.
+   Ignored by devices running API 31+; see data_extraction_rules.xml.
 -->
 <full-backup-content>
-    <!--
-   <include domain="sharedpref" path="."/>
-   <exclude domain="sharedpref" path="device.xml"/>
--->
+    <!-- Auth secrets: Room database (plus WAL/SHM/journal side files). -->
+    <exclude domain="database" path="ah_video_studio.db" />
+    <exclude domain="database" path="ah_video_studio.db-wal" />
+    <exclude domain="database" path="ah_video_studio.db-shm" />
+    <exclude domain="database" path="ah_video_studio.db-journal" />
+    <!-- Auth secrets: local email/password credential store. -->
+    <exclude domain="sharedpref" path="ah_local_auth.xml" />
 </full-backup-content>

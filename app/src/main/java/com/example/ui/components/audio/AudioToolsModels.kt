@@ -15,10 +15,14 @@ enum class AudioSubPanel {
   MASTER
 }
 
+/**
+ * Voice changer catalog. Category names describe what the DSP actually does (EQ, resample
+ * pitch-shift, delay/chorus, bitcrush) — no "song generation" or "autotune" is claimed.
+ */
 data class VoiceChangerItem(
   val id: String,
   val name: String,
-  val category: String, // "Voice Filters", "Voice Characters", "Speech to Song", "Favourite"
+  val category: String, // "Voice Filters", "Voice Characters", "Voice FX Presets", "Favourite"
   val icon: String,
   val voiceEffect: VoiceEffect,
   val pitchShift: Float = 0f
@@ -51,14 +55,14 @@ object VoiceChangerCatalog {
     VoiceChangerItem("vc_ghost", "Ghost Whisper", "Voice Characters", "👻", VoiceEffect.ECHO_REVERB, 1f)
   )
 
-  val SPEECH_TO_SONG = listOf(
-    VoiceChangerItem("ss_autotune", "AutoTune Pop", "Speech to Song", "🎤", VoiceEffect.AUTOTUNE, 2f),
-    VoiceChangerItem("ss_rnb", "R&B Harmonies", "Speech to Song", "🎶", VoiceEffect.SPEECH_TO_SONG, 1f),
-    VoiceChangerItem("ss_synthwave", "Retro Synth Melodic", "Speech to Song", "🎹", VoiceEffect.DISCO, 0f),
-    VoiceChangerItem("ss_chiptune_song", "8-Bit Arcade Song", "Speech to Song", "🕹️", VoiceEffect.CHIPTUNE, 3f)
+  val VOICE_FX_PRESETS = listOf(
+    VoiceChangerItem("ss_autotune", "Bright Vocal Lift", "Voice FX Presets", "🎤", VoiceEffect.AUTOTUNE, 2f),
+    VoiceChangerItem("ss_rnb", "Smooth Vocal Tone", "Voice FX Presets", "🎶", VoiceEffect.SPEECH_TO_SONG, 1f),
+    VoiceChangerItem("ss_synthwave", "Retro Chorus", "Voice FX Presets", "🎹", VoiceEffect.DISCO, 0f),
+    VoiceChangerItem("ss_chiptune_song", "8-Bit Arcade FX", "Voice FX Presets", "🕹️", VoiceEffect.CHIPTUNE, 3f)
   )
 
-  val ALL_EFFECTS = FILTERS + CHARACTERS + SPEECH_TO_SONG
+  val ALL_EFFECTS = FILTERS + CHARACTERS + VOICE_FX_PRESETS
 }
 
 data class RoyaltyFreeMusicTrack(

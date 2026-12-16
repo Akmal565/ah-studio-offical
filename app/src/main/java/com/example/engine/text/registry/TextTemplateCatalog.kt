@@ -5,9 +5,6 @@ import android.util.Log
 import com.example.domain.model.TextClip
 import com.example.domain.plugin.PluginCategory
 import com.example.engine.plugin.PluginManager
-import com.ute.model.PaintSpec
-import com.ute.templates.TemplateEngine
-import com.ute.templates.TextTemplate
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,8 +33,11 @@ sealed interface TextTemplateSyncState {
  * Loads real text templates from packaged JSON and installed plugins, all merged into the
  * same live [TextAssetRegistry]:
  *  1. Packaged catalog JSON files under `assets/text/templates/` — shipped inside the APK.
- *  2. `assets/ute/templates/` — UTE-format packaged templates.
- *  3. Installed text-template plugins.
+ *  2. Installed text-template plugins.
+ *
+ * The former `assets/ute/templates/` UTE pack loader was removed (UA-08): that assets
+ * directory does not exist in the APK, so the loader silently no-oped on every launch.
+ * The [com.ute.templates.TemplateEngine] parser itself remains (plugins/tests use it).
  *
  * The UI never hardcodes a catalog; templates are parsed into the same live registry.
  * Duplicate ids are skipped so assets and plugins cannot register twice.
@@ -50,7 +50,6 @@ object TextTemplateCatalog {
   /** Preview text used for style-only templates that carry no sample text. */
   const val DEFAULT_PREVIEW_TEXT = "Aa"
   const val ASSET_DIR = "text/templates"
-  const val UTE_DIR = "ute/templates"
 
   @Volatile
   private var loaded = false
@@ -67,7 +66,6 @@ object TextTemplateCatalog {
     synchronized(lock) {
       if (!loaded || TextAssetRegistry.getTemplates().isEmpty()) {
         loadAssetPack(app, ASSET_DIR)
-        loadUtePack(app)
         mergeInstalledPlugins(app)
         loaded = true
       }
@@ -362,18 +360,6 @@ object TextTemplateCatalog {
     }
   }
 
-  private fun loadUtePack(context: Context) {
-    runCatching {
-      val engine = TemplateEngine(context)
-      engine.loadFromAssets(UTE_DIR)
-      engine.all().forEach { ute ->
-        fromUte(ute)?.let { TextAssetRegistry.registerTemplate(it) }
-      }
-    }.onFailure { err ->
-      Log.w(TAG, "UTE templates skipped: ${err.message}")
-    }
-  }
-
   private fun mergeInstalledPlugins(context: Context) {
     runCatching {
       PluginManager.initialize(context)
@@ -415,46 +401,6 @@ object TextTemplateCatalog {
       if (!value.isNullOrBlank()) return value
     }
     return null
-  }
-
-  private fun fromUte(template: TextTemplate): RegisteredTextTemplate? {
-    if (template.id.isBlank() || template.id == "invalid" || template.name.isBlank()) return null
-    if (template.defaultText.isBlank()) return null
-    val fill = when (val paint = template.appearance.fill) {
-      is PaintSpec.Solid -> paint.color.toLong() and 0xFFFFFFFFL
-      is PaintSpec.Material -> paint.tint.toLong() and 0xFFFFFFFFL
-      is PaintSpec.Gradient -> paint.gradient.stops.firstOrNull()?.color?.toLong()?.and(0xFFFFFFFFL) ?: 0xFFFFFFFFL
-    }
-    val outline = template.appearance.outline
-    val threeD = template.threeD
-    val glow = template.appearance.glow
-    val clip = TextClip(
-      text = template.defaultText,
-      fontFamily = template.style.fontFamily,
-      fontSizeSp = (template.style.sizePx * 0.38f).coerceIn(16f, 42f),
-      fontWeight = template.style.weight.cssValue,
-      isItalic = template.style.italic,
-      letterSpacing = template.style.letterSpacingEm,
-      lineSpacing = template.style.lineHeightMultiple,
-      textColor = fill,
-      strokeWidth = outline?.widthPx ?: 0f,
-      strokeColor = outline?.color?.toLong()?.and(0xFFFFFFFFL) ?: 0xFF000000,
-      hasGlow = glow != null,
-      glowColor = glow?.color?.toLong()?.and(0xFFFFFFFFL) ?: 0xFF00E5FF,
-      glowRadius = glow?.radiusPx ?: 10f,
-      animationIn = template.motion?.preset?.name?.replace('_', ' ')?.lowercase() ?: "None",
-      is3D = threeD != null,
-      depth3D = threeD?.extrusionDepthPx ?: 0f,
-      bevelRadius3D = threeD?.bevelWidthPx ?: 0f,
-      material3D = threeD?.materialId ?: "matte",
-      color3D = threeD?.materialTint?.toLong()?.and(0xFFFFFFFFL) ?: 0xFF1E293B
-    )
-    return RegisteredTextTemplate(
-      id = template.id,
-      name = template.name,
-      category = template.category.name,
-      templateClip = clip
-    )
   }
 
   private fun clipFromJson(src: JSONObject, root: JSONObject): TextClip {

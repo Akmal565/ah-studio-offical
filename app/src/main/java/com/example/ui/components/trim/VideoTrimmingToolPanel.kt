@@ -44,6 +44,7 @@ import androidx.media3.ui.PlayerView
 import com.example.domain.model.VideoClip
 import com.example.engine.SelectedTrackElement
 import com.example.engine.media.MediaRelinkManager
+import com.example.engine.timeline.TimelineFrameMath
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.*
 
@@ -270,7 +271,7 @@ fun VideoTrimmingToolPanel(
               Icon(Icons.Default.MovieFilter, contentDescription = null, tint = CyanAccent, modifier = Modifier.size(28.dp))
               Spacer(modifier = Modifier.height(4.dp))
               Text(activeClip.name, color = TextPrimary, style = MaterialTheme.typography.labelMedium)
-              Text("Media3 Scoped Window: ${formatTrimTime(trimStartMs)} - ${formatTrimTime(trimEndMs)}", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
+              Text("Media3 Scoped Window: ${TimelineFrameMath.formatDurationTenths(trimStartMs)} - ${TimelineFrameMath.formatDurationTenths(trimEndMs)}", color = TextSecondary, style = MaterialTheme.typography.labelSmall)
             }
           }
         }
@@ -289,7 +290,7 @@ fun VideoTrimmingToolPanel(
             color = Color.Black.copy(alpha = 0.7f)
           ) {
             Text(
-              text = "IN: ${formatTrimTime(trimStartMs)}",
+              text = "IN: ${TimelineFrameMath.formatDurationTenths(trimStartMs)}",
               color = CyanAccent,
               style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
               modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -301,7 +302,7 @@ fun VideoTrimmingToolPanel(
             color = Color.Black.copy(alpha = 0.7f)
           ) {
             Text(
-              text = "OUT: ${formatTrimTime(trimEndMs)}",
+              text = "OUT: ${TimelineFrameMath.formatDurationTenths(trimEndMs)}",
               color = AmberAccent,
               style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
               modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -358,7 +359,7 @@ fun VideoTrimmingToolPanel(
         color = TextSecondary
       )
       Text(
-        text = "Playhead: ${formatTrimTime(trimPlayheadPos)}",
+        text = "Playhead: ${TimelineFrameMath.formatDurationTenths(trimPlayheadPos)}",
         style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, color = CyanAccent, fontWeight = FontWeight.Bold)
       )
     }
@@ -506,7 +507,7 @@ fun VideoTrimmingToolPanel(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(CyanAccent))
           Text(
-            text = "Start (In): ${formatTrimTime(trimStartMs)}",
+            text = "Start (In): ${TimelineFrameMath.formatDurationTenths(trimStartMs)}",
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = TextPrimary)
           )
         }
@@ -530,7 +531,7 @@ fun VideoTrimmingToolPanel(
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
           Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(AmberAccent))
           Text(
-            text = "End (Out): ${formatTrimTime(trimEndMs)}",
+            text = "End (Out): ${TimelineFrameMath.formatDurationTenths(trimEndMs)}",
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = TextPrimary)
           )
         }
@@ -861,14 +862,6 @@ fun DualHandleTrimScrubber(
       }
     }
   }
-}
-
-private fun formatTrimTime(ms: Long): String {
-  val totalSec = ms / 1000
-  val minutes = totalSec / 60
-  val seconds = totalSec % 60
-  val tenths = (ms % 1000) / 100
-  return String.format("%02d:%02d.%d", minutes, seconds, tenths)
 }
 
 private fun formatTrimDuration(ms: Long): String {

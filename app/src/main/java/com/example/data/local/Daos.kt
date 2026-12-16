@@ -57,11 +57,19 @@ interface ExportedVideoDao {
   @Query("SELECT * FROM exported_videos ORDER BY timestamp DESC")
   fun getAllExportedVideos(): Flow<List<ExportedVideoEntity>>
 
+  /** XC-09: one-shot read for the startup relink pass (the Flow above drives the UI). */
+  @Query("SELECT * FROM exported_videos ORDER BY timestamp DESC")
+  suspend fun getExportedVideosOnce(): List<ExportedVideoEntity>
+
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertExportedVideo(video: ExportedVideoEntity)
 
   @Query("DELETE FROM exported_videos WHERE id = :id")
   suspend fun deleteExportedVideo(id: String)
+
+  /** XC-09: persists the repaired backing-file path after a successful relink. */
+  @Query("UPDATE exported_videos SET filePath = :filePath WHERE id = :id")
+  suspend fun updateExportedVideoPath(id: String, filePath: String)
 }
 
 @Dao

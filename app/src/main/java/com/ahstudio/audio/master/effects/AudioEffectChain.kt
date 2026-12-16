@@ -147,7 +147,12 @@ class AudioEffectChain(val parameters: AudioEffectParameters) {
     if (drive > 1.0001f) {
       for (i in 0 until frames * channels) pcm[i] = saturate(pcm[i], drive)
     }
-    if (bitDepth in 4..15) {
+    // AU-10: sanitize() accepts bit depths 4..16, but the quantisation used to run only for
+    // 4..15, so a "16-bit" value passed every check and then silently did nothing. 16 is the
+    // FULL 16-bit range: its quantisation grid (levels = 32768) is no finer than the source's
+    // own 16-bit storage, so it is an explicit, documented no-crush case — the range checks now
+    // agree and no value is accepted by one and dropped by the other.
+    if (bitDepth in 4..16 && bitDepth < 16) {
       val levels = (1 shl (bitDepth - 1)).toFloat()
       val inv = 1f / levels
       for (i in 0 until frames * channels) {
@@ -454,6 +459,7 @@ internal class SpectralStage(private val p: AudioEffectParameters) {
     inWrite = 0
     totalIn = 0L
     sinceFrame = 0
+    seeded = false
   }
 
   fun reset() {
@@ -474,6 +480,7 @@ internal class SpectralStage(private val p: AudioEffectParameters) {
     // with it so the next analyses see exactly what a fresh chain would see.
     inWrite = 0
     totalIn = 0L
+    seeded = false
   }
 
   fun process(pcm: FloatArray, frames: Int, channels: Int, processChannels: Int) {
@@ -490,6 +497,19 @@ internal class SpectralStage(private val p: AudioEffectParameters) {
       sinceFrame++
       if (sinceFrame >= hop && totalIn >= frame) {
         sinceFrame = 0
+        // AU-03: the windows that would cover negative time never ran — output OLA positions
+        // [0, 3*hop) received only 1-3 of their 4 window contributions, an audible fade-in at
+        // the start of every noise-reduction / formant / whisper preset (preview AND export).
+        // Seed those three windows once, before the first real one: the input ring is
+        // zero-initialised, so input before sample 0 reads as silence — the same zero-prepend
+        // SpectralNoiseReducer gets from its 3/4-filled input buffer. The seeds accumulate
+        // without emitting, so stream timing and [latencyFrames] are unchanged.
+        if (!seeded) {
+          seeded = true
+          for (ch in 0 until n) analysePreStreamWindow(states[ch], -3)
+          for (ch in 0 until n) analysePreStreamWindow(states[ch], -2)
+          for (ch in 0 until n) analysePreStreamWindow(states[ch], -1)
+        }
         for (ch in 0 until n) analyse(states[ch])
       }
       for (ch in 0 until n) {
@@ -507,6 +527,8 @@ internal class SpectralStage(private val p: AudioEffectParameters) {
 
   private var inWrite = 0
   private var totalIn = 0L
+  /** True once the negative-time seed windows of this stream have been accumulated (AU-03). */
+  private var seeded = false
   /** Envelope = wide moving average of the magnitude (a cheap cepstral stand-in). */
   private fun computeEnvelope(st: ChState, bins: Int) {
     val radius = 12
@@ -536,6 +558,49 @@ internal class SpectralStage(private val p: AudioEffectParameters) {
       st.re[i] = st.inRing[idx] * window[i]
       st.im[i] = 0f
     }
+    processSpectrum(st, n, transform)
+    // sqrt-Hann analysis × sqrt-Hann synthesis = a Hann window; at 75 % overlap Hann sums to 2.
+    val norm = 0.5f
+    for (i in 0 until n) st.acc[i] += st.re[i] * window[i] * norm
+    for (i in 0 until hop) {
+      if (st.outCount < st.outRing.size) {
+        st.outRing[(st.outRead + st.outCount) % st.outRing.size] = st.acc[i]
+        st.outCount++
+      }
+    }
+    System.arraycopy(st.acc, hop, st.acc, 0, n - hop)
+    java.util.Arrays.fill(st.acc, n - hop, n, 0f)
+  }
+
+  /**
+   * AU-03: one of the three windows that cover NEGATIVE time (input before sample 0 is silence).
+   * [windowIndex] is the window's start offset in frames relative to time 0 (-3, -2 or -1 hops).
+   * The window runs through the exact same spectral pipeline as [analyse], but its synthesis is
+   * accumulated straight into the accumulator at its time-aligned position WITHOUT emitting — the
+   * stream schedule, the emitted sample count and [latencyFrames] are untouched. It only fills in
+   * the window contributions that output positions [0, 3*hop) were missing.
+   */
+  private fun analysePreStreamWindow(st: ChState, windowIndex: Int) {
+    val n = frame
+    val transform = fft ?: return
+    val start = windowIndex * hop // negative: the window begins this far before time 0
+    for (i in 0 until n) {
+      val p = start + i
+      // p < 0 is pre-stream silence; p < totalIn always holds (the seed runs at the first whole
+      // analysis, totalIn >= frame > 3*hop), so the ring needs no wrap-around here.
+      st.re[i] = if (p >= 0) st.inRing[p] * window[i] else 0f
+      st.im[i] = 0f
+    }
+    processSpectrum(st, n, transform)
+    val norm = 0.5f
+    for (i in 0 until n) {
+      val p = start + i
+      if (p >= 0) st.acc[p] += st.re[i] * window[i] * norm
+    }
+  }
+
+  /** Forward FFT, the spectral modifications (noise / formant / whisper) and inverse FFT. */
+  private fun processSpectrum(st: ChState, n: Int, transform: FftTransform) {
     transform.forward(st.re, st.im)
     val bins = n / 2 + 1
     for (k in 0 until bins) st.mag[k] = sqrt(st.re[k] * st.re[k] + st.im[k] * st.im[k])
@@ -622,17 +687,6 @@ internal class SpectralStage(private val p: AudioEffectParameters) {
       }
     }
     transform.inverse(st.re, st.im)
-    // sqrt-Hann analysis × sqrt-Hann synthesis = a Hann window; at 75 % overlap Hann sums to 2.
-    val norm = 0.5f
-    for (i in 0 until n) st.acc[i] += st.re[i] * window[i] * norm
-    for (i in 0 until hop) {
-      if (st.outCount < st.outRing.size) {
-        st.outRing[(st.outRead + st.outCount) % st.outRing.size] = st.acc[i]
-        st.outCount++
-      }
-    }
-    System.arraycopy(st.acc, hop, st.acc, 0, n - hop)
-    java.util.Arrays.fill(st.acc, n - hop, n, 0f)
   }
 }
 

@@ -49,6 +49,7 @@ import com.example.engine.captions.TimelineCaptionPlanner
 import com.example.engine.captions.CaptionAudioSourceMode
 import com.example.engine.captions.CaptionPacingPreset
 import com.example.engine.captions.CaptionStyleCatalog
+import com.example.engine.timeline.TimelineFrameMath
 import com.example.ui.StudioViewModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -925,7 +926,7 @@ private fun TimelineCaptionsEditorSection(
             verticalAlignment = Alignment.CenterVertically
           ) {
             Text(
-              text = "${formatCaptionTime(clip.timelineStartMs)} → ${formatCaptionTime(clip.timelineStartMs + clip.durationMs)}",
+              text = "${TimelineFrameMath.formatDurationTenths(clip.timelineStartMs)} → ${TimelineFrameMath.formatDurationTenths(clip.timelineStartMs + clip.durationMs)}",
               color = if (isActiveAtPlayhead) Color(0xFF34D399) else Color(0xFF94A3B8),
               fontSize = 10.sp,
               fontWeight = FontWeight.SemiBold
@@ -1015,15 +1016,6 @@ private fun AssistActionChip(
       Text(label, color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
     }
   }
-}
-
-private fun formatCaptionTime(ms: Long): String {
-  val safe = ms.coerceAtLeast(0L)
-  val totalSec = safe / 1000L
-  val min = totalSec / 60L
-  val sec = totalSec % 60L
-  val tenths = (safe % 1000L) / 100L
-  return String.format("%02d:%02d.%d", min, sec, tenths)
 }
 
 @Composable

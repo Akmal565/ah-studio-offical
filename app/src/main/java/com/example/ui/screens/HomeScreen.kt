@@ -505,24 +505,9 @@ private fun HomeTemplateItem(
         )
       }
 
-      // Pro Badge
-      if (template.isPro) {
-        Box(
-          modifier = Modifier
-            .align(Alignment.TopStart)
-            .padding(4.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(Color(0xFFEAB308))
-            .padding(horizontal = 4.dp, vertical = 1.dp)
-        ) {
-          Text(
-            text = "PRO",
-            fontSize = 8.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color.Black
-          )
-        }
-      }
+      // PRO badge removed (FK-11): no tier system exists — no template is ever marked Pro
+      // (catalog default false; Firebase publish writes isPro=false and nothing gates usage),
+      // so this branch could never render for real content.
 
       // Bottom Details Overlay
       Column(

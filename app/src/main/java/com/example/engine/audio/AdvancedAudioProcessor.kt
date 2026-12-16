@@ -64,7 +64,7 @@ object AdvancedAudioProcessor {
     // 1. Noise Reduction / Suppression (Spectral Gate)
     if (effects.noiseReductionDb > 0.0f) {
       checkNotCancelled(isCancelled)
-      output = applyNoiseGate(output, effects.noiseReductionDb)
+      output = applyNoiseGate(output, effects.noiseReductionDb, sampleRate)
       stageDone()
     }
 
@@ -107,22 +107,46 @@ object AdvancedAudioProcessor {
     }
   }
 
-  private fun applyNoiseGate(pcm: ShortArray, reductionDb: Float): ShortArray {
+  /**
+   * AU-14: the legacy gate used to hard-switch per sample (env < threshold ? attenuate : pass),
+   * which chatters around the threshold and modulates Enhance Voice's boost with gating noise.
+   * It now mirrors the fixed NoiseGateProcessor (AU-01 pattern: the hold counter persists across
+   * the whole buffer this function processes in one call) plus GateStage's close-hysteresis:
+   * an open latch with hold, a 3 dB hysteresis below the open threshold, and attack/release-
+   * smoothed gain instead of a 0.5 ms hard switch. Whole-buffer state is local but lives for the
+   * entire pass, which is the offline equivalent of the streaming processor's fields.
+   */
+  private fun applyNoiseGate(pcm: ShortArray, reductionDb: Float, sampleRate: Int): ShortArray {
     val result = ShortArray(pcm.size)
     // Accurate background noise floor threshold around -46 dBFS
-    val noiseFloorThresholdAmp = (32767.0 * 10.0.pow(-46.0 / 20.0)).toInt() // ~164 amplitude
+    val openThresholdAmp = (32767.0 * 10.0.pow(-46.0 / 20.0)).toFloat() // ~164 amplitude
+    val closeThresholdAmp = openThresholdAmp * 0.7071f // ~3 dB hysteresis below the open threshold
     val attenuation = 10.0.pow((-reductionDb.coerceIn(0f, 36f) / 20.0).toDouble()).toFloat()
     val alpha = 0.96f // smoothing factor for noise floor envelope
 
+    val sr = sampleRate.coerceAtLeast(8000)
+    val attackCoef = (1.0 - exp(-1000.0 / (2.0 * sr))).toFloat() // ~2 ms gate attack
+    val releaseCoef = (1.0 - exp(-1000.0 / (80.0 * sr))).toFloat() // ~80 ms gate release
+    val holdFrames = (50.0 * sr / 1000.0).toInt() // 50 ms hold, like NoiseGateProcessor.holdMs
+
     var env = 0.0f
+    var open = false
+    var holdCounter = 0
+    var gain = attenuation // start at the closed target: no fade-in at the clip's first sample
     for (i in pcm.indices) {
       val absSample = abs(pcm[i].toFloat())
       env = alpha * env + (1f - alpha) * absSample
-      result[i] = if (env < noiseFloorThresholdAmp) {
-        (pcm[i] * attenuation).toInt().coerceIn(-32768, 32767).toShort()
-      } else {
-        pcm[i]
+      if (env >= openThresholdAmp) {
+        open = true
+        holdCounter = 0
+      } else if (holdCounter < holdFrames) {
+        holdCounter++
+      } else if (env < closeThresholdAmp) {
+        open = false
       }
+      val target = if (open) 1f else attenuation
+      gain += if (target > gain) attackCoef * (target - gain) else releaseCoef * (target - gain)
+      result[i] = (pcm[i] * gain).toInt().coerceIn(-32768, 32767).toShort()
     }
     return result
   }
@@ -200,8 +224,8 @@ object AdvancedAudioProcessor {
     customPitchShift: Float
   ): ShortArray {
     val effected = when (effect) {
-      VoiceEffect.DEEP_VOICE -> pitchShiftResample(pcm, channels, pitchRatio = 0.72f)
-      VoiceEffect.CHIPMUNK -> pitchShiftResample(pcm, channels, pitchRatio = 1.45f)
+      VoiceEffect.DEEP_VOICE -> pitchShiftResample(pcm, sampleRate, channels, pitchRatio = 0.72f)
+      VoiceEffect.CHIPMUNK -> pitchShiftResample(pcm, sampleRate, channels, pitchRatio = 1.45f)
       VoiceEffect.ROBOT -> {
         val res = ShortArray(pcm.size)
         val carrierFreq = 440.0
@@ -246,21 +270,21 @@ object AdvancedAudioProcessor {
         }
         filtered
       }
-      VoiceEffect.ANONYMOUS -> pitchShiftResample(pcm, channels, pitchRatio = 0.82f)
+      VoiceEffect.ANONYMOUS -> pitchShiftResample(pcm, sampleRate, channels, pitchRatio = 0.82f)
       VoiceEffect.ALIEN -> {
-        val shifted = pitchShiftResample(pcm, channels, pitchRatio = 1.25f)
+        val shifted = pitchShiftResample(pcm, sampleRate, channels, pitchRatio = 1.25f)
         for (i in shifted.indices) {
           val tremolo = (1.0 + 0.3 * kotlin.math.sin(i * 0.05)).toFloat()
           shifted[i] = (shifted[i] * tremolo).toInt().coerceIn(-32768, 32767).toShort()
         }
         shifted
       }
-      VoiceEffect.GIANT -> pitchShiftResample(pcm, channels, pitchRatio = 0.62f)
-      VoiceEffect.ELF -> pitchShiftResample(pcm, channels, pitchRatio = 1.62f)
-      VoiceEffect.CARTOON -> pitchShiftResample(pcm, channels, pitchRatio = 1.35f)
+      VoiceEffect.GIANT -> pitchShiftResample(pcm, sampleRate, channels, pitchRatio = 0.62f)
+      VoiceEffect.ELF -> pitchShiftResample(pcm, sampleRate, channels, pitchRatio = 1.62f)
+      VoiceEffect.CARTOON -> pitchShiftResample(pcm, sampleRate, channels, pitchRatio = 1.35f)
       VoiceEffect.AUTOTUNE, VoiceEffect.SPEECH_TO_SONG -> {
         val bright = applyEqualizer(pcm, sampleRate, channels, lowDb = -4f, midDb = 3f, highDb = 6f)
-        pitchShiftResample(bright, channels, pitchRatio = 1.08f)
+        pitchShiftResample(bright, sampleRate, channels, pitchRatio = 1.08f)
       }
       VoiceEffect.CHIPTUNE -> {
         val res = ShortArray(pcm.size)
@@ -299,12 +323,12 @@ object AdvancedAudioProcessor {
           val mix = pcm[i] + (delayed * decay).toInt()
           res[i] = mix.coerceIn(-32768, 32767).toShort()
         }
-        pitchShiftResample(res, channels, pitchRatio = 1.12f)
+        pitchShiftResample(res, sampleRate, channels, pitchRatio = 1.12f)
       }
       VoiceEffect.NONE -> {
         if (customPitchShift != 0.0f) {
           val ratio = 2.0.pow((customPitchShift / 12.0).toDouble()).toFloat()
-          pitchShiftResample(pcm, channels, ratio)
+          pitchShiftResample(pcm, sampleRate, channels, ratio)
         } else pcm
       }
     }
@@ -312,32 +336,66 @@ object AdvancedAudioProcessor {
     // used to swallow pitchShiftSemitones, so Voice Changer cards never applied it.
     return if (effect != VoiceEffect.NONE && customPitchShift != 0.0f) {
       val ratio = 2.0.pow((customPitchShift / 12.0).toDouble()).toFloat()
-      pitchShiftResample(effected, channels, ratio)
+      pitchShiftResample(effected, sampleRate, channels, ratio)
     } else {
       effected
     }
   }
 
-  private fun pitchShiftResample(pcm: ShortArray, channels: Int, pitchRatio: Float): ShortArray {
+  /**
+   * Duration-preserving pitch shift for the legacy voice effects (DEEP_VOICE 0.72, CHIPMUNK 1.45,
+   * ANONYMOUS, GIANT, ELF, CARTOON, AUTOTUNE, DISCO and the custom-semitone slider).
+   *
+   * This used to be a plain resample: the returned buffer had `totalFrames / ratio` frames, so a
+   * shifted voice CHANGED its clip's frame count. The export mixer and the preview bake both read
+   * a clip's samples 1:1 against its fixed timeline slot, so the shifted tail was silently cut
+   * outside the slot (CHIPMUNK) or fell short of it (DEEP_VOICE) and the voice was tempo-shifted.
+   * It now mirrors the audio master's [com.ahstudio.audio.master.dsp.transform.PitchShifter.shift]:
+   * WSOLA time-stretch by the ratio ([PitchSafeStretch.stretch], pitch-preserving), then resample
+   * by the same ratio — the pitch moves, the duration and the buffer length do not.
+   */
+  private fun pitchShiftResample(
+    pcm: ShortArray,
+    sampleRate: Int,
+    channels: Int,
+    pitchRatio: Float
+  ): ShortArray {
     if (abs(pitchRatio - 1.0f) < 0.01f || pcm.isEmpty()) return pcm
-    val totalFrames = pcm.size / channels
-    val newTotalFrames = (totalFrames / pitchRatio).toInt().coerceAtLeast(1)
-    val result = ShortArray(newTotalFrames * channels)
-
-    for (f in 0 until newTotalFrames) {
-      val srcFrame = (f * pitchRatio).toFloat()
-      val idx0 = srcFrame.toInt().coerceIn(0, totalFrames - 1)
-      val idx1 = (idx0 + 1).coerceIn(0, totalFrames - 1)
-      val frac = srcFrame - idx0
-
-      for (c in 0 until channels) {
-        val s0 = pcm[idx0 * channels + c].toFloat()
-        val s1 = pcm[idx1 * channels + c].toFloat()
-        val interp = s0 + frac * (s1 - s0)
-        result[f * channels + c] = interp.toInt().coerceIn(-32768, 32767).toShort()
-      }
+    // 1. WSOLA stretch: duration x ratio, pitch unchanged.
+    val stretched = PitchSafeStretch.stretch(pcm, channels, sampleRate, pitchRatio.toDouble())
+    // 2. Resample by the same ratio: duration x 1/ratio — back to the input duration, pitch scaled.
+    val resampled = resampleInterleaved(stretched, channels, pitchRatio.toDouble())
+    // 3. The mixer contract is frame-exact: absorb the <= 2-frame rounding remainder, exactly like
+    //    PitchShifter.shift's copyOf(targetLen).
+    return when {
+      resampled.size == pcm.size -> resampled
+      resampled.size > pcm.size -> resampled.copyOf(pcm.size)
+      else -> resampled + ShortArray(pcm.size - resampled.size)
     }
-    return result
+  }
+
+  /**
+   * Interleaved variant of the audio master's AudioClipResampler.resample: step > 1 shortens,
+   * step < 1 lengthens, linear interpolation, never reads past the input.
+   */
+  private fun resampleInterleaved(pcm: ShortArray, channels: Int, step: Double): ShortArray {
+    val inFrames = pcm.size / channels
+    if (inFrames < 2 || abs(step - 1.0) < 1e-9) return pcm
+    val outFrames = max(1, ceil(inFrames / step).toInt())
+    val out = ShortArray(outFrames * channels)
+    var pos = 0.0
+    for (i in 0 until outFrames) {
+      val i0 = pos.toInt().coerceAtMost(inFrames - 1)
+      val frac = (pos - i0).toFloat().coerceIn(0f, 1f)
+      val i1 = minOf(i0 + 1, inFrames - 1)
+      for (c in 0 until channels) {
+        val a = pcm[i0 * channels + c]
+        val b = pcm[i1 * channels + c]
+        out[i * channels + c] = (a + (b - a) * frac).toInt().coerceIn(-32768, 32767).toShort()
+      }
+      pos += step
+    }
+    return out
   }
 
   fun normalizePcm(pcm: ShortArray): ShortArray {

@@ -70,6 +70,7 @@ import kotlin.math.roundToInt
 import com.example.engine.audio.effects.AudioEffectsTargetResolver
 import com.example.ui.StudioViewModel
 import com.example.ui.theme.CyanAccent
+import com.example.ui.theme.PresetCard
 import com.example.ui.theme.StudioBorder
 import com.example.ui.theme.StudioSurface
 import com.example.ui.theme.StudioSurfaceVariant
@@ -421,16 +422,18 @@ private fun AudioEffectPresetCard(
   )
   val scale by animateFloatAsState(if (isSelected) 1.03f else 1f, label = "audio_effect_card_scale")
 
-  Column(
-    modifier = Modifier
-      .scale(scale)
-      .clip(RoundedCornerShape(10.dp))
-      .background(StudioSurfaceVariant)
-      .border(BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor), RoundedCornerShape(10.dp))
-      .clickable(onClick = onClick)
-      .padding(4.dp)
-      .testTag("audio_effect_card_${preset.id}"),
-    horizontalAlignment = Alignment.CenterHorizontally
+  PresetCard(
+    isSelected = isSelected,
+    onClick = onClick,
+    modifier = Modifier.scale(scale),
+    radius = 10.dp,
+    background = StudioSurfaceVariant,
+    borderColor = borderColor,
+    selectedBorderColor = borderColor,
+    borderWidth = 1.dp,
+    selectedBorderWidth = 1.5.dp,
+    tag = "audio_effect_card_${preset.id}",
+    contentModifier = Modifier.padding(4.dp),
   ) {
     // Square image area so character portraits occupy most of the thumbnail (the previous
     // 2:1 box center-cropped faces); paddings, spacings and name typography are unchanged.

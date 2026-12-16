@@ -42,8 +42,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.media.MediaFormat
 import com.example.domain.model.Resolution
+import com.example.engine.export.ExportDimensionResolver
 import com.example.engine.export.ExportState
+import com.example.engine.export.ExportSurfaceSize
+import com.example.engine.export.ProfessionalCodecCapabilities
 import com.example.ui.StudioViewModel
 import com.example.ui.components.formatDurationShort
 import com.example.ui.theme.StudioBorder
@@ -193,6 +197,29 @@ fun ExportSettingsSheet(
             }
           }
 
+          // EX-09: the chips name the QUALITY tier ("1080p FHD"), but what the pipeline really
+          // encodes is the codec the Auto profile resolves to on THIS device and the 16-pixel
+          // aligned plan size (e.g. 1080 -> 1088) the surface encoder requires. Stating both here
+          // is the honest, minimal correction - the label no longer implies the file carries the
+          // chip's nominal dimensions, and the Auto codec choice is visible instead of hidden.
+          val resolvedSize = androidx.compose.runtime.remember(selectedResolution, timeline.aspectRatio) {
+            ExportDimensionResolver.resolve(selectedResolution, timeline.aspectRatio)
+          }
+          val codedSize = androidx.compose.runtime.remember(resolvedSize) {
+            ExportSurfaceSize.align(resolvedSize.first, resolvedSize.second)
+          }
+          val resolvedCodecMime = androidx.compose.runtime.remember(config, resolvedSize) {
+            ProfessionalCodecCapabilities.inspect(config, resolvedSize).effectiveMime
+          }
+          Text(
+            text = "Encodes as ${codecLabelFor(resolvedCodecMime)} at " +
+              "${codedSize.first}×${codedSize.second}" +
+              (if (codedSize != resolvedSize) " (16-px encoder alignment)" else ""),
+            color = TextSecondary,
+            fontSize = 10.sp,
+            modifier = Modifier.testTag("export_resolved_encoding_note")
+          )
+
           SectionLabel("Frame Rate")
 
           Row(
@@ -334,6 +361,15 @@ private fun SectionLabel(text: String) {
     fontSize = 11.sp,
     fontWeight = FontWeight.Bold
   )
+}
+
+/** EX-09: friendly label for the video mime the encoder planner actually resolves (null = none). */
+private fun codecLabelFor(mime: String?): String = when (mime) {
+  MediaFormat.MIMETYPE_VIDEO_HEVC -> "H.265 (HEVC)"
+  MediaFormat.MIMETYPE_VIDEO_AVC -> "H.264 (AVC)"
+  MediaFormat.MIMETYPE_VIDEO_VP9 -> "VP9 (WebM)"
+  null -> "no supported codec"
+  else -> mime
 }
 
 /** One selectable option chip of the sheet (resolution / frame-rate rows). */

@@ -53,6 +53,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import com.example.ui.StudioViewModel
+import com.example.ui.theme.PresetCard
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -911,77 +912,75 @@ private fun LutCardItem(
   tag: String,
   onClick: () -> Unit
 ) {
-  Surface(
-    shape = RoundedCornerShape(8.dp),
-    color = if (isSelected) Color(0xFF133640) else CardBg,
-    border = BorderStroke(
-      width = if (isSelected) 2.dp else 1.dp,
-      color = if (isSelected) BlueGreenAccent else BlueGreenBorder
-    ),
+  PresetCard(
+    isSelected = isSelected,
+    onClick = onClick,
     modifier = Modifier
       .fillMaxWidth()
       .height(86.dp)
-      .alpha(if (enabled) 1f else 0.4f)
-      .clip(RoundedCornerShape(8.dp))
-      .clickable(enabled = enabled, onClick = onClick)
-      .testTag(tag)
+      .alpha(if (enabled) 1f else 0.4f),
+    radius = 8.dp,
+    background = CardBg,
+    selectedBackground = Color(0xFF133640),
+    borderColor = BlueGreenBorder,
+    selectedBorderColor = BlueGreenAccent,
+    borderWidth = 1.dp,
+    selectedBorderWidth = 2.dp,
+    tag = tag,
+    enabled = enabled,
+    contentModifier = Modifier.fillMaxSize().padding(3.dp),
+    verticalArrangement = Arrangement.SpaceBetween,
   ) {
-    Column(
-      modifier = Modifier.fillMaxSize().padding(3.dp),
-      verticalArrangement = Arrangement.SpaceBetween,
-      horizontalAlignment = Alignment.CenterHorizontally
+    Box(
+      modifier = Modifier
+        .fillMaxWidth()
+        .height(58.dp)
+        .clip(RoundedCornerShape(6.dp))
+        .background(Color(0xFF071419)),
+      contentAlignment = Alignment.Center
     ) {
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(58.dp)
-          .clip(RoundedCornerShape(6.dp))
-          .background(Color(0xFF071419)),
-        contentAlignment = Alignment.Center
-      ) {
-        when {
-          isNone -> Icon(
-            Icons.Default.Block, contentDescription = "No LUT",
-            tint = if (isSelected) BlueGreenAccent else TextSecondary, modifier = Modifier.size(22.dp)
-          )
-          bitmap != null && !bitmap.isRecycled -> Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = "$name preview",
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
-          )
-          else -> Box(
-            Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF334155), Color(0xFF0F172A))))
-          )
-        }
-        if (onToggleFavourite != null) {
-          FavouriteStar(isFavourite, onToggleFavourite, Modifier.align(Alignment.TopStart).padding(2.dp))
-        }
-        if (isSelected && !isNone) {
-          Box(
-            modifier = Modifier
-              .align(Alignment.TopEnd)
-              .padding(2.dp)
-              .size(15.dp)
-              .clip(CircleShape)
-              .background(BlueGreenAccent),
-            contentAlignment = Alignment.Center
-          ) {
-            Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.Black, modifier = Modifier.size(10.dp))
-          }
+      when {
+        isNone -> Icon(
+          Icons.Default.Block, contentDescription = "No LUT",
+          tint = if (isSelected) BlueGreenAccent else TextSecondary, modifier = Modifier.size(22.dp)
+        )
+        bitmap != null && !bitmap.isRecycled -> Image(
+          bitmap = bitmap.asImageBitmap(),
+          contentDescription = "$name preview",
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize()
+        )
+        else -> Box(
+          Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF334155), Color(0xFF0F172A))))
+        )
+      }
+      if (onToggleFavourite != null) {
+        FavouriteStar(isFavourite, onToggleFavourite, Modifier.align(Alignment.TopStart).padding(2.dp))
+      }
+      if (isSelected && !isNone) {
+        Box(
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(2.dp)
+            .size(15.dp)
+            .clip(CircleShape)
+            .background(BlueGreenAccent),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(Icons.Default.Check, contentDescription = "Selected", tint = Color.Black, modifier = Modifier.size(10.dp))
         }
       }
-      Text(
-        text = name,
-        color = if (isSelected) BlueGreenAccent else TextPrimary,
-        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-        fontSize = 9.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(horizontal = 1.dp)
-      )
     }
+    Text(
+      text = name,
+      color = if (isSelected) BlueGreenAccent else TextPrimary,
+      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+      fontSize = 9.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.padding(horizontal = 1.dp)
+    )
   }
 }
 
@@ -1009,106 +1008,101 @@ private fun FilterCardItem(
     else ColorFilter.colorMatrix(ColorMatrix(matrixArray))
   }
 
-  Surface(
-    shape = RoundedCornerShape(8.dp),
-    color = if (isSelected) Color(0xFF133640) else CardBg,
-    border = BorderStroke(
-      width = if (isSelected) 2.dp else 1.dp,
-      color = if (isSelected) BlueGreenAccent else BlueGreenBorder
-    ),
+  PresetCard(
+    isSelected = isSelected,
+    onClick = onClick,
     modifier = modifier
       .fillMaxWidth()
-      .height(86.dp)
-      .clip(RoundedCornerShape(8.dp))
-      .clickable(onClick = onClick)
-      .testTag("filter_preset_${type.name.lowercase()}")
+      .height(86.dp),
+    radius = 8.dp,
+    background = CardBg,
+    selectedBackground = Color(0xFF133640),
+    borderColor = BlueGreenBorder,
+    selectedBorderColor = BlueGreenAccent,
+    borderWidth = 1.dp,
+    selectedBorderWidth = 2.dp,
+    tag = "filter_preset_${type.name.lowercase()}",
+    contentModifier = Modifier.fillMaxSize().padding(3.dp),
+    verticalArrangement = Arrangement.SpaceBetween,
   ) {
-    Column(
+    // Preview thumbnail box
+    Box(
       modifier = Modifier
-        .fillMaxSize()
-        .padding(3.dp),
-      verticalArrangement = Arrangement.SpaceBetween,
-      horizontalAlignment = Alignment.CenterHorizontally
+        .fillMaxWidth()
+        .height(58.dp)
+        .clip(RoundedCornerShape(6.dp))
+        .background(Color(0xFF071419)),
+      contentAlignment = Alignment.Center
     ) {
-      // Preview thumbnail box
-      Box(
-        modifier = Modifier
-          .fillMaxWidth()
-          .height(58.dp)
-          .clip(RoundedCornerShape(6.dp))
-          .background(Color(0xFF071419)),
-        contentAlignment = Alignment.Center
-      ) {
-        if (type == FilterType.NONE) {
-          // Special distinct NONE card
-          Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.fillMaxSize()
-          ) {
-            Icon(
-              imageVector = Icons.Default.Block,
-              contentDescription = "None",
-              tint = if (isSelected) BlueGreenAccent else TextSecondary,
-              modifier = Modifier.size(22.dp)
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-              text = "Original",
-              fontSize = 9.sp,
-              color = if (isSelected) BlueGreenAccent else TextSecondary,
-              fontWeight = FontWeight.Medium
-            )
-          }
-        } else if (baseBitmap != null && !baseBitmap.isRecycled) {
-          Image(
-            bitmap = baseBitmap.asImageBitmap(),
-            contentDescription = "${type.displayName} Preview",
-            colorFilter = composeColorFilter,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+      if (type == FilterType.NONE) {
+        // Special distinct NONE card
+        Column(
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Center,
+          modifier = Modifier.fillMaxSize()
+        ) {
+          Icon(
+            imageVector = Icons.Default.Block,
+            contentDescription = "None",
+            tint = if (isSelected) BlueGreenAccent else TextSecondary,
+            modifier = Modifier.size(22.dp)
           )
-        } else {
-          NeutralLookSwatch(colorFilter = composeColorFilter)
+          Spacer(modifier = Modifier.height(2.dp))
+          Text(
+            text = "Original",
+            fontSize = 9.sp,
+            color = if (isSelected) BlueGreenAccent else TextSecondary,
+            fontWeight = FontWeight.Medium
+          )
         }
-
-        if (type != FilterType.NONE && onToggleFavourite != null) {
-          FavouriteStar(isFavourite, onToggleFavourite, Modifier.align(Alignment.TopStart).padding(2.dp))
-        }
-
-        // Selection Checkmark Badge
-        if (isSelected) {
-          Box(
-            modifier = Modifier
-              .align(Alignment.TopEnd)
-              .padding(2.dp)
-              .size(15.dp)
-              .clip(CircleShape)
-              .background(BlueGreenAccent),
-            contentAlignment = Alignment.Center
-          ) {
-            Icon(
-              imageVector = Icons.Default.Check,
-              contentDescription = "Selected",
-              tint = Color.Black,
-              modifier = Modifier.size(10.dp)
-            )
-          }
-        }
+      } else if (baseBitmap != null && !baseBitmap.isRecycled) {
+        Image(
+          bitmap = baseBitmap.asImageBitmap(),
+          contentDescription = "${type.displayName} Preview",
+          colorFilter = composeColorFilter,
+          contentScale = ContentScale.Crop,
+          modifier = Modifier.fillMaxSize()
+        )
+      } else {
+        NeutralLookSwatch(colorFilter = composeColorFilter)
       }
 
-      // Title
-      Text(
-        text = type.displayName,
-        color = if (isSelected) BlueGreenAccent else TextPrimary,
-        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-        fontSize = 9.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.padding(horizontal = 1.dp)
-      )
+      if (type != FilterType.NONE && onToggleFavourite != null) {
+        FavouriteStar(isFavourite, onToggleFavourite, Modifier.align(Alignment.TopStart).padding(2.dp))
+      }
+
+      // Selection Checkmark Badge
+      if (isSelected) {
+        Box(
+          modifier = Modifier
+            .align(Alignment.TopEnd)
+            .padding(2.dp)
+            .size(15.dp)
+            .clip(CircleShape)
+            .background(BlueGreenAccent),
+          contentAlignment = Alignment.Center
+        ) {
+          Icon(
+            imageVector = Icons.Default.Check,
+            contentDescription = "Selected",
+            tint = Color.Black,
+            modifier = Modifier.size(10.dp)
+          )
+        }
+      }
     }
+
+    // Title
+    Text(
+      text = type.displayName,
+      color = if (isSelected) BlueGreenAccent else TextPrimary,
+      fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+      fontSize = 9.sp,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+      textAlign = TextAlign.Center,
+      modifier = Modifier.padding(horizontal = 1.dp)
+    )
   }
 }
 

@@ -316,7 +316,9 @@ fun CreatorScreen(
             )
             HorizontalDivider(color = LightDivider)
             Text(
-              text = "Level 4 unlocks premium effects, priority review and a verified creator badge.",
+              // FK-12: honest wording — levels are progress milestones only; no gating,
+              // review-queue or verification system exists to promise perks for.
+              text = "XP grows as your templates are published, used and viewed. Levels are progress milestones — new perks will be announced here when they launch.",
               style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, color = LightTextSecondary, lineHeight = 15.sp)
             )
           }

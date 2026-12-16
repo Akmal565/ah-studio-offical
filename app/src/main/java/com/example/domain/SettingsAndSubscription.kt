@@ -10,12 +10,8 @@ data class UserSettings(
   val language: String = "English",
   val autoSaveIntervalSec: Int = 15,
   val defaultResolution: String = "1080p",
-  val previewQualityProxy: Boolean = false,
-  val timelineSnapping: Boolean = true,
-  val rippleEditing: Boolean = true,
   val userEmail: String = "",
   val userName: String = "",
-  val cloudSyncEnabled: Boolean = false,
   val openEditorDirectlyOnNewProject: Boolean = true,
   val isDarkTheme: Boolean = false,
   val autoSaveEnabled: Boolean = true,
@@ -77,13 +73,5 @@ object StudioPreferencesManager {
   fun updateVideoQuality(quality: String) {
     _settings.value = _settings.value.copy(videoQuality = quality, defaultResolution = quality)
     prefs?.edit()?.putString("videoQuality", quality)?.apply()
-  }
-
-  fun updateSnapping(enabled: Boolean) {
-    _settings.value = _settings.value.copy(timelineSnapping = enabled)
-  }
-
-  fun updateProxyMode(enabled: Boolean) {
-    _settings.value = _settings.value.copy(previewQualityProxy = enabled)
   }
 }

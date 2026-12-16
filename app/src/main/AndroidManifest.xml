@@ -4,7 +4,11 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- XC-10: CAMERA *permission* removed — the app never touches camera hardware itself.
+         "Record with Camera" delegates to the system camera app via ActivityResultContracts
+         CaptureVideo (ACTION_VIDEO_CAPTURE), which requires no CAMERA permission once the app
+         stops declaring it (declaring it ungranted would actually throw SecurityException on
+         M+). RECORD_AUDIO remains: genuinely used by the voiceover recorder. -->
     <!-- XC-04: Android 7-9 (API 24-28) gallery save. Writing the exported video into the public
          Movies folder requires WRITE_EXTERNAL_STORAGE on legacy scoped-storage devices; it is
          restricted to the SDK range that still uses the legacy storage model. Android 10+

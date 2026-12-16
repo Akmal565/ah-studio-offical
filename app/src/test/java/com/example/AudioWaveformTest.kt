@@ -16,15 +16,6 @@ class AudioWaveformTest {
     AudioWaveformManager.clearCache()
   }
 
-  @Test fun testWaveformGeneration_createsValidAmplitudesAndDynamics() {
-    val waveform = AudioWaveformManager.generateRichWaveform("test_seed_123", durationMs = 5000L)
-    assertTrue(waveform.size >= 100)
-    waveform.forEach { amp -> assertTrue(amp >= 0.01f); assertTrue(amp <= 1.0f) }
-    val minVal = waveform.minOrNull() ?: 0f
-    val maxVal = waveform.maxOrNull() ?: 0f
-    assertTrue((maxVal - minVal) > 0.4f)
-  }
-
   @Test fun testWaveformAnalysis_detectsPeaksAndCalculatesRms() {
     val samples = listOf(0.2f,0.3f,0.95f,0.3f,0.1f,0.2f,0.4f,0.70f,0.3f,0.1f,0.1f,0.2f,0.88f,0.2f,0.1f)
     val analysis = AudioWaveformManager.analyzeWaveform(samples, 1500L, 0.60f)

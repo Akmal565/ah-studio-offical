@@ -116,6 +116,11 @@ SOURCES=(
   "$MAIN/com/example/captions/translation/OfflineCaptionTranslator.kt"
   "$MAIN/com/example/engine/captions/CaptionRenderSyncPolicy.kt"
   "$MAIN/com/example/engine/captions/TimelineCaptionPlanner.kt"
+  # DP-18 transition-preview parity: the timeline domain models (pure Kotlin: single
+  # java.util.UUID import, every referenced type defined in-file) + the single-texture
+  # fallback motion, so TransitionPreviewMotionParityTest pins preview-vs-GPU contract here.
+  "$MAIN/com/example/domain/model/TimelineModels.kt"
+  "$MAIN/com/example/engine/composition/TransitionPreviewMotion.kt"
   # tests
   "$TEST/com/example/captions/CaptionsCoreUnitTest.kt"
   # NOTE (2026-11-30 effects audit): OfflineAutoCaptionsLogicTest and
@@ -137,6 +142,7 @@ SOURCES=(
   "$TEST/com/example/engine/export/AudioMixPlanTest.kt"
   "$TEST/com/example/engine/export/TimelineAudioMixerTest.kt"
   "$TEST/com/example/engine/export/AudioExportWindowTest.kt"
+  "$TEST/com/example/engine/composition/TransitionPreviewMotionParityTest.kt"
 
   "$TEST/com/example/engine/media/MediaKindClassifierTest.kt"
   "$TEST/com/example/engine/composition/gpu/GpuSamplerContractTest.kt"
@@ -253,4 +259,5 @@ echo "== running tests"
   com.example.engine.export.AudioMixPlanTest \
   com.example.engine.export.TimelineAudioMixerTest \
   com.example.engine.export.AudioExportWindowTest \
+  com.example.engine.composition.TransitionPreviewMotionParityTest \
 

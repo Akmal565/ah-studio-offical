@@ -91,9 +91,22 @@ object GalleryMediaSaver {
             // The MediaStore entry IS the gallery save on Q+; a direct copy into the public Movies
             // folder requires WRITE_EXTERNAL_STORAGE, which a scoped-storage app (targetSdk 30+,
             // no legacy storage permission) cannot hold - the old "if needed" copy silently
-            // threw for every export and left SaveResult.file pointing at the source cache file.
-            // Return the source file unchanged: it stays the app library's backing file, and
-            // [displayName] is what the UI shows the user.
+            // threw for every export. [displayName] is what the UI shows the user.
+            //
+            // XC-09: the library's BACKING file must NOT be the export temp in cacheDir. cacheDir
+            // is purgeable, so a storage-pressure purge silently emptied the user's export library
+            // (the row stayed, the media vanished). Copy the muxed file into the non-purgeable
+            // library backing store and return THAT as the record's file; MediaStore remains
+            // gallery visibility only. The source is left in place - the export flow deletes its
+            // cacheDir temp itself once the record points at the backing file, and other callers
+            // (e.g. the template share dialog) keep using their source file afterwards.
+            val backingFile = copyIntoLibraryBackingStore(context, sourceFile, fileName)
+            if (backingFile != null) {
+              return SaveResult(uri, backingFile, true, fileName)
+            }
+            // Library backing copy failed (e.g. disk full): the media is NOT lost - the gallery
+            // copy in MediaStore is durable and the record keeps the source path, as before.
+            Log.w(TAG, "Library backing copy failed; record keeps the export temp path ${sourceFile.absolutePath}")
             return SaveResult(uri, sourceFile, true, fileName)
           }
         }
@@ -150,6 +163,108 @@ object GalleryMediaSaver {
     return androidx.core.content.ContextCompat.checkSelfPermission(
       context, android.Manifest.permission.WRITE_EXTERNAL_STORAGE
     ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+  }
+
+  /**
+   * XC-09: the exported-videos library is backed by this directory instead of cacheDir. cacheDir is
+   * purgeable under storage pressure, which silently wiped the library's media; filesDir is not
+   * purgeable, and MediaStore remains gallery visibility only.
+   */
+  fun libraryBackingDir(context: Context): File = File(context.filesDir, "exports").apply { mkdirs() }
+
+  /**
+   * XC-09: copies [sourceFile] into [libraryBackingDir] under [fileName]. The source is NOT removed:
+   * the export flow deletes its own cacheDir temp after the record points at the backing file, and
+   * other callers keep their source. Returns the backing file, or null when the copy could not be
+   * done - the caller then keeps the source path, so the media is never silently lost.
+   */
+  private fun copyIntoLibraryBackingStore(context: Context, sourceFile: File, fileName: String): File? {
+    return try {
+      val sourceBytes = sourceFile.length()
+      if (sourceBytes <= 0L) return null
+      val dest = File(libraryBackingDir(context), fileName)
+      if (dest.exists() && !dest.delete()) {
+        Log.e(TAG, "Library backing file $dest could not be replaced")
+        return null
+      }
+      FileInputStream(sourceFile).use { input ->
+        FileOutputStream(dest).use { output -> input.copyTo(output) }
+      }
+      if (dest.length() == sourceBytes) {
+        dest
+      } else {
+        // Never hand back a truncated backing file: delete it and let the caller keep the source.
+        Log.e(TAG, "Library backing copy came up short (${dest.length()} of $sourceBytes bytes)")
+        runCatching { dest.delete() }
+        null
+      }
+    } catch (e: Exception) {
+      Log.e(TAG, "Library backing copy failed for ${sourceFile.absolutePath}", e)
+      null
+    }
+  }
+
+  /**
+   * XC-09 relink for records written before the library moved to the non-purgeable backing store
+   * (or whose backing file was otherwise lost): finds the export's surviving copy in the app's
+   * public gallery folder (Movies/VideoStudio), copies it back into the backing store and returns
+   * the new backing file. The match is exact - relative path plus the recorded file size, taken
+   * from the very file that was published - and the copy is verified byte-for-byte in length before
+   * it is returned. Returns null when nothing matches (the media really is gone; the caller keeps
+   * the record untouched and never invents a replacement).
+   */
+  fun relinkExportedVideo(context: Context, storedPath: String, fileSizeBytes: Long, recordedAtMs: Long): File? {
+    if (fileSizeBytes <= 0L || storedPath.isBlank()) return null
+    if (File(storedPath).exists()) return null // record still backed; nothing to relink
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+    return try {
+      val resolver = context.contentResolver
+      val collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+      val projection = arrayOf(
+        MediaStore.Video.Media._ID,
+        MediaStore.Video.Media.DISPLAY_NAME,
+        MediaStore.Video.Media.SIZE,
+        MediaStore.Video.Media.DATE_TAKEN
+      )
+      val selection = "${MediaStore.Video.Media.RELATIVE_PATH}=? AND ${MediaStore.Video.Media.SIZE}=?"
+      val selectionArgs = arrayOf("${Environment.DIRECTORY_MOVIES}/VideoStudio", fileSizeBytes.toString())
+      var repaired: File? = null
+      resolver.query(collection, projection, selection, selectionArgs, "${MediaStore.Video.Media.DATE_TAKEN} DESC")?.use { cursor ->
+        while (cursor.moveToNext() && repaired == null) {
+          val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID))
+          val displayName = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)).orEmpty()
+          val dateTaken = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DATE_TAKEN))
+          // The MediaStore row is created seconds before the library record is written; a gallery
+          // entry stamped AFTER the record can only be a different video that happens to share
+          // the size. DATE_TAKEN is unset (0) on some devices - there the size match alone stands.
+          if (dateTaken > 0L && recordedAtMs > 0L && dateTaken > recordedAtMs + 60_000L) continue
+          val contentUri = android.content.ContentUris.withAppendedId(collection, id)
+          val backingFile = File(
+            libraryBackingDir(context),
+            displayName.ifBlank { "relinked_$id" }.let { name -> if (name.endsWith(".mp4", true)) name else "$name.mp4" }
+          )
+          try {
+            val copied = resolver.openInputStream(contentUri)?.use { input ->
+              FileOutputStream(backingFile).use { output -> input.copyTo(output) }
+            } != null
+            if (copied && backingFile.length() == fileSizeBytes) {
+              Log.i(TAG, "Relinked lost export record to its gallery copy: $backingFile (from $contentUri)")
+              repaired = backingFile
+            } else {
+              Log.w(TAG, "Relink copy of $contentUri came up short (${backingFile.length()} of $fileSizeBytes bytes)")
+              runCatching { backingFile.delete() }
+            }
+          } catch (e: Exception) {
+            Log.w(TAG, "Relink copy failed for $contentUri", e)
+            runCatching { backingFile.delete() }
+          }
+        }
+      }
+      repaired
+    } catch (e: Exception) {
+      Log.w(TAG, "Export relink query failed for $storedPath", e)
+      null
+    }
   }
 
   private fun saveToPublicMoviesFolder(context: Context, sourceFile: File, fileName: String): File? {

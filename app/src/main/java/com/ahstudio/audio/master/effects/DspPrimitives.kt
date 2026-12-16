@@ -371,18 +371,25 @@ internal class WsolaPitchShifter {
     }
   }
 
-  /** A grain starting at [idealPosition] plus its continuation must fit inside the written input. */
   /**
    * A grain may be placed once the input ring actually CONTAINS its samples. The search window
    * extends one `hop` before the ideal position, so a grain needs `grain + hop` past its ideal
-   * start — except the very first one, which starts at 0 and needs only `grain`.
+   * start — except the seed grain (index 0, zero-padded negative time) and the first real grain
+   * (index 1, placed exactly at 0 without a search), which need only `grain`.
    */
   private fun canSynthesise(): Boolean {
-    val need: Long = if (grainIndex == 0L) (grain + 2).toLong() else idealPosition() + grain + hop + 2
+    val need: Long = if (grainIndex <= 1L) (grain + 2).toLong() else idealPosition() + grain + hop + 2
     return need <= totalIn
   }
 
-  private fun idealPosition(): Long = (grainIndex * analysisHop).toLong()
+  /** Grain k is centred on the schedule so that grain 1 is the first REAL grain at input 0. */
+  private fun idealPosition(): Long = (grainIndex - 1) * analysisHop
+
+  /** Ring read that wraps negative stream positions onto the zero-initialised ring tail (AU-04). */
+  private fun ringAt(ch: Int, pos: Long): Float {
+    val idx = (((pos % ringLen) + ringLen) % ringLen).toInt()
+    return ring[ch][idx]
+  }
 
   private fun sampleAt(ch: Int, pos: Double): Float {
     val i0 = kotlin.math.floor(pos)
@@ -403,9 +410,28 @@ internal class WsolaPitchShifter {
    * phone.
    */
   private fun synthesise(chs: Int) {
+    if (grainIndex == 0L) {
+      // AU-04: seed grain at -analysisHop, i.e. the grain the 50 % overlap schedule needs to
+      // cover stretched positions [0, hop) — input before sample 0 is silence, read through
+      // ringAt() from the zero-initialised ring. Without it the first `hop` stretched samples
+      // carried only grain 1's contribution (window ramping from 0), a 5-10 ms fade-in on every
+      // pitch preset. With it the two grains' window weights sum to the same COLA pattern as the
+      // steady state. The seed accumulates WITHOUT emitting, so stretched[0] is still the OLA of
+      // input sample 0, consumed when input frame `grain + 1` arrives — [latencyFrames] and the
+      // emitted stream timing are unchanged.
+      for (ch in 0 until chs) {
+        val accCh = acc[ch]
+        for (j in 0 until grain - hop) {
+          accCh[j] += ringAt(ch, j.toLong() + hop - analysisHop) * window[j + hop]
+        }
+      }
+      prevBest = -analysisHop.toLong()
+      grainIndex++
+      return
+    }
     val ideal = idealPosition()
     var best = ideal
-    if (grainIndex > 0L && search > 0) {
+    if (grainIndex > 1L && search > 0) {
       val lo = max(0L, ideal - search)
       val hi = min(totalIn - grain - 2, ideal + search)
       if (hi >= lo) {
@@ -419,7 +445,7 @@ internal class WsolaPitchShifter {
           while (n < hop) {
             for (ch in 0 until chs) {
               // Integer positions here: the coarse pass only needs the waveform's shape.
-              val v = ring[ch][((candidate + n) % ringLen).toInt()]
+              val v = ringAt(ch, candidate + n)
               dot += v * continuation[ch][n]
               energy += v * v
             }
@@ -440,7 +466,7 @@ internal class WsolaPitchShifter {
           var n = 0
           while (n < hop) {
             for (ch in 0 until chs) {
-              val v = ring[ch][((fine + n) % ringLen).toInt()]
+              val v = ringAt(ch, fine + n)
               dot += v * continuation[ch][n]
               energy += v * v
             }
@@ -455,10 +481,10 @@ internal class WsolaPitchShifter {
     for (ch in 0 until chs) {
       // Integer-offset copies: the alignment is already chosen, so no interpolation is needed here.
       val cont = continuation[ch]
-      for (n in 0 until hop) cont[n] = ring[ch][((best + hop + n) % ringLen).toInt()]
+      for (n in 0 until hop) cont[n] = ringAt(ch, best + hop + n)
       val accCh = acc[ch]
       val windowArr = window
-      for (n in 0 until grain) accCh[n] += ring[ch][((best + n) % ringLen).toInt()] * windowArr[n]
+      for (n in 0 until grain) accCh[n] += ringAt(ch, best + n) * windowArr[n]
     }
     for (n in 0 until hop) {
       val idx = ((stretchedWrite + n) % stretched[0].size).toInt()

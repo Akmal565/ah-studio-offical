@@ -40,7 +40,12 @@ class ReverbProcessor : AudioDspProcessor {
     override fun process(buffer: AudioBuffer, ctx: AudioRenderContext) {
         val n = ctx.frames; val chs = buffer.channels
         for (i in 0 until n) {
-            val input = buffer.data[0][i] / chs.coerceAtLeast(1)
+            // AU-07: Freeverb feeds the reverb network with the channel AVERAGE. Reading channel 0
+            // only meant a programme panned hard right produced no wet signal at all on the right
+            // (and doubled the left's excitation on mono-downmixing setups).
+            var input = 0f
+            for (c in 0 until chs) input += buffer.data[c][i]
+            input /= chs.coerceAtLeast(1)
             val pd = predelay[pdIdx]; predelay[pdIdx] = input; if (++pdIdx >= pdLen) pdIdx = 0
             for (c in 0 until chs) {
                 var out = 0f

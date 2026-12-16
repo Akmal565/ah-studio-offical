@@ -29,9 +29,13 @@ with keyframe nodes (cyan → magenta). Cutting + playback + timeline in one gly
 | `app/src/main/res/drawable/ic_launcher_monochrome.xml` | Android 13+ themed-icon layer |
 | `app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml`, `ic_launcher_round.xml` | Adaptive icon definitions |
 | `app/src/main/res/mipmap-{m,h,xh,xxh,xxxh}dpi/ic_launcher[_round].png` | Legacy launcher bitmaps (48/72/96/144/192 px) |
-| `app/src/main/res/drawable/ic_ah_studio_logo.jpg` | In-app splash mark (same artwork) |
 | `app/src/main/res/drawable/ic_app_logo.png` | In-app logo bitmap (512 px) |
 | `index.html` (`.studio-logo`) | Web studio header mark, same gradients |
+
+> Removed (UA-03/UA-04): `drawable/launch_screen.xml` (unreferenced legacy splash layer-list —
+> the theme's `windowBackground` is `studio_dark_bg`, no SplashScreen API is used) and
+> `drawable/ic_ah_studio_logo.jpg`, whose only reference was that unused splash file. The
+> artwork survives in `app_icon_master.svg` / `app_icon_1024.png` here.
 
 ## Source artwork
 

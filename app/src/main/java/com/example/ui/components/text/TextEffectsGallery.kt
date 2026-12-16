@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.example.domain.model.TextClip
 import com.example.engine.text.TextLayerRenderer
 import com.example.engine.text.effects.TextEffectCatalog
+import com.example.ui.theme.PresetCard
 
 private val CardBg = Color(0xFF0E1B2E)
 private val CardBorder = Color(0xFF24324A)
@@ -112,20 +113,18 @@ private fun TextEffectCard(
   onClick: () -> Unit
 ) {
   val context = LocalContext.current
-  Column(
-    modifier = Modifier
-      .fillMaxWidth()
-      .clip(RoundedCornerShape(8.dp))
-      .background(CardBg)
-      .border(
-        width = if (selected) 2.dp else 1.dp,
-        color = if (selected) SelectedBorder else CardBorder,
-        shape = RoundedCornerShape(8.dp)
-      )
-      .clickable(onClick = onClick)
-      .testTag("effects_card_${preset.id}")
-      .padding(4.dp),
-    horizontalAlignment = Alignment.CenterHorizontally
+  PresetCard(
+    isSelected = selected,
+    onClick = onClick,
+    modifier = Modifier.fillMaxWidth(),
+    radius = 8.dp,
+    background = CardBg,
+    borderColor = CardBorder,
+    selectedBorderColor = SelectedBorder,
+    borderWidth = 1.dp,
+    selectedBorderWidth = 2.dp,
+    tag = "effects_card_${preset.id}",
+    contentModifier = Modifier.padding(4.dp),
   ) {
     Box(
       modifier = Modifier

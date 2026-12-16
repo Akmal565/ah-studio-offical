@@ -97,7 +97,10 @@ object AudioWaveformManager {
   private val cacheLock = Any()
 
   /**
-   * Returns existing waveform data or generates a rich, realistic audio envelope.
+   * Returns a real waveform extracted from a local audio file when one exists, otherwise the
+   * caller-provided waveform (usually empty). No waveform is ever fabricated: clips whose URI
+   * does not resolve to a readable local file (synthetic catalog placeholders, remote URIs,
+   * missing files) simply render without a waveform.
    */
   fun getOrGenerateWaveform(
     clipId: String,
@@ -134,28 +137,16 @@ object AudioWaveformManager {
       }
     }
 
-    val isSyntheticUri = uri.isBlank() ||
-      uri.startsWith("internal://") ||
-      uri.startsWith("built_in_sfx_") ||
-      uri.startsWith("demo://") ||
-      (!uri.contains("://") && !uri.startsWith("/") && !uri.startsWith("file:") && !uri.startsWith("content:"))
-    if (!isSyntheticUri) {
-      synchronized(cacheLock) { waveformCache[cacheKey] = existingWaveform }
-      return existingWaveform
-    }
-
-    val generated = generateRichWaveform(
-      seed = "$clipId-$title-$uri",
-      durationMs = totalDurationMs.coerceAtLeast(1000L)
-    )
-
-    synchronized(cacheLock) { waveformCache[cacheKey] = generated }
-    return generated
+    // No real local audio to decode: keep whatever the caller supplied (typically empty) so the
+    // timeline renders this clip without a waveform instead of inventing one.
+    synchronized(cacheLock) { waveformCache[cacheKey] = existingWaveform }
+    return existingWaveform
   }
 
   /**
-   * Asynchronously extracts real audio waveform from a file or URI using MediaExtractor/PCM,
-   * falling back smoothly to synthesized realistic audio envelope when offline or synthetic.
+   * Asynchronously extracts a real audio waveform from a file or URI using MediaExtractor/PCM.
+   * Returns an empty list when the source is unavailable or not decodable — no waveform is
+   * fabricated for synthetic/placeholder URIs.
    */
   suspend fun extractWaveformRealtime(
     context: Context?,
@@ -198,15 +189,6 @@ object AudioWaveformManager {
       Log.w(TAG, "Realtime audio extraction fallback for $uriString: ${e.message}")
     }
 
-    val isSyntheticUri = uriString.startsWith("internal://") ||
-      uriString.startsWith("built_in_sfx_") ||
-      uriString.startsWith("demo://") ||
-      (!uriString.contains("://") && !uriString.startsWith("/") && !uriString.startsWith("file:") && !uriString.startsWith("content:"))
-    if (isSyntheticUri) {
-      val generated = generateRichWaveform(seed = uriString, durationMs = durationMs)
-      synchronized(cacheLock) { waveformCache[cacheKey] = generated }
-      return@withContext generated
-    }
     synchronized(cacheLock) { waveformCache[cacheKey] = emptyList() }
     return@withContext emptyList()
   }
@@ -304,72 +286,6 @@ object AudioWaveformManager {
     } finally {
       extractor.release()
     }
-  }
-
-  /**
-   * Generates a musically realistic audio envelope with rhythmic transients,
-   * natural vocal/phrase cadence, deliberate silence valleys, and high dynamic range.
-   */
-  fun generateRichWaveform(
-    seed: String,
-    durationMs: Long,
-    includeSilenceGaps: Boolean = true
-  ): List<Float> {
-    val sampleIntervalMs = 40L // 25 samples per second
-    val sampleCount = (durationMs / sampleIntervalMs).toInt().coerceIn(60, 600)
-    val random = java.util.Random(seed.hashCode().toLong())
-
-    // Rhythm beat parameters (e.g., 115-135 BPM = ~440-520ms per beat)
-    val tempoBpm = 115 + (random.nextInt(30))
-    val beatIntervalMs = (60_000f / tempoBpm)
-
-    val result = ArrayList<Float>(sampleCount)
-    var phase = random.nextFloat() * 10f
-
-    // Define 1-2 realistic silence gap windows for voiceover pauses or intro/outro
-    val silenceStartMs1 = if (includeSilenceGaps && durationMs > 3000L) (durationMs * 0.35f).toLong() else -1L
-    val silenceEndMs1 = if (silenceStartMs1 > 0) silenceStartMs1 + 600L else -1L
-
-    val silenceStartMs2 = if (includeSilenceGaps && durationMs > 8000L) (durationMs * 0.72f).toLong() else -1L
-    val silenceEndMs2 = if (silenceStartMs2 > 0) silenceStartMs2 + 750L else -1L
-
-    for (i in 0 until sampleCount) {
-      val timeMs = i * sampleIntervalMs
-
-      // Check if current timestamp falls into an intentional silence valley
-      val isSilence = (timeMs in silenceStartMs1..silenceEndMs1) || (timeMs in silenceStartMs2..silenceEndMs2)
-
-      if (isSilence) {
-        // Very low ambient noise floor (0.02f - 0.05f)
-        val noiseFloor = 0.02f + (random.nextFloat() * 0.03f)
-        result.add(noiseFloor)
-        continue
-      }
-
-      // 1. Phrasing envelope: Slow macro-dynamics (3-5 second musical phrases)
-      val phraseCycle = (timeMs % 4000L).toFloat() / 4000f
-      val phraseEnvelope = sin(phraseCycle * PI.toFloat()).coerceIn(0.18f, 1.0f)
-
-      // 2. Rhythm beat spikes: Kick & Snare transients on regular quarter/eighth beats
-      val beatPhase = (timeMs % beatIntervalMs.toLong()).toFloat() / beatIntervalMs
-      val beatTransient = exp(-beatPhase * 7f) // Fast attack and exponential decay
-
-      // 3. High-frequency micro-variation (vocal formants / instrumentation texture)
-      phase += 0.38f
-      val microTexture = (sin(phase) * 0.16f + cos(phase * 1.8f) * 0.12f)
-
-      // 4. Occasional break section or energetic chorus buildup
-      val isChorusSection = (timeMs % 10_000L) in 4_000L..8_500L
-      val energyFactor = if (isChorusSection) 1.25f else 0.9f
-
-      // Combine into composite amplitude
-      var amp = (0.28f * phraseEnvelope + 0.52f * beatTransient + microTexture + 0.16f * random.nextFloat()) * energyFactor
-      amp = amp.coerceIn(0.06f, 1.0f)
-
-      result.add(amp)
-    }
-
-    return result
   }
 
   /**

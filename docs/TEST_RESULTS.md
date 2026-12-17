@@ -28,10 +28,23 @@ on 17 December 2026. The previously delivered APK was reproduced byte-for-byte (
 |---|---|
 | `./gradlew :app:compileDebugKotlin` | **BUILD SUCCESSFUL** |
 | `./gradlew :app:assembleDebug` (full APK incl. CMake native build, 3 ABIs) | **BUILD SUCCESSFUL** — `app-debug.apk`, 148,892,376 bytes, sha256 `4913bc59b12ee9a8deb824f3bf38c8b2636d40f0fac1339f8e9f6af3320316e8` (byte-identical to the previous delivery) |
+| `./gradlew :app:minifyReleaseWithR8` (the release-r8-check CI gate; R8 without packaging) | **BUILD SUCCESSFUL** (no keystore present — XC-12 guard correctly does not fire: it only guards the artifact tasks `packageRelease`/`assembleRelease`/`bundleRelease`); `mapping.txt` produced; dex at `app/build/intermediates/dex/release/minifyReleaseWithR8/classes.dex`; all four Moshi-reflected model names (`CropSettings`, `VideoClip`, `Timeline`, `MasterAudioSettings`) verified present in the dex |
+| `./gradlew :app:assembleRelease` (XC-12 fail-fast proof) | **BUILD FAILED BY DESIGN** with the honest XC-12 GradleException at `:app:packageRelease` — no keystore in this sandbox, exactly the intended behaviour (previously it silently debug-signed) |
 | `bash toolchain/verify/run_logic_tests.sh` | NOT RUN — requires `kotlinc` binary, not present in sandbox |
-| `./gradlew :app:lintDebug` | NOT RUN — full lint needs more RAM than the sandbox allows together with the test suite; lint's release-vital checks are re-enabled in build config (XC-17) but must be run in CI |
-| `./gradlew :app:assembleRelease` | NOT RUN in sandbox — by design since XC-12, release packaging **fails fast** without a signing keystore; no keystore exists here (this is the intended honest behaviour, previously it silently debug-signed) |
+| `./gradlew :app:lintDebug` | NOT RUN — full lint needs more RAM than the sandbox allows together with the test suite; lint's release-vital checks are re-enabled in build config (XC-17) and run on CI |
 | `./gradlew :app:connectedDebugAndroidTest` | NOT RUN — requires a device/emulator; CI workflow `device-export-verify.yml` is the designated device verdict |
+
+**17 Dec 2026 — CI workflow repair (root cause verified in this sandbox).** The committed
+`gradle.properties` carried `org.gradle.java.home=/home/z/jdk21` (a sandbox-only path), which
+crashed every Gradle invocation on GitHub runners with `Value '...' given for org.gradle.java.home
+Gradle property is invalid` — that was the failure behind the red `main.yml` and
+`release-r8-check` runs. Fix: machine-specific values removed from the committed file (restored to
+the CI-green state: `-Xmx4g`, `workers.max=4`, no `java.home`) and moved into the sandbox-local
+`GRADLE_USER_HOME/gradle.properties`, which overrides the project file per machine. The same
+session revealed the XC-12 guard's `startsWith("packageRelease")` prefix match also caught
+`packageReleaseResources` (a resource-merge task with no artifact output), which blocked the R8
+gate entirely; the guard now matches the exact artifact tasks and R8 verification runs through
+`minifyReleaseWithR8`. Both verified by the executed commands above.
 
 ## 3. Unit tests — executed (`:app:testDebugUnitTest`)
 

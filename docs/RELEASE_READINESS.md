@@ -24,11 +24,16 @@ recycle reproduced the byte-identical APK), and the debug APK builds natively.
 
 ## 2. Hard gates before release (must be closed)
 
-1. **Signed release build.** No release keystore exists in this environment. Since XC-12 the release
-   build now **fails fast** instead of silently producing a debug-signed APK — so no honest
-   `assembleRelease` APK can be produced here. The owner must provide the keystore + credentials and
-   run `./gradlew :app:assembleRelease` (CI workflow `release-r8-check.yml` also verifies R8 + the
-   Moshi-reflected model names in the dex).
+1. **Signed release build.** No release keystore exists in this environment. Since XC-12 the
+   release packaging (`packageRelease`/`assembleRelease`/`bundleRelease`) **fails fast** instead of
+   silently producing a debug-signed APK — verified on 17 Dec 2026 (`assembleRelease` → honest
+   GradleException at `:app:packageRelease`). The owner provides the keystore via repo secrets
+   (`RELEASE_KEYSTORE_BASE64`, `STORE_PASSWORD`, `KEY_PASSWORD`); `main.yml` decodes and uses them
+   automatically when present, and until then it skips the signed-release steps with a loud notice
+   and still publishes the installable debug APK to the rolling release.
+   The **R8 gate itself no longer needs signing**: `release-r8-check.yml` runs
+   `:app:minifyReleaseWithR8` (same shrinking, no packaging) and verifies the Moshi-reflected
+   model names in the dex — verified green in the sandbox on 17 Dec 2026.
 2. **Device verification.** All 113 FIXED findings carry the status `FIXED - DEVICE TEST PENDING`.
    The minimum device pass is listed in BUG_FIX_REPORT.md §5 and must include the existing
    `connectedDebugAndroidTest` gate (workflow `device-export-verify.yml`).
@@ -36,7 +41,8 @@ recycle reproduced the byte-identical APK), and the debug APK builds natively.
    metaspace + JVM heap exhaustion in a single run on 4 GB RAM); CI runs it as one task — that run
    must be green on `main`. The `app/build.gradle.kts` test JVM args (`-Xmx1024m`,
    `-XX:MaxMetaspaceSize=768m`) and the Robolectric mirror property are conditioned so CI's defaults
-   remain in effect.
+   remain in effect. CI green also depends on the committed `gradle.properties` staying
+   machine-agnostic (no `org.gradle.java.home`) — enforced by the note in that file.
 
 ## 3. Known open items (honest, small, documented)
 

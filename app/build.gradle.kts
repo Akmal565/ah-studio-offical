@@ -206,15 +206,25 @@ android {
   }
 }
 
-// XC-12: fail fast when a release artifact is requested without the upload keystore, instead
+// XC-12: fail fast when a release ARTIFACT is requested without the upload keystore, instead
 // of silently producing a debug-signed (or unsigned) "release". Debug builds are unaffected:
-// this guard only fires on release packaging/bundling tasks.
+// this guard only fires on the exact APK/APK-packaging/AAB artifact tasks.
+//
+// Exact-name matching is deliberate. The earlier prefix match (startsWith("packageRelease"))
+// also caught `packageReleaseResources` — a resource-merge task on the path of
+// `:app:minifyReleaseWithR8` that produces no installable artifact — which made the
+// release-r8-check CI gate impossible to run without a keystore. The installable-artifact
+// tasks are exactly: packageRelease (APK packaging), assembleRelease (release APK entry
+// task) and bundleRelease (AAB entry task). Everything else on the release toolchain
+// (compile/R8/resource merge) stays runnable so R8 verification does not need signing.
+//
+// `notCompatibleWithConfigurationCache` is required because the doFirst action captures
+// build-script state; when one of these tasks IS in the execution graph, Gradle falls back
+// to a normal (non-cached) configuration pass instead of failing config-cache storage.
 if (!releaseKeystorePresent) {
-  tasks.matching { task ->
-    task.name.startsWith("packageRelease") ||
-      task.name.startsWith("assembleRelease") ||
-      task.name.startsWith("bundleRelease")
-  }.configureEach {
+  val xc12GuardedTasks = setOf("packageRelease", "assembleRelease", "bundleRelease")
+  tasks.matching { task -> task.name in xc12GuardedTasks }.configureEach {
+    notCompatibleWithConfigurationCache("XC-12 keystore guard attaches a build-script doFirst")
     doFirst {
       throw GradleException(
         "XC-12: release keystore not found at '$releaseKeystoreFile' (or STORE_PASSWORD unset). " +

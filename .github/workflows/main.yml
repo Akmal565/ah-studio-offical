@@ -133,6 +133,32 @@ jobs:
       - name: Make Gradle Wrapper executable
         run: chmod +x gradlew
 
+      # ---- Optional upload keystore ----------------------------------------------
+      # XC-12 (app/build.gradle.kts) fail-fasts every release PACKAGING task when no upload
+      # keystore is configured - deliberately: an unsigned or debug-signed "release" APK must
+      # never be produced by accident. The signed release artifacts (AhStudio-release.apk /
+      # .aab) are therefore built only when the repo has the secrets configured:
+      #   RELEASE_KEYSTORE_BASE64  - the upload .jks, base64-encoded
+      #   STORE_PASSWORD / KEY_PASSWORD
+      # Without them, the release steps below are skipped with a loud notice and the rolling
+      # release ships the debug APK (debug builds stay installable and self-contained).
+      - name: Configure upload keystore (optional — enables signed release artifacts)
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$STORE_PASSWORD" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "${GITHUB_WORKSPACE}/my-upload-key.jks"
+            test -s "${GITHUB_WORKSPACE}/my-upload-key.jks"
+            echo "RELEASE_KEYSTORE_CONFIGURED=true" >> "$GITHUB_ENV"
+            echo "Upload keystore configured (secret RELEASE_KEYSTORE_BASE64 + STORE_PASSWORD): signed release artifacts will be built."
+          else
+            echo "RELEASE_KEYSTORE_CONFIGURED=false" >> "$GITHUB_ENV"
+            echo "No upload keystore configured. Release packaging will be skipped (XC-12 forbids unidentifiable release artifacts). Only the debug APK will be published."
+          fi
+      # ---- end optional upload keystore ------------------------------------------
+
       # Kotlin compiler errors (`e: file:///…/Foo.kt:12:34 message`) become PR annotations
       # instead of a bare "Process completed with exit code 1".
       - name: Register Kotlin compiler problem matcher
@@ -249,7 +275,12 @@ jobs:
           done
           exit 1
 
+      # Signed release artifacts need the upload keystore (XC-12 in app/build.gradle.kts
+      # fail-fasts release PACKAGING tasks without one). Without the keystore these steps are
+      # skipped with a loud honest notice instead of either failing the whole job or silently
+      # producing a debug-signed "release". See "Configure upload keystore" above.
       - name: Build Release Bundle (AAB)
+        if: env.RELEASE_KEYSTORE_CONFIGURED == 'true'
         run: |
           for attempt in 1 2 3 4; do
             if ./gradlew bundleRelease --stacktrace; then exit 0; fi
@@ -262,6 +293,7 @@ jobs:
       # for testing: same release code path as the Play bundle (fast cold start, small dex)
       # while the debug APK stays the developer/testing convenience build.
       - name: Build Release APK (fast preview)
+        if: env.RELEASE_KEYSTORE_CONFIGURED == 'true'
         run: |
           for attempt in 1 2 3 4; do
             if ./gradlew assembleRelease --stacktrace; then exit 0; fi
@@ -270,9 +302,25 @@ jobs:
           done
           exit 1
 
+      - name: Release packaging skipped (no upload keystore — XC-12)
+        if: env.RELEASE_KEYSTORE_CONFIGURED != 'true'
+        run: |
+          echo "=============================================================="
+          echo " Signed release artifacts NOT built: no upload keystore configured."
+          echo " XC-12 (app/build.gradle.kts) forbids producing unsigned or"
+          echo " debug-signed release artifacts, so bundleRelease/assembleRelease"
+          echo " would fail fast by design."
+          echo ""
+          echo " To enable the signed release delivery channel, add repo secrets:"
+          echo "   RELEASE_KEYSTORE_BASE64  (upload .jks, base64-encoded)"
+          echo "   STORE_PASSWORD, KEY_PASSWORD"
+          echo " The rolling release below still publishes the debug APK."
+          echo "=============================================================="
+
       # Never publish an APK that is corrupt, unsigned, misaligned, test-only, or missing
       # supported phone ABIs. This validates build output, not the user's downloaded copy.
       - name: Verify release APK integrity and signature
+        if: env.RELEASE_KEYSTORE_CONFIGURED == 'true'
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           BUILD_TOOLS="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
@@ -321,7 +369,7 @@ jobs:
                  --repo "$GITHUB_REPOSITORY" \
                  --target "$GITHUB_SHA" \
                  --title "Ah Studio — Latest Builds" \
-                 --notes "Automated CI builds from \`main\`. Assets are replaced on every green run. Download **AhStudio-release.apk** to side-load the current build (same R8-minified code path as the Play bundle)."; then
+                 --notes "Automated CI builds from \`main\`. Assets are replaced on every green run. The attached notes below list exactly which APK is attached this run (debug APK always; signed release APK only when the upload keystore is configured)."; then
               created=1
               break
             fi
@@ -338,21 +386,43 @@ jobs:
           # Copy to the canonical names first, then upload plainly - identical behaviour
           # on every runner image. Legacy-named assets are removed so the release shows
           # exactly one canonical set and nobody side-loads a stale file by mistake.
-          cp "app/build/outputs/apk/release/app-release.apk" /tmp/AhStudio-release.apk
-          cp "app/build/outputs/apk/debug/app-debug.apk" /tmp/AhStudio-debug.apk
-          cp "app/build/outputs/bundle/release/app-release.aab" /tmp/AhStudio-release.aab
-          (cd /tmp && sha256sum AhStudio-release.apk > AhStudio-release.apk.sha256)
-          APK_SHA="$(cut -d' ' -f1 /tmp/AhStudio-release.apk.sha256)"
-          APK_SIZE="$(stat -c %s /tmp/AhStudio-release.apk)"
+          #
+          # The signed release artifacts exist ONLY when the upload keystore was configured
+          # (see RELEASE_KEYSTORE_CONFIGURED). Without it the rolling release ships the
+          # debug APK alone, and the notes say so explicitly - the notes must never promise
+          # a signed release APK that is not actually attached.
+          DEBUG_APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$DEBUG_APK" || { echo "debug APK missing - nothing to publish"; exit 1; }
+          cp "$DEBUG_APK" /tmp/AhStudio-debug.apk
+          ASSETS="/tmp/AhStudio-debug.apk"
+          LEGACY="app-release.apk app-debug.apk app-release.aab"
+          NOTES_MAIN="Automated CI builds from main (source: $GITHUB_SHA)."
+          if [ "$RELEASE_KEYSTORE_CONFIGURED" = "true" ] && [ -s "app/build/outputs/apk/release/app-release.apk" ]; then
+            cp "app/build/outputs/apk/release/app-release.apk" /tmp/AhStudio-release.apk
+            cp "app/build/outputs/bundle/release/app-release.aab" /tmp/AhStudio-release.aab
+            (cd /tmp && sha256sum AhStudio-release.apk > AhStudio-release.apk.sha256)
+            APK_SHA="$(cut -d' ' -f1 /tmp/AhStudio-release.apk.sha256)"
+            APK_SIZE="$(stat -c %s /tmp/AhStudio-release.apk)"
+            ASSETS="/tmp/AhStudio-release.apk /tmp/AhStudio-debug.apk /tmp/AhStudio-release.aab /tmp/AhStudio-release.apk.sha256"
+            NOTES_MAIN="For side-loading, download **AhStudio-release.apk** (Android 7 / API 24 or newer). Size: $APK_SIZE bytes. SHA-256: $APK_SHA. The .aab and checksum are not installable APK files."
+          else
+            NOTES_MAIN="No upload keystore is configured (XC-12 refuses unsigned/debug-signed release artifacts), so this run ships the **debug APK** (Android 7 / API 24 or newer, debug-signed, installable). Size: $(stat -c %s /tmp/AhStudio-debug.apk) bytes. Add secrets RELEASE_KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD to enable the signed release channel."
+          fi
           for attempt in 1 2 3; do
-            if gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber \
-                 /tmp/AhStudio-release.apk /tmp/AhStudio-debug.apk /tmp/AhStudio-release.aab /tmp/AhStudio-release.apk.sha256; then
-              for old in app-release.apk app-debug.apk app-release.aab; do
+            if gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber $ASSETS; then
+              for old in $LEGACY; do
                 gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
               done
+              # Remove stale signed-release assets left over from a keystore-configured run
+              # if this run has no keystore (the notes must match the attached assets).
+              if [ "$RELEASE_KEYSTORE_CONFIGURED" != "true" ]; then
+                for old in AhStudio-release.apk AhStudio-release.aab AhStudio-release.apk.sha256; do
+                  gh release delete-asset "$TAG" "$old" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
+                done
+              fi
               gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" \
                 --title "Ah Studio — Latest Builds" \
-                --notes "Automated CI builds from main (source: $GITHUB_SHA). For side-loading, download **AhStudio-release.apk** (Android 7 / API 24 or newer). Size: $APK_SIZE bytes. SHA-256: $APK_SHA. The .aab and checksum are not installable APK files. The build-time checks do not verify downloads or physical devices."
+                --notes "$NOTES_MAIN The build-time checks do not verify downloads or physical devices."
               echo "Assets published to release $TAG"
               exit 0
             fi

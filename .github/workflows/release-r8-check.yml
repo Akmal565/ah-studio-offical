@@ -10,6 +10,15 @@
 #
 # Runs only when the things that can change R8's view of the model graph change, so it
 # costs nothing on ordinary code PRs.
+#
+# Why `:app:minifyReleaseWithR8` and not `assembleRelease`: XC-12 in app/build.gradle.kts
+# fail-fasts every release PACKAGING task (packageRelease/assembleRelease/bundleRelease)
+# when the upload keystore is not configured — deliberately, so an unidentifiable
+# (unsigned/debug-signed) "release" artifact can never be produced by accident. The R8
+# gate does not need a packaged APK: its entire purpose is "R8 completes and the kept
+# model names survive in the dex". `minifyReleaseWithR8` runs the real R8 task (same
+# shrinking the release APK gets) and stops before packaging/signing, so the gate stays
+# green without a keystore while XC-12 remains fully enforced.
 
 name: release-r8-check
 
@@ -28,7 +37,7 @@ on:
 
 jobs:
   assemble-release:
-    name: :app:assembleRelease (R8 runs) + model-graph dex sanity
+    name: :app:minifyReleaseWithR8 (R8 runs) + model-graph dex sanity
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -44,21 +53,41 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Assemble release (this is where R8 actually runs)
-        run: ./gradlew :app:assembleRelease --stacktrace --max-workers=2
+      - name: Run R8 (this is where shrinking actually happens; stops before packaging)
+        run: ./gradlew :app:minifyReleaseWithR8 --stacktrace --max-workers=2
+
+      - name: R8 really ran (mapping.txt exists)
+        run: |
+          # The mapping file is a direct product of the R8 task; if it is missing,
+          # shrinking did not run and the dex check below would be meaningless.
+          test -s app/build/outputs/mapping/release/mapping.txt
+          wc -l app/build/outputs/mapping/release/mapping.txt
 
       - name: Dex sanity — Moshi-reflected model names survive R8
         run: |
           # A class-level -keep keeps the ORIGINAL names in the dex string pool. If the names
           # are gone, the classes were merged/renamed and TimelineSerializer's <clinit> will
           # crash on the first non-empty-timeline save ("Cannot serialize abstract class").
-          unzip -o app/build/outputs/apk/release/app-release*.apk 'classes*.dex' -d /tmp/r8check >/dev/null
+          #
+          # The dexes of the app's own classes are the output of the minify task under
+          # app/build/intermediates/dex/release/minifyReleaseWithR8/. Fail loudly when no dex
+          # is found: "nothing to check" must never pass as "all names present".
+          DEXES="$(find app/build/intermediates/dex/release/minifyReleaseWithR8 -name '*.dex' 2>/dev/null)"
+          if [ -z "$DEXES" ]; then
+            DEXES="$(find app/build/intermediates/dex -name '*.dex' 2>/dev/null)"
+          fi
+          if [ -z "$DEXES" ]; then
+            echo "NO DEX OUTPUT FOUND — cannot verify the R8 model graph (honest failure, not a fake pass)"
+            exit 1
+          fi
+          echo "Dex files to check:"
+          echo "$DEXES"
           MISSING=0
           for NAME in CropSettings VideoClip Timeline MasterAudioSettings; do
-            if ! grep -q "$NAME" /tmp/r8check/classes*.dex; then
-              echo "MISSING from dex: $NAME (R8 merged/renamed it away)"; MISSING=1
-            else
+            if echo "$DEXES" | xargs grep -q "$NAME"; then
               echo "present in dex: $NAME"
+            else
+              echo "MISSING from dex: $NAME (R8 merged/renamed it away)"; MISSING=1
             fi
           done
           exit $MISSING

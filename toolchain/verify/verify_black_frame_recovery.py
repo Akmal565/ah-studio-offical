@@ -152,7 +152,8 @@ def main() -> int:
     check("if (composedFrames == 0L && emptyFrames > 0L && hiddenStackCanvas == null)" in export, "an unintentionally empty export is refused")
     check("ExportValidator.checkDecodedFrames(outputFile, hiddenStackCanvas)" in export, "the muxed file's decoded frames are verified")
     check("ExportBlackFrameGuard.mayRetryBlackOutput(blackOutputAttempts)" in export, "a black output is retried a bounded number of times")
-    check("ExportBlackFrameGuard.useNativeCompositor(attemptNo)" in export, "the retry switches compositor")
+    check("ExportBlackFrameGuard.useNativeCompositor(lastFailureKind)" in export,
+          "the retry switches compositor, driven by the failure KIND (EX-03)")
     check("rend.nativeCompositorEnabled = useNativeCompositor" in export, "the retry's renderer really uses the fallback compositor")
     check("fun checkDecodedFrames(file: File, hiddenStackCanvas: Long? = null): FrameCheckResult" in validator, "the validator exposes a frames-only check")
     check("if (black == stats.size && !ExportContentRules.expectedBlackCanvas(hiddenStackCanvas)) ExportFailure.ALL_FRAMES_BLACK else null" in validator, "the frames-only check reports all-black output")
@@ -182,8 +183,42 @@ def main() -> int:
     guard_test = read(GUARD_TEST)
     for name in ("probes cover the first frames", "abandoned only when every readable probe is black",
                  "dark intro or fade-in does not abort", "unavailable readbacks never count as black",
-                 "retried once", "only the first attempt uses the native compositor"):
+                 "retried once", "only a black-output verdict switches to the fallback compositor"):
         check(name in guard_test, f"test covers: {name}")
+
+    print("-- the live preview's effect pass never swaps a black output for the composed frame --")
+    # The reported bug: applying an Effects-tool effect switched the preview to the GPU compositor,
+    # whose post-process pass cleared its output FBO and adopted it even when the effect draw
+    # failed (shader program unavailable / GL error at draw time). The composed picture was
+    # replaced by black while the frame still counted as presented, so every watchdog stayed
+    # silent and the preview stayed black until the effect was set back to None.
+    fx = slice_between(renderer, "var effectPassFailure: String?", "// 8. Final Blit Pass")
+    check("if (currentOutputFbo.getTextureId() == currentInputTex)" in fx,
+          "an effect pass never draws into the texture it reads (GL feedback loop guard)")
+    check("val drewEffect = applyEffect(" in fx, "the effect pass captures whether the draw succeeded")
+    check("): Boolean {" in slice_between(renderer, "private fun applyEffect(", "val errorsBefore"),
+          "applyEffect reports whether it actually drew")
+    check("return frameGlErrors.size == errorsBefore" in renderer,
+          "a draw that raised GL errors is reported as failed, not successful")
+    check("if (drewEffect) {" in fx and "currentInputTex = currentOutputFbo.getTextureId()" in fx,
+          "a successful pass's output becomes the chain input")
+    check("if (effectPassFailure == null) effectPassFailure = detail" in fx,
+          "a failed pass is recorded for the RenderReport instead of silently blackening the frame")
+    check("val effectPassFailure: String? = null" in renderer,
+          "the RenderReport carries the effect-pass failure")
+    check('append(" effectPassFailure={")' in renderer,
+          "describe() surfaces the effect-pass failure to the export validator / diagnostics")
+    check("effectPassFailure = effectPassFailure" in slice_between(renderer, "return RenderReport(", "// 8. Final Blit Pass") or
+          "effectPassFailure = effectPassFailure" in renderer,
+          "render() forwards the effect-pass failure in its report")
+    # The compositor must not present frames on a renderer with missing programs: presenting
+    # identity frames would keep the compositor "alive" and hide the failure from every watchdog.
+    compositor = read(os.path.join(MAIN, "java/com/example/engine/preview/PreviewCompositor.kt"))
+    check("if (!rend.glProgramsReady)" in compositor,
+          "the preview compositor refuses to present on a renderer with missing shader programs")
+    check("check(renderer.glProgramsReady)" in read(
+        os.path.join(MAIN, "java/com/example/engine/effects/thumbnails/EffectThumbnailPipeline.kt")),
+        "the thumbnail pipeline still enforces the same readiness contract")
 
     print()
     failures = [label for ok, label in RESULTS if not ok]

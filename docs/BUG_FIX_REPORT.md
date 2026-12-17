@@ -237,3 +237,51 @@ debug APK.
 - Project-switch + undo/redo fuzzing; reversed-clip audio sync in preview vs export.
 - Rotation/state-restore in the caption panel and editor tool panels.
 - Low-storage export abort path and crash-recovery session restore.
+
+---
+
+## 6. Post-mission field report (17 Dec 2026): effect applied → black playback preview
+
+**User report:** applying an Effects-tool effect to a video turns the playback preview black; setting
+the effect back to None brings the video back on the preview screen.
+
+**Reproduction path in the code:** an Effects-tool effect (draft or committed) is rendered ONLY by the
+GPU compositor (`PreviewCoveragePolicy` routes effect clips / tracked regions to it), so the first
+effect tap switches the preview from the player path to the compositor. Inside the compositor's
+post-process pass (`GpuCompositionRenderer.render`) each effect shader runs into a freshly CLEARED
+output FBO, and the pass adopted that FBO's texture unconditionally. When the effect draw failed for
+any reason (the effect shader program did not compile on the device, or the draw raised a GL error),
+the composed picture was replaced by the cleared black texture — while the frame still counted as
+"presented" (the compositor's stats kept advancing), so EVERY watchdog (activation probe, playback
+stall watch) stayed silent and the preview stayed black for as long as any effect was active. Setting
+None removed the effect clips, the compositor deactivated, and the player path showed the video again
+— exactly the reported on/off pattern. The export pipeline had a black-frame guard for this defect
+class; the live preview's effect pass never got one.
+
+**Fix (root cause, no suppression):**
+1. `applyEffect` now returns whether the effect quad was actually drawn (program exists AND the draw
+   raised no GL error). A failed pass keeps the COMPOSED frame — the same honest identity fallback
+   the player path uses (`Media3EffectPipeline.FALLBACK_IDENTITY`) — instead of swapping in black.
+2. The ping-pong bookkeeping never draws into the texture the pass reads (GL feedback-loop guard),
+   and the output slot advances on every pass so a failed output FBO is never reused as-is.
+3. The skip is recorded in `RenderReport.effectPassFailure` (+ `describe()`), once-per-type logged,
+   so the export validator and preview diagnostics can tell "effect draw failed" apart from a clean
+   frame. The stale initGl log ("output will be black") now states the real behaviour.
+4. `PreviewCompositor.renderFrame` refuses to present on a renderer whose mandatory shader programs
+   did not compile (`glProgramsReady`, the same contract the thumbnail pipeline enforces): not
+   presenting lets the engine's activation watchdog fall back to the player path and the bounded
+   self-retry rebuild the GL session, instead of presenting identity frames forever with the failure
+   hidden.
+5. Drift guards: `verify_black_frame_recovery.py` gained a "the live preview's effect pass never
+   swaps a black output for the composed frame" section (11 checks); two pre-existing stale checks
+   in `verify_export_orientation.py` (exact-string drift from the crop tool's `includeCropDrafts`
+   parameter) were repaired; new JVM test `RenderReportEffectPassContractTest` pins the report
+   contract.
+
+**Executed verification (sandbox, 17 Dec 2026):** `:app:compileDebugKotlin` + `:app:assembleDebug`
+green; targeted JVM suite `com.example.engine.preview.*` + `com.example.engine.composition.*` +
+`ExportBlackFrameGuardTest` = 209 tests / 0 failures; `RenderReportEffectPassContractTest` 4/4;
+`MasterEffectRegistryTest` 13/13; static verifiers all green (effect shaders 1,163 / render contract
+52 / shader parity 56 / sampler contract 37 / texture units 60 / black-frame recovery 71 /
+export orientation 132 — 0 failures each). Device confirmation of the visual fix remains
+device-test-pending.

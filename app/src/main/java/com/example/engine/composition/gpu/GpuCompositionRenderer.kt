@@ -524,6 +524,9 @@ class GpuCompositionRenderer(private val context: Context) {
   /** Draw sites that already logged a detailed failure (log once per site, not once per frame). */
   private val loggedGlErrorSites = HashSet<String>()
 
+  /** Effect types whose failed post-process pass already logged its identity fallback (no per-frame spam). */
+  private val loggedEffectPassFailures = HashSet<String>()
+
   /**
    * Targeted GL error check for one draw call. When the draw raised an error it records WHERE the
    * frame actually broke — thread, current EGL context, framebuffer binding + completeness, the
@@ -623,7 +626,9 @@ class GpuCompositionRenderer(private val context: Context) {
       if (programStabOes == 0) add("programStabOes")
     }
     if (failedPrograms.isNotEmpty()) {
-      Log.e(TAG, "initGl: shader program creation failed for $failedPrograms - output will be black")
+      Log.e(TAG, "initGl: shader program creation failed for $failedPrograms - the affected " +
+        "passes will be SKIPPED (identity fallback keeps the composed frame; the failure is " +
+        "reported per frame via RenderReport.effectPassFailure), never silently drawn black")
     }
 
     isInitialized = true
@@ -1335,6 +1340,16 @@ class GpuCompositionRenderer(private val context: Context) {
       composeFailure = retryFailure
     }
 
+    // Post-process shader effects run over the composed frame, ping-ponging the output between
+    // fboB and fboA. THE BLACK-FRAME RULE: the pass clears its output FBO BEFORE drawing, so a
+    // draw that fails for any reason (effect shader program unavailable, GL error at draw time)
+    // must NOT hand back that cleared texture - adopting it used to REPLACE the composed picture
+    // with black while the frame still counted as presented (stats advanced, so every watchdog
+    // stayed silent): the reported "applying an effect turns the playback preview black; None
+    // brings the video back" bug. A failed pass keeps the composed frame instead - the same
+    // honest identity fallback the player path uses (Media3EffectPipeline.FALLBACK_IDENTITY) -
+    // and the skip is recorded in the RenderReport (effectPassFailure / glErrorDetail).
+    var effectPassFailure: String? = null
     if (hasPostProcess && currentInputTex > 0) {
       GLES20.glDisable(GLES20.GL_BLEND)
       fboB.setup(viewportWidth, viewportHeight)
@@ -1342,11 +1357,16 @@ class GpuCompositionRenderer(private val context: Context) {
 
       for (i in postProcessEffects.indices) {
         val effect = postProcessEffects[i]
+        // Never draw into the texture the pass reads (GL feedback loop, undefined output). With
+        // two framebuffers one advance always lands on the other texture.
+        if (currentOutputFbo.getTextureId() == currentInputTex) {
+          currentOutputFbo = if (currentOutputFbo == fboB) fboA else fboB
+        }
         currentOutputFbo.bind()
         GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
         GLES20.glDisable(GLES20.GL_BLEND)
-        applyEffect(
+        val drewEffect = applyEffect(
           effectType = effect.effectType,
           intensity = effect.intensity,
           timeSec = effect.timeInEffectMs / 1000f,
@@ -1355,7 +1375,19 @@ class GpuCompositionRenderer(private val context: Context) {
           viewportHeight = viewportHeight
         )
         currentOutputFbo.unbind()
-        currentInputTex = currentOutputFbo.getTextureId()
+        if (drewEffect) {
+          currentInputTex = currentOutputFbo.getTextureId()
+        } else {
+          val detail = "effect pass ${effect.effectType} drew nothing (programEffect=${
+            if (programEffect != 0) "linked" else "MISSING"
+          }, glDetail=${frameGlErrorDetail ?: "none"})"
+          if (effectPassFailure == null) effectPassFailure = detail
+          if (loggedEffectPassFailures.add(effect.effectType.name)) {
+            Log.e(TAG, "$detail - keeping the un-effected composed frame instead of a black one")
+          }
+        }
+        // The output slot advances on EVERY pass, successful or not: a failed draw leaves its
+        // output FBO with garbage/clear content that must never be reused as-is either.
         currentOutputFbo = if (currentOutputFbo == fboB) fboA else fboB
       }
     }
@@ -1374,7 +1406,8 @@ class GpuCompositionRenderer(private val context: Context) {
       usedNativeCompositor = usedNativeCompositor,
       failure = composeFailure,
       glErrors = frameGlErrors.toList() + drainGlErrors(),
-      glErrorDetail = frameGlErrorDetail
+      glErrorDetail = frameGlErrorDetail,
+      effectPassFailure = effectPassFailure
     )
   }
 
@@ -1390,6 +1423,10 @@ class GpuCompositionRenderer(private val context: Context) {
    * @property glErrors GL errors raised during this frame (diagnostics; empty when clean)
    * @property glErrorDetail GL state snapshot of the first failing draw (site, thread, EGL context,
    *   framebuffer binding/completeness, texture target/id, program link/validate status)
+   * @property effectPassFailure why a post-process effect pass was skipped, if one was. The skipped
+   *   pass keeps the composed frame (identity fallback) instead of swapping in its cleared black
+   *   output - the report carries the evidence that the picture is the UN-EFFECTED one, so callers
+   *   (export validator, preview diagnostics) can tell "effect draw failed" apart from a clean frame.
    */
   data class RenderReport(
     val layersDrawn: Int,
@@ -1397,7 +1434,8 @@ class GpuCompositionRenderer(private val context: Context) {
     val usedNativeCompositor: Boolean,
     val failure: String? = null,
     val glErrors: List<Int> = emptyList(),
-    val glErrorDetail: String? = null
+    val glErrorDetail: String? = null,
+    val effectPassFailure: String? = null
   ) {
     /** True when the frame carries no picture: the destination keeps its cleared (black) content. */
     val drewNothing: Boolean get() = layersDrawn <= 0 || compositedTexture <= 0
@@ -1410,6 +1448,7 @@ class GpuCompositionRenderer(private val context: Context) {
         append(" glErrors=").append(glErrors.joinToString(prefix = "[", postfix = "]") { "0x${Integer.toHexString(it)}" })
       }
       glErrorDetail?.let { append(" glErrorDetail={").append(it).append('}') }
+      effectPassFailure?.let { append(" effectPassFailure={").append(it).append('}') }
     }
   }
 
@@ -3398,6 +3437,7 @@ class GpuCompositionRenderer(private val context: Context) {
   fun onContextLost() {
     isInitialized = false
     loggedGlErrorSites.clear()
+    loggedEffectPassFailures.clear()
     // Uniform location cache is per-program; on context loss every program is recreated so the
     // cached locations are stale (they point at the old, deleted program names). Drop the cache;
     // the next initGl + bindCommonUniforms / bindMaskUniforms / applyEffect will rebuild it.
@@ -3666,6 +3706,14 @@ class GpuCompositionRenderer(private val context: Context) {
     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
   }
 
+  /**
+   * Runs one post-process shader effect over [inputTexId] into the CURRENTLY BOUND framebuffer.
+   *
+   * Returns TRUE when the effect quad was actually drawn (the program exists and the draw raised
+   * no GL error). FALSE means the destination kept its cleared content - the caller must NOT
+   * adopt it as the frame (that adoption was the black-preview bug this contract fixes); the
+   * composed frame is kept instead and the failure is reported.
+   */
   private fun applyEffect(
     effectType: EffectType,
     intensity: Float,
@@ -3673,8 +3721,9 @@ class GpuCompositionRenderer(private val context: Context) {
     inputTexId: Int,
     viewportWidth: Int,
     viewportHeight: Int
-  ) {
-    if (programEffect == 0) return
+  ): Boolean {
+    if (programEffect == 0) return false
+    val errorsBefore = frameGlErrors.size
     GLES20.glUseProgram(programEffect)
 
     val uniforms = ProgramUniformCache.forProgram(programEffect)
@@ -3705,6 +3754,9 @@ class GpuCompositionRenderer(private val context: Context) {
 
     drawQuad(programEffect)
     checkDrawErrors("postProcessEffect", programEffect, GLES20.GL_TEXTURE_2D, inputTexId)
+    // The draw is honest only when it raised no GL error: a failing draw leaves the destination
+    // cleared, which the caller must never present as the frame.
+    return frameGlErrors.size == errorsBefore
   }
 
   fun invalidateClip(clipId: String) {

@@ -145,17 +145,24 @@ check(
     "the muxer hint comes from the policy (0)",
 )
 
-# Preview and export must blit the same way: the only allowed difference is deterministic masks.
+# Preview and export must blit the same way: the only allowed difference is deterministic masks
+# (and includeCropDrafts, which the crop tool added later - preview-only by definition).
+# Whitespace-normalised matching: the constructor may be wrapped across lines, the CONTRACT is
+# the parameter list, not the formatting.
 check(
     "FramePresentation.PREVIEW" in strip_comments(preview),
     "the preview renders with FramePresentation.PREVIEW",
 )
+graph_flat = " ".join(graph.split())
 check(
-    "val PREVIEW = FramePresentation(flipY = false, flipX = false, deterministicMasks = false)" in graph,
+    "val PREVIEW = FramePresentation( flipY = false, flipX = false, deterministicMasks = false" in graph_flat
+    and "includeCropDrafts = true" in graph_flat.split("val PREVIEW = FramePresentation(", 1)[1][:120],
     "FramePresentation.PREVIEW blits with flipY = false, flipX = false",
 )
+export_factory = graph_flat.split("fun export(flipY: Boolean)", 1)[1][:160] if "fun export(flipY: Boolean)" in graph_flat else ""
 check(
-    "fun export(flipY: Boolean) = FramePresentation(flipY = flipY, flipX = false, deterministicMasks = true)" in graph,
+    "flipY = flipY" in export_factory and "flipX = false" in export_factory
+    and "deterministicMasks = true" in export_factory and "includeCropDrafts = false" in export_factory,
     "FramePresentation.export only varies the flip it is given and the mask determinism",
 )
 

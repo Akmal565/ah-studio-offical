@@ -147,6 +147,8 @@ class PreviewCompositor(
   private var statsWindowFrames = 0L
   /** GL-thread only: last "presented" diagnostic timestamp (1/s throttle, no per-frame spam). */
   @Volatile private var lastPresentLogAtMs = 0L
+  /** GL-thread only: the missing-programs failure is logged once per compositor instance (no spam). */
+  private val glProgramGateLogged = AtomicBoolean(false)
 
   init {
     glHandler.post { setUpGl() }
@@ -275,6 +277,23 @@ class PreviewCompositor(
 
   private fun renderFrame(tl: Timeline, pos: Long): Boolean {
     val rend = checkNotNull(renderer)
+    // Honest GL foundation gate (same contract the effect-thumbnail pipeline enforces with its
+    // check(renderer.glProgramsReady) throw): a renderer whose mandatory shader programs did not
+    // compile must not present frames. Presenting anyway would show the un-effected picture with
+    // every post-process effect silently skipped (the identity fallback inside the renderer keeps
+    // it non-black), the compositor would keep "presenting" forever, the engine's watchdogs would
+    // never fire, and the user would conclude "effects do nothing" with zero diagnostics.
+    // Returning false counts as NOT presented: the activation watchdog falls back to the player
+    // path (bounded self-retries rebuild the GL session, which recovers transient context
+    // problems), and the failure is logged here.
+    if (!rend.glProgramsReady) {
+      if (glProgramGateLogged.compareAndSet(false, true)) {
+        Log.e(TAG, "GPU preview renderer has missing shader programs; not presenting frames " +
+          "until the GL session recovers (engine will fall back / retry on a fresh session)")
+      }
+      scheduleRetryPulse()
+      return false
+    }
     uploadLoadedImages(rend)
 
     // Video/Photo tap-preview: the panel's UNCOMMITTED effect draft is merged into the evaluated

@@ -13,7 +13,11 @@ import sys
 import zipfile
 
 PACKAGE = "com.aistudio.videostudio.hkmqzp"
-ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
+# XC-15 (app/build.gradle.kts): release artifacts ship arm64-v8a + armeabi-v7a only.
+# x86_64 is an emulator-only ABI and is intentionally excluded from release builds
+# (it would roughly double the native payload with libah_engine + libah_whisper per ABI).
+# A release-APK verifier must match the release ABI set, not the debug one.
+ABIS = ("arm64-v8a", "armeabi-v7a")
 LIBRARIES = ("libah_engine.so", "libah_whisper.so")
 
 

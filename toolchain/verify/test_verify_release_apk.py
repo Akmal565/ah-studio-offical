@@ -10,7 +10,7 @@ import verify_release_apk as gate
 
 GOOD_BADGING = """package: name='com.aistudio.videostudio.hkmqzp' versionCode='1'
 sdkVersion:'24'
-native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'
+native-code: 'arm64-v8a' 'armeabi-v7a'
 """
 
 

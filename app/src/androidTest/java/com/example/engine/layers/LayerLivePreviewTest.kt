@@ -89,10 +89,10 @@ class LayerLivePreviewTest {
         return@setContent
       }
       val project by engine.timeline.collectAsState()
-      val pos by engine.currentPositionMs.collectAsState()
       val playing by engine.isPlaying.collectAsState()
       val overlayIds by playback.overlayPlayerIds.collectAsState()
-      VideoPreviewSurface(timeline = project, currentPosMs = pos, isPlaying = playing,
+      val playhead = engine.currentPositionMs.collectAsState()
+      VideoPreviewSurface(timeline = project, playheadState = playhead, isPlaying = playing,
         aspectRatio = project.aspectRatio, playbackEngine = playback, player = playback.player,
         overlayPlayerIds = overlayIds, onBindOverlaySurface = playback::bindOverlaySurface,
         onGetOverlayPlayer = playback::getOverlayPlayer, modifier = Modifier.size(240.dp, 180.dp).testTag("live"))

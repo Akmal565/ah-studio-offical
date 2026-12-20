@@ -17,9 +17,14 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
     <!-- XC-05: long exports must survive the app being backgrounded. The foreground service
-         anchors the process at foreground priority and shows real export progress. -->
+         anchors the process at foreground priority and shows real export progress.
+         FOREGROUND_SERVICE_MEDIA_PROCESSING is required on API 35+ (Android 15/16) for the
+         mediaProcessing type used for video export/transcoding. FOREGROUND_SERVICE_DATA_SYNC is
+         required when the service runs as dataSync on Android 14 (API 34) and below, where the
+         mediaProcessing type does not exist yet. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -63,11 +68,14 @@
             android:value="face,ica,pose,subject_segment" />
 
         <!-- XC-05: keeps long exports alive when the app is backgrounded; shows real progress
-             notification with a cancel action. mediaProcessing type applies to API 34+. -->
+             notification with a cancel action. The service requests mediaProcessing on
+             API 35+ (the correct type for video export/transcoding) and dataSync on
+             API 29-34 (mediaProcessing does not exist below API 35); both types must be
+             declared here so each runtime request is a declared subset. -->
         <service
             android:name="com.example.engine.export.ExportForegroundService"
             android:exported="false"
-            android:foregroundServiceType="mediaProcessing" />
+            android:foregroundServiceType="dataSync|mediaProcessing" />
 
     </application>
 

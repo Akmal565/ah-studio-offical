@@ -15,7 +15,7 @@ reproduced the byte-identical APK), and the debug + release APKs both build nati
 |---|---|
 | Data safety | Project-switch undo corruption, shape-clip editing, selection truth, Room migration — fixed, tests green |
 | Auto captions | ViewModel-owned pipeline, monotonic honest progress (100 % only after captions applied), junk-word filter strengthened, bounded translation, LRU cache (incl. a construction-crash regression the test suite caught and we fixed), thread heuristic |
-| Export engine | Bounded verification, chunked audio RAM safety, failure-kind retry, priming compensation, texture-bind cache, leak reaper, foreground-service background export, non-purgeable library backing + relink |
+| Export engine | Bounded verification, chunked audio RAM safety, failure-kind retry, priming compensation, texture-bind cache, leak reaper, foreground-service background export (FGS type now mediaProcessing on API 35+ / dataSync on API 29-34, with an in-service rejection fallback — fixes the Android 14/15/16 `InvalidForegroundServiceTypeException` startup crash), non-purgeable library backing + relink |
 | Timeline | Reverse restore fidelity (exact trimmed window), ripple policies, one-undo-per-action, undo memory halved, visible-window culling, invariant-tested speed changes |
 | Audio DSP | RBJ formulas corrected, fade-in artefacts removed at clip starts, duration-preserving voice FX, recorder robustness, WAV parser hardening |
 | Fake features | All 12 FK findings resolved: real wiring where possible, honest removal/rewording where a backend does not exist. Nothing is simulated |

@@ -35,6 +35,43 @@ on 17 December 2026. The previously delivered APK was reproduced byte-for-byte (
 | `./gradlew :app:lintDebug` | NOT RUN — full lint needs more RAM than the sandbox allows together with the test suite; lint's release-vital checks are re-enabled in build config (XC-17) and run on CI |
 | `./gradlew :app:connectedDebugAndroidTest` | NOT RUN — requires a device/emulator; CI workflow `device-export-verify.yml` is the designated device verdict |
 
+**21 Dec 2026 — Export foreground-service startup crash fix (Android 14/15/16), executed in
+this sandbox.**
+
+User-reported production crash: `InvalidForegroundServiceTypeException: "Starting FGS with type
+none"` at `ExportForegroundService.kt:96` on Android 16 / targetSdk 36. Root cause verified
+against the actual sources (androidx.core `ServiceCompat` and AOSP `ActiveServices` /
+`ForegroundServiceTypePolicy` for Android 14, 15 and 16): `ServiceCompat.startForeground` masks
+the requested FGS type with `FOREGROUND_SERVICE_TYPE_ALLOWED_SINCE_U`, a mask of the types Android
+14 knows that does NOT include `FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING` (API 35+). The masked
+type is 0 (NONE) on every Android 14/15/16 device, and for targetSdk >= 34 apps the platform
+hard-rejects a NONE type. Additionally the manifest only declared `mediaProcessing`, which is an
+unknown bit on Android 14 (API 34) devices, and the service lacked the single-arg
+`onTimeout(int)` override Android 15 calls. Fixes: the service now calls `Service.startForeground`
+directly with an explicit version-valid type (mediaProcessing on API 35+, dataSync on API 29-34,
+2-arg pre-Q), retries once with the declared dataSync type if the device rejects mediaProcessing
+(the type is flag-gated on some Android 15/16 builds), the manifest declares
+`dataSync|mediaProcessing` plus `FOREGROUND_SERVICE_DATA_SYNC`, both `onTimeout` signatures stop
+the service safely (cancelling the export), and the progress mirror resets per export session.
+Existing export engine untouched.
+
+| Command | Result |
+|---|---|
+| `./gradlew :app:compileDebugUnitTestKotlin` | **BUILD SUCCESSFUL** |
+| `./gradlew :app:testDebugUnitTest --tests "com.example.engine.export.*" --tests "com.example.ExportSystemTest"` | **BUILD SUCCESSFUL** — 49 new ExportForegroundService regression tests green (48 passed, 1 intentional `Assume`-skip on API 34 for the 35+-only rejection test) + existing ExportSystemTest green. Verified from the JUnit XML: `ExportForegroundServiceApi34Test` 15/15 (1 skip), `Api35` 15/15, `Api36` 15/15, `FallbackApi35` 2/2, `FallbackApi36` 2/2 |
+| `./gradlew :app:assembleDebug` | **BUILD SUCCESSFUL** (full APK incl. CMake native build) |
+
+The new regression tests pin: manifest contract (`foregroundServiceType="dataSync|mediaProcessing"`,
+all three FOREGROUND_SERVICE* permissions), version-valid type resolution (API 24-36), promotion
+type per device OS, the ServiceCompat masking root cause (executes the real androidx.core code and
+asserts it strips mediaProcessing to NONE — flags any future androidx fix), duplicate-start
+single-notification behaviour, cancel-action hook + notification removal, both `onTimeout`
+signatures, progress mirroring incl. the new-export reset and service-instance recreation, the
+one-shot mediaProcessing→dataSync fallback (custom one-shot-rejection shadow), and the honest
+double-failure path (rethrow + self-stop, no silent suppression). Tests are split per API level
+(`forkEvery = 1` + Robolectric's DefaultNativeRuntimeLoader zipfs race: multiple sandbox configs
+booting in one JVM can collide on the font-copy step; see the comment in `app/build.gradle.kts`).
+
 **17 Dec 2026 — CI workflow repair (root cause verified in this sandbox).** The committed
 `gradle.properties` carried `org.gradle.java.home=/home/z/jdk21` (a sandbox-only path), which
 crashed every Gradle invocation on GitHub runners with `Value '...' given for org.gradle.java.home

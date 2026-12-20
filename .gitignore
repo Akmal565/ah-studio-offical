@@ -21,3 +21,6 @@ __pycache__/
 .env
 download/*.apk
 download/*.sha256
+
+# Sandbox tooling lives locally but is not part of the app repository
+skills/

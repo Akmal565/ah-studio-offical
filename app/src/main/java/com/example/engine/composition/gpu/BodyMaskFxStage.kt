@@ -4,6 +4,7 @@ import android.opengl.GLES20
 import android.util.Log
 import com.ahstudio.face.gl.FullscreenQuad
 import com.ahstudio.face.gl.GlUtil
+import kotlin.contracts.contract
 import kotlin.math.max
 
 /**
@@ -21,16 +22,22 @@ import kotlin.math.max
  * unavailable, no mask exists yet (preview; a fresh one lands via the registry's onMaskReady
  * hook which re-renders the paused frame), or anything fails. Draft previews are consumed only
  * when [blocking] is false, so an export can never render an uncommitted draft.
+ *
+ * THE BLACK-FRAME RULE (the reported "Body Effects turn the playback preview black" bug): this
+ * pass CLEARS its output framebuffer before drawing, so a draw that failed for any reason (GL
+ * error raised anywhere in the pass, driver refusing the draw) must never hand back that cleared
+ * texture — adopting it replaced the video frame with a fully black one while the frame still
+ * counted as presented (every compositor watchdog stayed silent), and the old latch never fired
+ * because GL errors do not throw. A failed pass therefore returns the ORIGINAL frame ([srcTex])
+ * and counts a strike toward the 3-strike latch below — the same honest contract
+ * [GpuCompositionRenderer.applyEffect] enforces for the post-process effect pass.
  */
 class BodyMaskFxStage {
 
   private val quad = FullscreenQuad()
   private var program = 0
-  private var disabled = false
-  /** Consecutive apply failures; 3 in a row disable the stage (reset only via context loss /
-   *  release). ONE transient GL failure no longer kills every mask-based Body Effect for the
-   *  whole session the way the old instant latch did — matches SubjectCutoutStage's policy. */
-  private var consecutiveFailures = 0
+  /** GL failures must degrade to the original video, never to black: see [StrikeLatch]. */
+  private val latch = StrikeLatch()
   /** Mask mode the stage was last armed for (see [apply]): a DIFFERENT selection re-arms. */
   private var lastArmedMode: com.example.engine.effects.master.BodyMaskMode? = null
   /** Selection epoch the latch was last armed with (see [Params.selectionEpoch]). */
@@ -94,13 +101,12 @@ class BodyMaskFxStage {
     // arrives (re-tapping the SAME preset). Committed-only frames (no draft) never re-arm:
     // their epoch stays COMMITTED_EPOCH, so a latch earned during playback holds until the
     // user actually interacts again.
-    if (params?.mode != lastArmedMode || (params != null && params.selectionEpoch != lastArmedEpoch)) {
+    if (reArmNeeded(lastArmedMode, lastArmedEpoch, params)) {
       lastArmedMode = params?.mode
       lastArmedEpoch = params?.selectionEpoch ?: BodyMaskFxStage.Params.COMMITTED_EPOCH
-      consecutiveFailures = 0
-      disabled = false
+      latch.onSelectionChanged()
     }
-    if (disabled || params == null || params.intensity <= 0f || clipId == null || srcTex <= 0 || width <= 0 || height <= 0) return srcTex
+    if (latch.disabled || stageInactive(params, clipId, srcTex, width, height)) return srcTex
 
     val prevFbo = IntArray(1); GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0)
     val prevViewport = IntArray(4); GLES20.glGetIntegerv(GLES20.GL_VIEWPORT, prevViewport, 0)
@@ -123,6 +129,10 @@ class BodyMaskFxStage {
       GLES20.glDisable(GLES20.GL_BLEND)
       GLES20.glDisable(GLES20.GL_DEPTH_TEST)
       GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+
+      // Pending GL errors from earlier draws in this frame must NOT be attributed to this pass:
+      // the post-draw check below is the black-frame gate, so the queue starts clean.
+      drainPendingGlErrors()
 
       // The person mask for THIS clip texture. Preview: throttled async analysis, reuses the
       // latest mask (a few frames old at worst) and re-renders when a fresh one lands. Export:
@@ -176,16 +186,38 @@ class BodyMaskFxStage {
 
       quad.draw(aPos)
 
+      // THE BLACK-FRAME GATE. `out` was cleared to (0,0,0,0) before the draw, so anything short
+      // of a verified-clean pass must NOT be adopted: a silent GL error (GL_INVALID_OPERATION at
+      // draw time, a sampler conflict, a driver refusing the draw) leaves the cleared BLACK
+      // texture in place, and returning it replaced the composed video frame with black while
+      // the frame still counted as presented. GL errors do not throw, so the catch block below
+      // can never see them — the explicit check is the only honest failure signal. A failed
+      // pass keeps the ORIGINAL video frame and counts one strike toward the latch.
+      val drawError = GLES20.glGetError()
+      if (drawError != GLES20.GL_NO_ERROR) {
+        val extra = drainPendingGlErrors()
+        latch.onFailure()
+        val codes = extra.joinToString(prefix = "", postfix = "") { String.format(" 0x%x", it) }
+        Log.e(
+          TAG,
+          String.format(
+            "Body mask FX pass raised GL error 0x%x%s; passing the ORIGINAL frame through " +
+              "instead of the cleared black output (strike %d/3%s)",
+            drawError, codes, latch.strikes, if (latch.disabled) " - stage disabled until the next selection" else ""
+          )
+        )
+        return srcTex
+      }
+
       GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
       GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
       GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
       GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
-      consecutiveFailures = 0
+      latch.onSuccess()
       out.getTextureId()
     } catch (t: Throwable) {
       Log.e(TAG, "Body mask FX failed; passing frames through", t)
-      consecutiveFailures++
-      if (consecutiveFailures >= 3) disabled = true
+      latch.onFailure()
       srcTex
     } finally {
       GlEsCompat.bindVao(prevVao)
@@ -219,9 +251,20 @@ class BodyMaskFxStage {
     uAspect = GLES20.glGetUniformLocation(program, "uAspect")
   }
 
+  /** GL errors pending right now, drained so a failure check is attributable to its own pass. */
+  private fun drainPendingGlErrors(): List<Int> {
+    val codes = ArrayList<Int>(4)
+    repeat(16) {
+      val error = GLES20.glGetError()
+      if (error == GLES20.GL_NO_ERROR) return codes
+      codes += error
+    }
+    return codes
+  }
+
   fun onContextLost() {
     program = 0
-    disabled = false
+    latch.onContextRestored()
     out.release()
   }
 
@@ -230,8 +273,67 @@ class BodyMaskFxStage {
     if (program != 0) { GLES20.glDeleteProgram(program); program = 0 }
   }
 
-  private companion object {
+  /**
+   * The pure 3-strike decision the stage renders with (JVM-testable, no GL): three CONSECUTIVE
+   * pass failures disable the stage so a broken GPU path degrades to the ORIGINAL VIDEO instead
+   * of black frames; any success or a new user selection (see [onSelectionChanged]) re-arms it,
+   * and a context restore resets the whole state machine.
+   */
+  internal class StrikeLatch(private val maxStrikes: Int = 3) {
+    var strikes: Int = 0
+      private set
+    var disabled: Boolean = false
+      private set
+
+    fun onFailure() {
+      strikes++
+      if (strikes >= maxStrikes) disabled = true
+    }
+
+    fun onSuccess() {
+      strikes = 0
+    }
+
+    /** A NEW user selection is an explicit retry: the latch must never silence it. */
+    fun onSelectionChanged() {
+      strikes = 0
+      disabled = false
+    }
+
+    /** The GL context was rebuilt (EglCore recreation): every invalid resource is gone. */
+    fun onContextRestored() {
+      strikes = 0
+      disabled = false
+    }
+  }
+
+  internal companion object {
     const val TAG = "BodyMaskFxStage"
+
+    /**
+     * The re-arm rule of [apply]: a preset CHANGE or a NEW selection epoch (re-tap) re-arms the
+     * 3-strike latch; a committed-only frame stream (params present with [Params.COMMITTED_EPOCH])
+     * does not, so a latch earned during playback holds until the user actually interacts again.
+     */
+    fun reArmNeeded(previousMode: com.example.engine.effects.master.BodyMaskMode?, previousEpoch: Long, params: Params?): Boolean =
+      params?.mode != previousMode || (params != null && params.selectionEpoch != previousEpoch)
+
+    /**
+     * The pass-through gate of [apply]: no effect selected (None / suppression), a zeroed
+     * intensity, an unknown clip, an invalid source texture or an invalid viewport renders the
+     * ORIGINAL frame untouched. Pinning it as a pure function keeps "None restores the original
+     * video" provable without a GL context. The contract restores the nullability smart casts
+     * the inline condition used to give [apply]: when this returns false, the params and the
+     * clip id are usable as non-null values.
+     */
+    @OptIn(kotlin.contracts.ExperimentalContracts::class)
+    fun stageInactive(params: Params?, clipId: String?, srcTex: Int, width: Int, height: Int): Boolean {
+      contract {
+        returns(false) implies (params != null && clipId != null)
+      }
+      return params == null || params.intensity <= 0f || clipId == null ||
+        srcTex <= 0 || width <= 0 || height <= 0
+    }
 
     const val VS = """
       attribute vec2 aPos;

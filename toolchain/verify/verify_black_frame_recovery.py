@@ -49,6 +49,8 @@ GRAPH = os.path.join(MAIN, "java/com/example/engine/composition/CompositionRende
 EXPORT = os.path.join(MAIN, "java/com/example/engine/export/AsyncFramePipelineEngine.kt")
 GUARD = os.path.join(MAIN, "java/com/example/engine/export/ExportBlackFrameGuard.kt")
 VALIDATOR = os.path.join(MAIN, "java/com/example/engine/export/ProfessionalExportEngine.kt")
+BODY_FX_STAGE = os.path.join(MAIN, "java/com/example/engine/composition/gpu/BodyMaskFxStage.kt")
+COMPOSITOR = os.path.join(MAIN, "java/com/example/engine/preview/PreviewCompositor.kt")
 GUARD_TEST = os.path.join(REPO, "app", "src", "test", "java", "com/example/engine/export/ExportBlackFrameGuardTest.kt")
 GPU_TEST = os.path.join(REPO, "app", "src", "androidTest", "java",
                         "com/example/engine/effects/ColorPipelineGpuInstrumentedTest.kt")
@@ -213,12 +215,49 @@ def main() -> int:
           "render() forwards the effect-pass failure in its report")
     # The compositor must not present frames on a renderer with missing programs: presenting
     # identity frames would keep the compositor "alive" and hide the failure from every watchdog.
-    compositor = read(os.path.join(MAIN, "java/com/example/engine/preview/PreviewCompositor.kt"))
+    compositor = read(COMPOSITOR)
     check("if (!rend.glProgramsReady)" in compositor,
           "the preview compositor refuses to present on a renderer with missing shader programs")
     check("check(renderer.glProgramsReady)" in read(
         os.path.join(MAIN, "java/com/example/engine/effects/thumbnails/EffectThumbnailPipeline.kt")),
         "the thumbnail pipeline still enforces the same readiness contract")
+
+    print("-- BodyMaskFxStage never adopts its cleared output as the frame (Body Effects black preview) --")
+    # The reported bug: selecting any Body Effects preset turned the playback preview BLACK and
+    # selecting None did not restore it. The mask-FX pass cleared its own output FBO to
+    # transparent black, drew the effect quad, and returned that FBO's texture UNCONDITIONALLY —
+    # GL errors do not throw, so a draw that failed at driver level left the CLEARED BLACK
+    # texture in place, adopted it as the frame's main texture, and the 3-strike latch (which
+    # only counted THROWN exceptions) never fired. The stage now drains stale errors before the
+    # pass, gates the output adoption on a clean post-draw glGetError, keeps the ORIGINAL frame
+    # on any failure, and counts silent GL errors toward the latch like the renderer's
+    # applyEffect contract does.
+    body_fx = read(BODY_FX_STAGE)
+    pass_body = slice_between(body_fx, "return try {", "private fun ensureGl()")
+    check("drainPendingGlErrors()" in pass_body,
+          "pending GL errors are drained before the pass so the post-draw check is attributable to it")
+    check("val drawError = GLES20.glGetError()" in pass_body,
+          "the pass verifies the draw with an explicit GL error read (silent errors are the failure signal)")
+    check("return srcTex" in pass_body,
+          "a failed pass returns the ORIGINAL video frame, never the cleared output texture")
+    check("latch.onFailure()" in pass_body and "latch.onSuccess()" in pass_body,
+          "both the silent-GL-error path and the thrown-exception path count toward the same latch")
+    check("out.getTextureId()" in pass_body,
+          "the output texture is adopted only on the verified-clean path")
+    check("THE BLACK-FRAME GATE" in body_fx,
+          "the adoption gate is documented in the stage source")
+    # The pure decision helpers are the JVM-testable half of the contract.
+    check("fun reArmNeeded(previousMode:" in body_fx,
+          "the re-arm rule is a pure, testable function")
+    check("fun stageInactive(params: Params?," in body_fx,
+          "the None/pass-through gate is a pure, testable function")
+    check("internal class StrikeLatch" in body_fx,
+          "the 3-strike latch is a pure, testable state machine")
+    latch_body = slice_between(body_fx, "internal class StrikeLatch", "internal companion object")
+    check("fun onSelectionChanged()" in latch_body and "fun onContextRestored()" in latch_body,
+          "a new selection and a context restore both re-arm the latch")
+    check("strikes >= maxStrikes" in latch_body,
+          "the latch disables after 3 consecutive strikes (bounded, not instant)")
 
     print()
     failures = [label for ok, label in RESULTS if not ok]

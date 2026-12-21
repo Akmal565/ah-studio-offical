@@ -49,6 +49,17 @@ reproduced the byte-identical APK), and the debug + release APKs both build nati
 2. **Device verification.** All 113 FIXED findings carry the status `FIXED - DEVICE TEST PENDING`.
    The minimum device pass is listed in BUG_FIX_REPORT.md §5 and must include the existing
    `connectedDebugAndroidTest` gate (workflow `device-export-verify.yml`).
+   **Partial progress (21 Dec 2026):** the repaired `device-export-verify.yml` now runs the whole
+   instrumented suite on a real **API 36 (Android 16) emulator**. Verdict: 144/171 green; every
+   REAL export pipeline suite passed on Android 16 (ChromaBackgroundExport 8/8, ComplexProject 7/7,
+   ExportValidator 20/20, TrackedEffect 2/2, ExportLookPersistence 1/1, ExportOrientation 1/1,
+   AutoCaptionsPreviewExport 1/1) and the new `ExportForegroundServiceInstrumentedTest` proves the
+   export foreground service reaches the foreground state through the REAL ActiveServices
+   validation on Android 16 (the exact path that crashed in production). 27 failures remain in
+   9 classes — pre-existing test-harness issues (GLES v1 `glGetString` SIGSEGV in two cutout/canvas
+   harness classes on SwiftShader, SwiftShader GPU-pixel thresholds, compose-wait timeouts, one
+   timing budget) documented in TEST_RESULTS.md; they gate the full device pass and are a separate
+   workstream. Gate 2 stays open until those are fixed.
 3. **Full-suite single run on CI.** The sandbox executed the suite in 8 chunks (Robolectric
    metaspace + JVM heap exhaustion in a single run on 4 GB RAM); CI runs it as one task — that run
    must be green on `main`. The `app/build.gradle.kts` test JVM args (`-Xmx1024m`,

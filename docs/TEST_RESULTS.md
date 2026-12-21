@@ -35,6 +35,34 @@ on 17 December 2026. The previously delivered APK was reproduced byte-for-byte (
 | `./gradlew :app:lintDebug` | NOT RUN — full lint needs more RAM than the sandbox allows together with the test suite; lint's release-vital checks are re-enabled in build config (XC-17) and run on CI |
 | `./gradlew :app:connectedDebugAndroidTest` | NOT RUN — requires a device/emulator; CI workflow `device-export-verify.yml` is the designated device verdict |
 
+**21 Dec 2026 — CI push gate + REAL Android 16 (API 36) emulator verdict for the export FGS
+fix.**
+
+| Command / run | Result |
+|---|---|
+| CI run 50696430302 (`main.yml`, commit d74785a) | **SUCCESS** — full unit suite (incl. the 49 new ExportForegroundService regression tests), shader checks, native build, `assembleRelease` + `bundleRelease`, `Verify release APK integrity and signature`, publish. Release steps all `success` (none skipped) |
+| Shipped `AhStudio-release.apk` (84,910,993 bytes, sha256 `4373e01157a59d1f8b857488f739fdc76839d2694137cf97a795ad6945e915c6`, published 2026-12-21T00:29Z, run 50696430302) | Binary manifest verified with pyaxmlparser: `ExportForegroundService` has `foregroundServiceType=0x2001` (`dataSync|mediaProcessing`); permissions `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MEDIA_PROCESSING`, `FOREGROUND_SERVICE_DATA_SYNC` all present |
+| CI run 50702220216 (`device-export-verify.yml`, API 36 x86_64 emulator, SwiftShader GLES, commit d74785a) | **144 / 171 instrumented tests passed; 27 failed (9 classes, triaged below — none related to the FGS fix)**. **`ExportForegroundServiceInstrumentedTest` PASSED on real Android 16**: the service started through the real ActivityManager, reached foreground state (notification posted) and stopped cleanly — the real ActiveServices FGS-type validation that produced the production crash now accepts the promotion. Every REAL full-export suite passed on API 36: ChromaBackgroundExportInstrumentedTest 8/8 (real MP4 exports, decoded back, pixel+audio verified), ComplexProjectExportInstrumentedTest 7/7, ExportValidatorInstrumentedTest 20/20, TrackedEffectExportInstrumentedTest 2/2, ExportLookPersistence 1/1, ExportOrientation 1/1, AutoCaptionsPreviewExport 1/1 — i.e. actual video exports succeed on Android 16 / API 36 without crashing |
+
+The 27 device failures are pre-existing test-harness / environment issues of running the suite on
+the API 36 SwiftShader emulator, unrelated to the export FGS change (per the per-test logs):
+
+- `ClipCutoutPersistenceDeviceTest` (9) + `ProjectCanvasIndependenceDeviceTest` (8): SIGSEGV
+  (`glGetString`, GLES v1, fault addr 0xdd0) raised by the TEST classes' own harness GLES calls in
+  `setUp` — the tests crash themselves before app code runs; no app or FGS frame in the backtrace.
+- `LayerLivePreviewTest` (3) + `LayersArrangementPanelTest` (1) +
+  `ChromaBackgroundLivePreviewInstrumentedTest` (2): Compose `waitUntil` timeouts and a
+  "Must use a native order direct Buffer" test-harness GL call — SwiftShader/UI-timing issues.
+- `EffectThumbnailPipelineDeviceTest` (1), `SkinRetouchGpuPixelDiffInstrumentedTest` (1),
+  `ChromaBackgroundFullDurationInstrumentedTest` (1): GPU-pixel assertions that do not hold on
+  SwiftShader software rendering (blank/distinct pixel thresholds calibrated for a real GPU).
+- `ExportProgressStallInstrumentedTest` (1): the stall-verdict deadline (16.5 s observed) exceeds
+  the test's timing budget on the software-rendered emulator — a timing margin issue, not a hang.
+
+These 27 are recorded as remaining issues (device-suite calibration for API 36 + a GLES1 harness
+fix); they are a separate workstream from the export foreground-service fix and do not affect the
+export path's device verdict.
+
 **21 Dec 2026 — Export foreground-service startup crash fix (Android 14/15/16), executed in
 this sandbox.**
 

@@ -123,7 +123,7 @@ def main() -> int:
     compose = slice_between(renderer, "fun composeOnce(): Pair<Int, String?>", "var (currentInputTex, composeFailure)")
     check("if (NativeRenderBridge.beginOffscreen(nativeHandle))" in compose, "the native path is only used when its target bound")
     check("if (nativeTexture > 0)" in compose, "a native texture is only accepted when it is real")
-    check('to "the native compositor returned no texture"' in compose, "an empty native texture is reported as a failure")
+    check('else "the native compositor returned no texture"' in compose, "an empty native texture is reported as a failure")
     check('to "the native offscreen target could not be prepared"' in compose, "a refused native target is reported as a failure")
     kotlin_branch = compose[compose.find("val drew = renderNativeLayersKotlin"):]
     check("if (drew) fboA.getTextureId() to null" in kotlin_branch, "the Kotlin path reports whether it actually drew")
@@ -134,7 +134,10 @@ def main() -> int:
     check("private fun renderNativeLayersKotlin" in renderer and "): Boolean {" in slice_between(renderer, "private fun renderNativeLayersKotlin", "GLES20.glUseProgram(program2D)"),
           "renderNativeLayersKotlin reports whether it drew")
     check("data class RenderReport" in renderer, "render reports what it drew")
-    check("val drewNothing: Boolean get() = layersDrawn <= 0 || compositedTexture <= 0" in renderer, "an empty frame is detectable by the caller")
+    check(
+        "val drewNothing: Boolean get() = layersDrawn <= 0 || compositedTexture <= 0 ||" in renderer
+        and "mainTextureFailed || blitFailed" in renderer,
+        "an empty/failed frame is detectable by the caller")
     check("): RenderReport {" in slice_between(renderer, "  fun render(", "if (viewportWidth <= 0"), "render returns the report")
     check("var nativeCompositorEnabled: Boolean = true" in renderer, "the compositor can be switched off per render surface")
     check("var shaderTransitionsEnabled: Boolean = true" in renderer, "the ES3 transition engine can be switched off per render surface")
@@ -232,6 +235,13 @@ def main() -> int:
     # pass, gates the output adoption on a clean post-draw glGetError, keeps the ORIGINAL frame
     # on any failure, and counts silent GL errors toward the latch like the renderer's
     # applyEffect contract does.
+    #
+    # That stage gate was necessary but NOT sufficient: the same silent-black class lived in the
+    # other full-frame adoptions that a body-effect tap runs for the first time (the GPU
+    # compositor activates on the first draft): the main OES→2D conversion, the native/Kotlin
+    # composition adoption, and the final blit into the cleared framebuffer 0 — and the preview
+    # compositor presented every report that carried a texture id, counting black frames toward
+    # renderedFrames so every watchdog stayed silent. The checks below pin each layer.
     body_fx = read(BODY_FX_STAGE)
     pass_body = slice_between(body_fx, "return try {", "private fun ensureGl()")
     check("drainPendingGlErrors()" in pass_body,
@@ -258,6 +268,63 @@ def main() -> int:
           "a new selection and a context restore both re-arm the latch")
     check("strikes >= maxStrikes" in latch_body,
           "the latch disables after 3 consecutive strikes (bounded, not instant)")
+
+    print("-- every full-frame adoption is gated (Body Effects black preview, final layers) --")
+    # Layer 1: the main OES→2D conversion. It clears fboMain2D, draws the video into it and used to
+    # return that texture unconditionally — a failed draw handed the CLEARED BLACK frame to the
+    # entire downstream chain (grade → face → body → mask FX → retouch → cutout), and the composited
+    # result counted as presented. It now drains pending errors, checks the draw and returns 0.
+    main_pass = slice_between(renderer, "private fun processMainVideoTo2D", "private fun resolveClipCutout")
+    check("drainGlErrors()" in main_pass,
+          "the main OES→2D pass drains pending errors so its failure check is attributable")
+    check("var drawFailed: Boolean" in main_pass and "drawFailed = checkDrawErrors(" in main_pass,
+          "the main pass captures whether its draw raised GL errors")
+    check("return if (drawFailed) 0 else targetFbo.getTextureId()" in main_pass,
+          "a failed main pass returns 0, never the cleared output texture")
+    check("mainPassFailed = shaderTransitionTexId == 0 && mainTextureId > 0 && main2dTexRaw <= 0" in renderer,
+          "render() converts a failed main conversion into an explicit report flag")
+    check("mainTextureFailed = mainPassFailed" in renderer,
+          "the report carries the main-pass failure")
+    # Layer 2: the native composition. endOffscreen() hands back the cleared target whenever the
+    # native draws were silently dropped, so the adoption needs the same gate.
+    compose = slice_between(renderer, "fun composeOnce(): Pair<Int, String?>", "var (currentInputTex, composeFailure)")
+    check("drainGlErrors()" in compose and 'checkDrawErrors("nativeCompositor"' in compose,
+          "the native composition draw is verified with an attributable GL error check")
+    check("if (nativeTexture > 0 && nativeDrewClean)" in compose,
+          "a native texture is adopted only when the native draws were clean")
+    check('"the native compositor raised GL errors while drawing"' in compose,
+          "a failed native draw is reported as a composition failure (Kotlin retry follows)")
+    # Layer 3: the Kotlin composition batch. "Had layers" is not "drew clean".
+    kotlin_tail = slice_between(renderer, "val drewClean = frameGlErrors.size == errorsBefore", "private fun effectClipsFor")
+    check("val errorsBefore = frameGlErrors.size" in slice_between(renderer, "private fun renderNativeLayersKotlin", "GLES20.glUseProgram(program2D)") or
+          "val errorsBefore = frameGlErrors.size" in renderer,
+          "the Kotlin compositor batch records its clean-error baseline")
+    check("return sortedLayers.isNotEmpty() && drewClean" in kotlin_tail,
+          "a Kotlin compositor batch whose draws failed reports no picture")
+    # Layer 4: the final blit. FB0 is cleared opaque black right before it, so a skipped/failed
+    # blit used to present the clear colour as the frame.
+    blit = slice_between(renderer, "private fun blitToSurface(", "private fun applyEffect(")
+    check("private fun blitToSurface(textureId: Int, flipY: Boolean, flipX: Boolean = false): Boolean {" in blit,
+          "blitToSurface reports whether the destination actually received the picture")
+    check("if (programBlit == 0 || textureId <= 0) return false" in blit,
+          "a skipped blit (missing program / dead texture) is a failure, not a success")
+    check("val blitFailed = !blitToSurface(" in renderer,
+          "render() converts a failed final blit into an explicit report flag")
+    check("blitFailed = blitFailed" in renderer,
+          "the report carries the blit failure")
+    # Layer 5: the preview compositor must not present a frame the report says has no picture.
+    compositor = read(COMPOSITOR)
+    check("if (evaluated.visualIds().isNotEmpty() && report.drewNothing)" in compositor,
+          "the preview compositor refuses to present a frame without picture")
+    check("Not presenting a frame without picture" in compositor,
+          "the refusal is logged with the report's own evidence")
+    check("scheduleRetryPulse()" in slice_between(compositor, "THE PRESENTATION GATE", "return true\n  }"),
+          "a refused frame schedules the retry pulse instead of stalling the preview")
+    check("val mainTextureFailed: Boolean = false" in renderer and "val blitFailed: Boolean = false" in renderer,
+          "the new report fields default to false so existing constructors are unchanged")
+    check('if (mainTextureFailed) append(" mainTextureFailed=true")' in renderer and
+          'if (blitFailed) append(" blitFailed=true")' in renderer,
+          "describe() surfaces the new failure flags for diagnostics")
 
     print()
     failures = [label for ok, label in RESULTS if not ok]

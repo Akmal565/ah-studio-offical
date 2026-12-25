@@ -533,10 +533,16 @@ class GpuCompositionRenderer(private val context: Context) {
    * texture target/id that was sampled and the program's link/validate status — because a black
    * export carries no other evidence (every encoder-side statistic still looks correct).
    * The first failing site of a frame is kept and attached to the [RenderReport].
+   *
+   * @return TRUE when the draw raised at least one GL error, so the CALLER can treat the pass as
+   *   failed instead of adopting whatever the pass's target now holds. Sites whose target was
+   *   cleared before the draw (the main OES→2D pass, the compositor destinations, framebuffer 0
+   *   before the final blit) MUST act on this: their texture after a failed draw is the cleared
+   *   colour, i.e. a black frame that still looks valid to every statistic.
    */
-  private fun checkDrawErrors(site: String, program: Int, textureTarget: Int, textureId: Int) {
+  private fun checkDrawErrors(site: String, program: Int, textureTarget: Int, textureId: Int): Boolean {
     var error = GLES20.glGetError()
-    if (error == GLES20.GL_NO_ERROR) return
+    if (error == GLES20.GL_NO_ERROR) return false
     val codes = ArrayList<Int>(2)
     while (error != GLES20.GL_NO_ERROR && codes.size < 16) {
       codes += error
@@ -548,6 +554,7 @@ class GpuCompositionRenderer(private val context: Context) {
     if (loggedGlErrorSites.add(site)) {
       Log.e(TAG, "GL draw failed: $detail")
     }
+    return true
   }
 
   private fun describeGlFailure(
@@ -733,6 +740,8 @@ class GpuCompositionRenderer(private val context: Context) {
     }
 
     val nativeLayers = mutableListOf<NativeLayer>()
+    /** Set when the main clip's OES→2D conversion failed this frame (see its black-frame gate). */
+    var mainPassFailed = false
 
     // The PROJECT canvas goes in first, below everything. It is built here - before a single clip is
     // processed - precisely so that no stage in this frame (grade, effects, retouch, and above all
@@ -776,6 +785,11 @@ class GpuCompositionRenderer(private val context: Context) {
         effectColorMatrix = fxColorMatrix,
         includeCropDrafts = includeCropDrafts
       )
+      // The main OES→2D conversion FAILED (its black-frame gate returned 0 instead of the cleared
+      // FBO texture). Every downstream stage passes a zero source through, so the frame has no
+      // real video input this frame; the report must say so explicitly, otherwise a frame of
+      // overlays-over-canvas (or plain canvas black) would still count as a presented picture.
+      mainPassFailed = shaderTransitionTexId == 0 && mainTextureId > 0 && main2dTexRaw <= 0
 
       // Colour engine grade (no-op for clips without a grade)
       val gradedTexId = colorGradeStage.grade(
@@ -1307,14 +1321,23 @@ class GpuCompositionRenderer(private val context: Context) {
       if (nativeHandle != 0L && nativeCompositorEnabled && !hasCroppedOverlay) {
         nativeAttempted = true
         if (NativeRenderBridge.beginOffscreen(nativeHandle)) {
+          // The native engine draws with its own programs and checks no GL state of its own:
+          // endOffscreen() hands back the CLEARED target texture even when every native draw was
+          // silently dropped, so the adoption below is gated like every other cleared-target pass.
+          // Pending errors are drained first so the post-draw check is attributable to the native
+          // draws (the same attribution rule the main pass and BodyMaskFxStage enforce).
+          drainGlErrors()
           NativeRenderBridge.renderFrame(nativeHandle, nativeLayers)
           fboA.unbind()
           val nativeTexture = NativeRenderBridge.endOffscreen(nativeHandle)
-          if (nativeTexture > 0) {
+          val nativeDrewClean = !checkDrawErrors("nativeCompositor", 0, GLES20.GL_TEXTURE_2D, nativeTexture)
+          if (nativeTexture > 0 && nativeDrewClean) {
             usedNativeCompositor = true
             return nativeTexture to null
           }
-          return fboA.getTextureId() to "the native compositor returned no texture"
+          return fboA.getTextureId() to if (nativeTexture > 0)
+            "the native compositor raised GL errors while drawing"
+            else "the native compositor returned no texture"
         }
         fboA.unbind()
         return fboA.getTextureId() to "the native offscreen target could not be prepared"
@@ -1338,6 +1361,12 @@ class GpuCompositionRenderer(private val context: Context) {
       val (retryTex, retryFailure) = composeOnce()
       currentInputTex = retryTex
       composeFailure = retryFailure
+    }
+    // A composition that never produced a real picture must not ride the rest of the chain: the
+    // post-process passes would run their (gated) shaders over black and the final blit would put
+    // black on the surface. currentInputTex <= 0 is the existing honest signal for this.
+    if (currentInputTex <= 0 && composeFailure != null && nativeAttempted) {
+      Log.w(TAG, "Composition produced no picture this frame: $composeFailure")
     }
 
     // Post-process shader effects run over the composed frame, ping-ponging the output between
@@ -1398,7 +1427,14 @@ class GpuCompositionRenderer(private val context: Context) {
     GLES20.glClearColor(0.0f, 0.0f, 0.0f, 1.0f)
     GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
     GLES20.glDisable(GLES20.GL_BLEND)
-    blitToSurface(currentInputTex, flipY = flipYForEncoder, flipX = flipXForEncoder)
+    // FB0 was just CLEARED to opaque black: a blit that fails — or is skipped for a missing
+    // program / dead texture — leaves the DESTINATION at its clear colour while the report still
+    // says compositedTexture > 0. Presenting that buffer showed black with advancing stats (the
+    // presented-black class behind the Body Effects preview bug); blitFailed travels in the
+    // report so neither the preview compositor nor the export encoder mistakes the cleared
+    // surface for a real picture.
+    drainGlErrors()
+    val blitFailed = !blitToSurface(currentInputTex, flipY = flipYForEncoder, flipX = flipXForEncoder)
 
     return RenderReport(
       layersDrawn = drawableLayers,
@@ -1407,7 +1443,9 @@ class GpuCompositionRenderer(private val context: Context) {
       failure = composeFailure,
       glErrors = frameGlErrors.toList() + drainGlErrors(),
       glErrorDetail = frameGlErrorDetail,
-      effectPassFailure = effectPassFailure
+      effectPassFailure = effectPassFailure,
+      mainTextureFailed = mainPassFailed,
+      blitFailed = blitFailed
     )
   }
 
@@ -1427,6 +1465,12 @@ class GpuCompositionRenderer(private val context: Context) {
    *   pass keeps the composed frame (identity fallback) instead of swapping in its cleared black
    *   output - the report carries the evidence that the picture is the UN-EFFECTED one, so callers
    *   (export validator, preview diagnostics) can tell "effect draw failed" apart from a clean frame.
+   * @property mainTextureFailed the main clip's OES→2D conversion raised a GL error and returned 0
+   *   (its black-frame gate): the frame has no real video input this frame and must not be counted
+   *   as a presented picture even when overlay/text layers did draw.
+   * @property blitFailed the final blit to the destination surface failed or was skipped: the
+   *   surface keeps its cleared (opaque black) content and the frame must not be counted as
+   *   presented even though `compositedTexture` names a real texture.
    */
   data class RenderReport(
     val layersDrawn: Int,
@@ -1435,10 +1479,17 @@ class GpuCompositionRenderer(private val context: Context) {
     val failure: String? = null,
     val glErrors: List<Int> = emptyList(),
     val glErrorDetail: String? = null,
-    val effectPassFailure: String? = null
+    val effectPassFailure: String? = null,
+    val mainTextureFailed: Boolean = false,
+    val blitFailed: Boolean = false
   ) {
-    /** True when the frame carries no picture: the destination keeps its cleared (black) content. */
-    val drewNothing: Boolean get() = layersDrawn <= 0 || compositedTexture <= 0
+    /**
+     * True when the frame carries no picture: the destination keeps its cleared (black) content.
+     * The main-pass and blit failures count here too — a frame whose video input or whose final
+     * draw failed is exactly as empty to the viewer as a frame that drew nothing at all.
+     */
+    val drewNothing: Boolean get() = layersDrawn <= 0 || compositedTexture <= 0 ||
+      mainTextureFailed || blitFailed
 
     fun describe(): String = buildString {
       append("layers=$layersDrawn texture=$compositedTexture compositor=")
@@ -1449,6 +1500,8 @@ class GpuCompositionRenderer(private val context: Context) {
       }
       glErrorDetail?.let { append(" glErrorDetail={").append(it).append('}') }
       effectPassFailure?.let { append(" effectPassFailure={").append(it).append('}') }
+      if (mainTextureFailed) append(" mainTextureFailed=true")
+      if (blitFailed) append(" blitFailed=true")
     }
   }
 
@@ -1693,6 +1746,10 @@ class GpuCompositionRenderer(private val context: Context) {
   ): Boolean {
     if (layers.isEmpty() || program2D == 0) return false
     GLES20.glUseProgram(program2D)
+    // Pending errors from the frame's earlier stages are not this batch's failures: drain first so
+    // the post-batch clean check below is attributable to the compositor's own draws.
+    drainGlErrors()
+    val errorsBefore = frameGlErrors.size
 
     val uniforms = ProgramUniformCache.forProgram(program2D)
     val uMVPMatrixHandle = uniforms.location("uMVPMatrix")
@@ -1834,7 +1891,14 @@ class GpuCompositionRenderer(private val context: Context) {
     if (uCropClipEnabledHandle >= 0) GLES20.glUniform1f(uCropClipEnabledHandle, 0f)
     if (uCropWindowEnabledHandle >= 0) GLES20.glUniform1f(uCropWindowEnabledHandle, 0f)
     GLES20.glDisable(GLES20.GL_BLEND)
-    return sortedLayers.isNotEmpty()
+    // "Had layers" is not "drew clean": a batch whose draws failed (the historically-proven 0x502
+    // sampler conflict, a missing program, a driver refusal) leaves fboA at its CLEARED colour —
+    // returning true adopted that black texture as the composed picture while the frame still
+    // counted as presented (the same silent-black class the main pass and the effect pass were
+    // already gated against). The caller reports 0 + a failure reason instead, so the preview
+    // refuses to present the frame and the engine's watchdogs recover through the player path.
+    val drewClean = frameGlErrors.size == errorsBefore
+    return sortedLayers.isNotEmpty() && drewClean
   }
 
   /**
@@ -1986,7 +2050,10 @@ class GpuCompositionRenderer(private val context: Context) {
     GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
     GLES20.glClearColor(0.0f, 0.0f, 0.0f, 0.0f)
     GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
-
+    // Pending GL errors from the stages above (face/body warp, mask readbacks) must NOT be
+    // attributed to THIS pass: the post-draw check below is the black-frame gate, so the queue
+    // starts clean here (the same attribution rule BodyMaskFxStage.apply enforces).
+    drainGlErrors()
     val clip = frame.activeClip
     // Warp stabilizer: screen-space correction (cancels measured camera shake) + zoom that hides the borders.
     val stabData = com.example.engine.ai.tracking.StabilizeCodec.decode(clip?.stabilize)
@@ -2244,6 +2311,7 @@ class GpuCompositionRenderer(private val context: Context) {
       GLES20.glEnable(GLES20.GL_SCISSOR_TEST)
       GLES20.glScissor(x, 0, (right - x).coerceAtLeast(0), viewportHeight)
     }
+    var drawFailed: Boolean
     try {
       if (useRowWarp) {
         uniforms.location("uWarpMatrix").let {
@@ -2265,7 +2333,18 @@ class GpuCompositionRenderer(private val context: Context) {
       // let one frame's main-clip crop mask leak into those unrelated draws.
       if (uCropWindowEnabledHandle >= 0) GLES20.glUniform1f(uCropWindowEnabledHandle, 0f)
     }
-    checkDrawErrors(
+    // THE BLACK-FRAME GATE. `targetFbo` was cleared to transparent black before the draw, so a
+    // main OES→2D pass that failed for any reason (sampler conflict, deleted decoder texture,
+    // driver refusing the draw) must NOT return its texture: the whole downstream chain (grade →
+    // face → body → mask FX → retouch → cutout) would process the CLEARED BLACK frame and the
+    // composited result would be presented as a normal frame — renderedFrames advanced, every
+    // watchdog stayed silent. This was the last ungated full-frame adoption on the preview path
+    // and the final root-cause layer of the reported "selecting a Body Effects preset turns the
+    // playback preview black; None does not restore it" bug: the first body draft is what
+    // ACTIVATES the GPU compositor, so this pass runs for the first time exactly at that tap.
+    // Returning 0 makes the caller report an honest empty frame (the compositor then refuses to
+    // present it and the engine's watchdogs recover through the player path).
+    drawFailed = checkDrawErrors(
       site = "mainVideoTo2D",
       program = program,
       textureTarget = if (isOes) GLES11Ext.GL_TEXTURE_EXTERNAL_OES else GLES20.GL_TEXTURE_2D,
@@ -2292,7 +2371,8 @@ class GpuCompositionRenderer(private val context: Context) {
     }
     targetFbo.unbind()
 
-    return targetFbo.getTextureId()
+    // 0 (not the cleared texture) when the draw failed: see THE BLACK-FRAME GATE above.
+    return if (drawFailed) 0 else targetFbo.getTextureId()
   }
 
   /**
@@ -3675,13 +3755,22 @@ class GpuCompositionRenderer(private val context: Context) {
     fbo.bind()
     GLES20.glViewport(0, 0, width, height)
     GLES20.glDisable(GLES20.GL_BLEND)
-    blitToSurface(processed, flipY = false)
+    // A failed settle blit leaves the overlay FBO at its previous/cleared content — returning it
+    // would swap a working (gated) stage output for stale or black pixels. Keep the stage output
+    // instead: it is the one texture this frame actually drew.
+    val settled = blitToSurface(processed, flipY = false)
     fbo.unbind()
-    return fbo.getTextureId()
+    return if (settled) fbo.getTextureId() else processed
   }
 
-  private fun blitToSurface(textureId: Int, flipY: Boolean, flipX: Boolean = false) {
-    if (programBlit == 0 || textureId <= 0) return
+  /**
+   * Draws [textureId] over the CURRENTLY BOUND framebuffer. Returns TRUE only when the quad was
+   * actually drawn and raised no GL error — FALSE means the destination kept its previous or
+   * cleared content, and the caller must NOT count the frame as presented (that unconditional
+   * adoption was the presented-black class behind the Body Effects preview bug).
+   */
+  private fun blitToSurface(textureId: Int, flipY: Boolean, flipX: Boolean = false): Boolean {
+    if (programBlit == 0 || textureId <= 0) return false
     GLES20.glUseProgram(programBlit)
 
     val uniforms = ProgramUniformCache.forProgram(programBlit)
@@ -3702,8 +3791,9 @@ class GpuCompositionRenderer(private val context: Context) {
     if (uTextureHandle >= 0) GLES20.glUniform1i(uTextureHandle, 0)
 
     drawQuad(programBlit)
-    checkDrawErrors("blitToSurface", programBlit, GLES20.GL_TEXTURE_2D, textureId)
+    val clean = !checkDrawErrors("blitToSurface", programBlit, GLES20.GL_TEXTURE_2D, textureId)
     GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+    return clean
   }
 
   /**

@@ -64,9 +64,56 @@ class RenderReportEffectPassContractTest {
       failure = "the Kotlin compositor drew nothing (program2D=false)"
     )
     assertNull(legacy.effectPassFailure)
+    assertFalse("the main-pass flag defaults to false", legacy.mainTextureFailed)
+    assertFalse("the blit flag defaults to false", legacy.blitFailed)
     assertTrue(legacy.drewNothing)
     assertTrue(legacy.describe().contains("failure=\"the Kotlin compositor drew nothing"))
     assertFalse(legacy.describe().contains("effectPassFailure="))
+  }
+
+  @Test
+  fun `a failed main video pass makes the frame empty no matter what else drew`() {
+    // The reported "selecting a Body Effects preset turns the playback preview black; None does
+    // not restore it" bug, final layer: the main OES→2D conversion cleared its FBO, a failed draw
+    // left the CLEARED BLACK texture in place, and the whole downstream chain processed black.
+    // Even when overlay/text layers did draw (or the composition kept a real texture id), the
+    // frame has NO real video input and must count as drawn-nothing, so the preview compositor
+    // refuses to present it and the engine's watchdogs recover through the player path.
+    val mainFailed = GpuCompositionRenderer.RenderReport(
+      layersDrawn = 3,
+      compositedTexture = 42,
+      usedNativeCompositor = true,
+      mainTextureFailed = true
+    )
+    assertTrue("a frame without its video input is not a picture", mainFailed.drewNothing)
+    assertTrue(mainFailed.describe().contains("mainTextureFailed=true"))
+  }
+
+  @Test
+  fun `a failed final blit makes the frame empty even with a real composited texture`() {
+    // Framebuffer 0 is cleared opaque black right before the blit: a blit that failed or was
+    // skipped (missing program, dead texture) leaves the DESTINATION black while the report
+    // still names a real compositedTexture. The flag must turn that frame into drawn-nothing.
+    val blitFailed = GpuCompositionRenderer.RenderReport(
+      layersDrawn = 2,
+      compositedTexture = 9,
+      usedNativeCompositor = false,
+      blitFailed = true
+    )
+    assertTrue("a surface that kept its cleared colour is not a presented picture", blitFailed.drewNothing)
+    assertTrue(blitFailed.describe().contains("blitFailed=true"))
+  }
+
+  @Test
+  fun `a clean frame with both new flags false is not drawn-nothing`() {
+    val clean = GpuCompositionRenderer.RenderReport(
+      layersDrawn = 1,
+      compositedTexture = 5,
+      usedNativeCompositor = false
+    )
+    assertFalse(clean.drewNothing)
+    assertFalse(clean.describe().contains("mainTextureFailed=true"))
+    assertFalse(clean.describe().contains("blitFailed=true"))
   }
 
   @Test

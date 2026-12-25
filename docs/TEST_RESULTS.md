@@ -114,6 +114,35 @@ gate entirely; the guard now matches the exact artifact tasks and R8 verificatio
 
 ## 3. Unit tests — executed (`:app:testDebugUnitTest`)
 
+### Run of 25 Dec 2026 (Body Effects black-preview root-cause fix; sandbox re-provisioned 3.9 GB)
+
+The sandbox was recycled between sessions (fresh 3.9 GB host; SDK/JDK rebuilt, see §1). The full
+suite was executed in package chunks (same reason as below: one JVM per test class via
+`forkEvery = 1` plus per-class Robolectric sandboxes OOM a 3.9 GB host on a single invocation;
+every chunk ran `BUILD SUCCESSFUL` and 100 % of the test classes are covered by the chunk
+filters — verified by diffing the class list against the per-chunk result snapshots).
+
+| Chunk | Classes | Tests | Failures | Skipped | Verdict |
+|---|---|---|---|---|---|
+| `com.example.engine.{effects,preview,playback}.*` | 32 | 304 | 0 | 0 | **GREEN** |
+| `com.example.engine.export.*` | 35 | 331 | 0 | 1 | **GREEN** |
+| `com.example.engine.{retouch,ai,cutout,tracking,ml}.*` | 47 | 538 | 0 | 0 | **GREEN** |
+| `com.example.engine.{timeline,controller,layers,media,color,audio,crop,text,composition}.*` + `engine/composition/gpu` | 60 | 481 | 0 | 0 | **GREEN** |
+| Bare `com.example.*Test` (49 classes) | 49 | 331 | 0 | 0 | **GREEN** |
+| `com.{ahstudio,example}.{captions,color,transition,face,animation,audio}.*` | 54 | 465 | 0 | 10 | **GREEN** |
+| `com.example.engine.{*Test,composition/gpu,ui,data}` + `com.ahstudio.audio.*` | 42 | 301 | 0 | 0 | **GREEN** |
+| Remaining unmatched classes (ai/domain/gestures/history/motion/export FGS/whisper model) | 11 | 128 | 0 | 0 | **GREEN** |
+| **TOTAL (deduped by class, all snapshots)** | **308 files** | **2,706** | **0** | **11** | **GREEN** |
+
+The 11th skip (vs the previous run's 10) is
+`ExportForegroundServiceApi34Test."platform type rejection with no viable type stops cleanly and
+rethrows honestly"` — an API-34-platform-behaviour case added by the export foreground-service fix
+that is environment-conditional on the Robolectric SDK level. The other 10 are the documented
+`Assume`-gated native-library skips below. `RenderReportEffectPassContractTest` grew from 4 to 7
+tests (the new `mainTextureFailed` / `blitFailed` report contract).
+
+### Run of 17 Dec 2026 (earlier baseline)
+
 The suite is 302 test files / 2,638 test methods. The sandbox JVM (4 GB) cannot run the entire
 suite in one Gradle test JVM: the Robolectric `SandboxClassLoader` accumulates generated classes
 per test class, and once metaspace is exhausted the test JVM crashes silently and Gradle loses its

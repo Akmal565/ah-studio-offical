@@ -147,6 +147,9 @@ class PreviewCompositor(
   private var statsWindowFrames = 0L
   /** GL-thread only: last "presented" diagnostic timestamp (1/s throttle, no per-frame spam). */
   @Volatile private var lastPresentLogAtMs = 0L
+
+  /** 1/s throttle for the not-presenting-an-empty-frame warning (a persistent failure would spam). */
+  @Volatile private var lastEmptyReportLogAtMs = 0L
   /** GL-thread only: the missing-programs failure is logged once per compositor instance (no spam). */
   private val glProgramGateLogged = AtomicBoolean(false)
 
@@ -405,7 +408,26 @@ class PreviewCompositor(
       canvasBackgroundColor = tl.canvasBackgroundColor
     )
     // A transparent, deliberately empty canvas can be just a clear, with no drawable texture.
-    if (report.compositedTexture <= 0 && evaluated.visualIds().isNotEmpty()) {
+    //
+    // THE PRESENTATION GATE — the last layer of the no-black-frame rule (the reported "selecting
+    // a Body Effects preset turned the playback preview black; None did not restore it" bug).
+    // The renderer can complete every stage and still have produced NO picture: the main clip's
+    // 2D conversion raised a GL error (mainTextureFailed), the final blit failed (blitFailed),
+    // the composition drew no visible layer at all (layersDrawn == 0, e.g. the main decode was
+    // silently skipped by the decoder budget or the blacklist). Presenting such a frame painted
+    // the compositor TextureView black while renderedFrames kept advancing — the engine's
+    // watchdogs count FRAMES, not content, so they all stayed silent; and because a body draft
+    // keeps the compositor mounted by design (None previews the suppressed state through it),
+    // "None" could not restore the video either. A not-presented frame keeps the previous buffer
+    // visible (the frozen player frame below fills the gap on a fresh activation) and fires the
+    // retry pulse; a persistent failure reaches the engine's activation/stall watchdogs, which
+    // fall back to the player path with presentation-verified recovery.
+    if (evaluated.visualIds().isNotEmpty() && report.drewNothing) {
+      val nowMs = SystemClock.elapsedRealtime()
+      if (nowMs - lastEmptyReportLogAtMs > 1_000L) {
+        lastEmptyReportLogAtMs = nowMs
+        Log.w(TAG, "Not presenting a frame without picture: ${report.describe()}")
+      }
       scheduleRetryPulse()
       return false
     }

@@ -48,6 +48,7 @@ class ArOverlayStage {
   private val pass = FaceOverlayRenderPass()
   private val fbo = GlFramebuffer()
   private var disabled = false
+  private val loggedDrawError = java.util.concurrent.atomic.AtomicBoolean(false)
 
   /** Baked filter art. [heightRatio] = texture half-height / face-box half-height. */
   private class Art(val texId: Int, val heightRatio: Float)
@@ -133,8 +134,30 @@ class ArOverlayStage {
       fbo.bind()
       GLES20.glClearColor(0f, 0f, 0f, 0f)
       GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+      // Drain errors left behind by earlier stages so the post-draw check is attributable here.
+      var pendingGuard = 0
+      while (GLES20.glGetError() != GLES20.GL_NO_ERROR && pendingGuard++ < 16) { /* drain */ }
       pass.renderPx(width, height, items)
-      fbo.getTextureId()
+      // THE BLACK/STALE-FRAME GATE (8-agent audit finding): a failed draw would return the
+      // cleared FBO texture — an invisible AR layer composited as "drawn", or garbage from a
+      // partially-written pass. On any error report "nothing drawn" (0) for this frame; the
+      // stage retries on the next frame instead of returning poisoned output.
+      val drawError = GLES20.glGetError()
+      if (drawError != GLES20.GL_NO_ERROR) {
+        var guard = 0
+        var last = drawError
+        while (last != GLES20.GL_NO_ERROR && guard++ < 16) last = GLES20.glGetError()
+        if (loggedDrawError.compareAndSet(false, true)) {
+          Log.e(TAG, "AR overlay draw raised GL error 0x${Integer.toHexString(drawError)}; " +
+            "drawing nothing this frame (logged once per session)")
+        }
+        if (blocking) {
+          throw IllegalStateException("AR overlay draw failed with GL error 0x${Integer.toHexString(drawError)}")
+        }
+        0
+      } else {
+        fbo.getTextureId()
+      }
     } catch (t: Throwable) {
       Log.e(TAG, "AR overlay failed; drawing nothing", t)
       if (blocking) throw t

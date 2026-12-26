@@ -141,9 +141,20 @@ class TimelineEvaluator {
             targetVisible && posMs >= clip.timelineStartMs &&
               posMs < clip.timelineStartMs + clip.durationMs
           }
-          clip.targetClipId != null -> activeClip != null && activeClip.id == clip.targetClipId &&
-            posMs >= activeClip.timelineStartMs &&
-            posMs < activeClip.timelineStartMs + activeClip.durationMs
+          clip.targetClipId != null -> {
+            // OVERLAY TARGETS (the audit's silent-no-op finding): a Video/Photo effect committed
+            // onto an overlay clip used to match ONLY the main clip here, so the commit
+            // succeeded and the effect never rendered in preview OR export. Mirror the body
+            // branch: the target may be the active main clip or a visible overlay, and the
+            // effect uses its OWN half-open window in both cases.
+            val targetOverlay = overlays.firstOrNull { it.clip.id == clip.targetClipId }
+            val targetVisible = (activeClip != null && activeClip.id == clip.targetClipId) ||
+              targetOverlay != null
+            val windowStart = targetOverlay?.clip?.timelineStartMs ?: activeClip?.timelineStartMs
+            val windowDuration = targetOverlay?.clip?.durationMs ?: activeClip?.durationMs
+            targetVisible && windowStart != null && windowDuration != null &&
+              posMs >= windowStart && posMs < windowStart + windowDuration
+          }
           else -> posMs >= clip.timelineStartMs && posMs < clip.timelineStartMs + clip.durationMs
         }
       }.sortedBy { it.timelineStartMs }.map { clip ->

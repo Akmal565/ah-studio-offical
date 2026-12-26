@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.composition.gpu.RenderReportEffectPassContractTest" tests="7" skipped="0" failures="0" errors="0" timestamp="2026-12-26T06:50:55.201Z" hostname="c-6b2ef2fc-1463cd94-1820b15f608e" time="0.033">
+  <properties/>
+  <testcase name="the failure field defaults stay backward compatible for existing callers" classname="com.example.engine.composition.gpu.RenderReportEffectPassContractTest" time="0.015"/>
+  <testcase name="a failed main video pass makes the frame empty no matter what else drew" classname="com.example.engine.composition.gpu.RenderReportEffectPassContractTest" time="0.0"/>
+  <testcase name="a skipped effect pass is visible in the report" classname="com.example.engine.composition.gpu.RenderReportEffectPassContractTest" time="0.0"/>
+  <testcase name="a clean frame with both new flags false is not drawn-nothing" classname="com.example.engine.composition.gpu.RenderReportEffectPassContractTest" time="0.0"/>
+  <testcase name="the verifier still guards the effect-pass black-frame contract" classname="com.example.engine.composition.gpu.RenderReportEffectPassContractTest" time="0.008"/>
+  <testcase name="a failed final blit makes the frame empty even with a real composited texture" classname="com.example.engine.composition.gpu.RenderReportEffectPassContractTest" time="0.001"/>
+  <testcase name="a clean frame reports no effect-pass failure" classname="com.example.engine.composition.gpu.RenderReportEffectPassContractTest" time="0.001"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

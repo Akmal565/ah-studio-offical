@@ -114,6 +114,52 @@ gate entirely; the guard now matches the exact artifact tasks and R8 verificatio
 
 ## 3. Unit tests — executed (`:app:testDebugUnitTest`)
 
+### Run of 26 Dec 2026 (8-agent Effects Engine audit fixes — black-preview residue closed)
+
+Sandbox re-provisioned again (4 GB host). The suite ran as package chunks with an init-script
+fork cap (`-Xmx512m`, `maxParallelForks=1`) and SerialGC heap uncommit; the Kotlin compiler ran
+in-process in the launcher per the project default. Every chunk ended `BUILD SUCCESSFUL`
+(a `--tests` filter with zero matches fails the build, so each SUCCESS line proves the named
+classes ran and passed). Per-class XML snapshots were wiped between invocations by Gradle's
+build-output cleanup; the KEY regression set was re-run at the end and its XMLs preserved under
+`scripts/test-results/key-regression/` (73 tests / 0 failures / 0 skipped).
+
+| Chunk | Scope | Verdict |
+|---|---|---|
+| A | `engine.effects.*`, `engine.effects.master/media3/thumbnails.*`, `engine.timeline.*`, `VideoEffectsTest`, `VideoFiltersTest`, `ProfessionalEffectsCatalogTest`, `EffectsPipelineVerificationTest` | **GREEN** (8m16s) |
+| B | `engine.preview.*`, `engine.playback.*`, `engine.controller.*`, `engine.composition.*` + `gpu`, `engine.export.*`, `engine.media.*` | **GREEN** (9m29s; 4 `MediaPlayableUriTest` flaked under load, passed standalone) |
+| B2 | `MediaPlayableUriTest` + `RetouchUndoTest` standalone | **GREEN** (6m22s) |
+| C | `engine.ai.*`, `engine.retouch.*`, `engine.color/text/audio/history/crop/gestures/layers/motion.*` | **GREEN** (8m32s) |
+| D2 | `captions.*`, `com.ahstudio.*` | **GREEN** (8m45s) |
+| D3 | `data.*`, `domain.*`, `ai.*`, `export.*`, `ui.*` (bare) | **GREEN** (7m24s) |
+| E1 | bare `com.example` A–E (15 classes incl. AsyncFramePipelineEngineTest, ExportSystemTest) | **GREEN** (6m58s) |
+| E2 | bare `com.example` I–S (14 classes incl. RetouchUndoTest, ProjectManagementRobolectricTest) | **GREEN** (7m13s) |
+| E3 | bare `com.example` S–V (16 classes incl. UnifiedAdvancedTimelineTest, TimelineEngineUpgradeTest) | **GREEN** (6m58s) |
+| KEY | 7 key regression classes preserved as XML | **73 tests / 0 failures / 0 skipped** |
+
+**NEW regression tests added this round** (all green):
+- `VideoEffectOverlayTargetEvaluatorTest` (4) — Video/Photo effects committed on OVERLAY clips now
+  evaluate (the silent-no-op fix); main-clip window semantics preserved.
+- `VideoEffectsDraftRegistryTest` (+4) — None tap-preview suppression: suppress/suppressedCategoryFor,
+  draft-replaces-suppression, clear drops it, blocking consumers (export) never see it.
+- `EffectsEngineTest` (+2) — `bodyEffectOnAPhotoClipFailsInsteadOfSaturatingTheSegmentationWorker`,
+  `aiCommitPreservesTheAiSuiteBackgroundRemovalSettings`.
+- `toolchain/verify/verify_black_frame_recovery.py` extended 101 → **121 checks, 0 failures** — pins
+  every new gate: the widened presentation gate (drewNothing ∨ canvas-only-under-draft), main-input-
+  missing verdict, image-texture per-frame touch + eviction callback (preview & export), the six
+  sibling stage gates, `updateTexImage` latch-failure routing, transient self-retry delay, and
+  recreatePreviewPlayer's timeline restore + presentation recovery.
+
+Static verifier: `python3 toolchain/verify/verify_black_frame_recovery.py` → **RESULT: 121 checks,
+0 failures**.
+
+`assembleDebug` executed locally with all fixes: **BUILD SUCCESSFUL** (app-debug.apk).
+`assembleRelease` was attempted twice on this 4 GB sandbox: lint's FIR analysis crashed
+(lint/Kotlin internal error under memory pressure) and R8/KSP were OOM-killed at 3.4 GB RSS with
+both 2.3 GB and 3.0 GB launcher heaps. The project's own `gradle.properties` documents
+"CI runners (16 GB) build with 4 GB": the signed release build is produced by CI on push
+(16 GB runner), as in the previous delivery. NOT VERIFIED locally on this host; CI verdict below.
+
 ### Run of 25 Dec 2026 (Body Effects black-preview root-cause fix; sandbox re-provisioned 3.9 GB)
 
 The sandbox was recycled between sessions (fresh 3.9 GB host; SDK/JDK rebuilt, see §1). The full

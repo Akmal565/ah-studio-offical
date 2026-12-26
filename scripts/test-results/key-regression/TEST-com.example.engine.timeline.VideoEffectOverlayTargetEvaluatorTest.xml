@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.timeline.VideoEffectOverlayTargetEvaluatorTest" tests="4" skipped="0" failures="0" errors="0" timestamp="2026-12-26T06:51:15.769Z" hostname="c-6b2ef2fc-1463cd94-1820b15f608e" time="4.686">
+  <properties/>
+  <testcase name="videoEffectOnTheMainClipKeepsItsEstablishedWholeClipWindow" classname="com.example.engine.timeline.VideoEffectOverlayTargetEvaluatorTest" time="3.995"/>
+  <testcase name="videoEffectTargetingAMissingClipNeverBecomesActive" classname="com.example.engine.timeline.VideoEffectOverlayTargetEvaluatorTest" time="0.136"/>
+  <testcase name="videoEffectOnOverlayTargetIsEvaluatedWhileTheOverlayIsVisible" classname="com.example.engine.timeline.VideoEffectOverlayTargetEvaluatorTest" time="0.092"/>
+  <testcase name="photoEffectOnOverlayTargetIsEvaluatedLikeVideoEffects" classname="com.example.engine.timeline.VideoEffectOverlayTargetEvaluatorTest" time="0.065"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

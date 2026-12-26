@@ -33,6 +33,7 @@ class BodyWarpStage {
   private var uploadedMaskWidth = 0
   private var uploadedMaskHeight = 0
   private var cooldownUntilElapsedMs = 0L
+  private val loggedDrawError = java.util.concurrent.atomic.AtomicBoolean(false)
 
   // Per-clip smoothed torso height (0..1 texture space); keeps the warp radius from jumping
   // scene-to-scene when a shoulder/hip pair drops out for a few frames.
@@ -103,8 +104,33 @@ class BodyWarpStage {
       GLES20.glDisable(GLES20.GL_BLEND)
       GLES20.glDisable(GLES20.GL_DEPTH_TEST)
       GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+      // Drain errors left behind by earlier stages so the post-draw check below is attributable
+      // to THIS pass (the ColorGradeStage / BodyMaskFxStage contract).
+      var pendingGuard = 0
+      while (GLES20.glGetError() != GLES20.GL_NO_ERROR && pendingGuard++ < 16) { /* drain */ }
       pass.render(srcTex, fbo.getFboId(), width, height, mapped, segmentationTex = matteTex)
-      fbo.getTextureId()
+      // THE BLACK-FRAME GATE (same defect class the shipped BodyMaskFxStage gate fixes): GL
+      // errors do not throw, so a driver-level failed warp draw would return the cleared FBO
+      // texture and composite BLACK where the video is — with advancing frame stats and no
+      // watchdog firing, including after the user selects None (which only suppresses the body
+      // MASK stage, not this one). On any error return the ORIGINAL frame (safe fallback).
+      val drawError = GLES20.glGetError()
+      if (drawError != GLES20.GL_NO_ERROR) {
+        var guard = 0
+        var last = drawError
+        while (last != GLES20.GL_NO_ERROR && guard++ < 16) last = GLES20.glGetError()
+        if (loggedDrawError.compareAndSet(false, true)) {
+          Log.e(TAG, "Body warp draw raised GL error 0x${Integer.toHexString(drawError)}; " +
+            "passing the un-warped frame through (logged once per session)")
+        }
+        if (blocking) {
+          throw IllegalStateException("Body warp draw failed with GL error 0x${Integer.toHexString(drawError)}")
+        }
+        cooldownUntilElapsedMs = System.currentTimeMillis() + RETRY_COOLDOWN_MS
+        srcTex
+      } else {
+        fbo.getTextureId()
+      }
     } catch (t: Throwable) {
       Log.e(TAG, "Body warp failed; skipping frames for a short cooldown", t)
       if (blocking) throw t
@@ -176,6 +202,7 @@ class BodyWarpStage {
     pass.reset()
     fbo.release()
     cooldownUntilElapsedMs = 0L
+    loggedDrawError.set(false)
     smoothedTorso.clear()
   }
 

@@ -134,4 +134,53 @@ class VideoEffectsDraftRegistryTest {
       VideoEffectsDraftRegistry.clear()
     }
   }
+
+  // --- None TAP-PREVIEW suppression (the "NONE does not restore" audit finding) ---------------
+
+  @Test
+  fun `suppress hides the committed category for its clip`() {
+    VideoEffectsDraftRegistry.suppress("clip-1", MasterEffectCategory.VIDEO)
+    try {
+      // The registry counts as ACTIVE (the compositor-activation gate must stay on while the
+      // suppression is previewed) and names the suppressed clip.
+      assertTrue(VideoEffectsDraftRegistry.isActive)
+      assertEquals("clip-1", VideoEffectsDraftRegistry.activeClipId)
+      assertEquals(MasterEffectCategory.VIDEO, VideoEffectsDraftRegistry.suppressedCategoryFor("clip-1"))
+      // A different clip sees nothing.
+      assertNull(VideoEffectsDraftRegistry.suppressedCategoryFor("clip-2"))
+    } finally {
+      VideoEffectsDraftRegistry.clear()
+    }
+  }
+
+  @Test
+  fun `a new draft replaces the None suppression`() {
+    VideoEffectsDraftRegistry.suppress("clip-1", MasterEffectCategory.PHOTO)
+    VideoEffectsDraftRegistry.set(VideoEffectsDraft("clip-1", definition(), 0.7f))
+    try {
+      assertNull(VideoEffectsDraftRegistry.suppressedCategoryFor("clip-1"))
+      assertTrue(VideoEffectsDraftRegistry.draftFor("clip-1", blocking = false) != null)
+    } finally {
+      VideoEffectsDraftRegistry.clear()
+    }
+  }
+
+  @Test
+  fun `clear also drops the suppression`() {
+    VideoEffectsDraftRegistry.suppress("clip-1", MasterEffectCategory.VIDEO)
+    VideoEffectsDraftRegistry.clear()
+    assertFalse(VideoEffectsDraftRegistry.isActive)
+    assertNull(VideoEffectsDraftRegistry.suppressedCategoryFor("clip-1"))
+  }
+
+  @Test
+  fun `blocking consumers never see the suppression (export isolation)`() {
+    VideoEffectsDraftRegistry.suppress("clip-1", MasterEffectCategory.VIDEO)
+    try {
+      assertNull(VideoEffectsDraftRegistry.draftFor("clip-1", blocking = true))
+      assertNull(VideoEffectsDraftRegistry.draftFor("clip-1", blocking = false))
+    } finally {
+      VideoEffectsDraftRegistry.clear()
+    }
+  }
 }

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.master.EffectsEngineTest" tests="20" skipped="0" failures="0" errors="0" timestamp="2026-12-26T06:51:02.714Z" hostname="c-6b2ef2fc-1463cd94-1820b15f608e" time="5.877">
+  <properties/>
+  <testcase name="categoriesAreIndependentAcrossVideoPhotoBodyAndAi" classname="com.example.engine.effects.master.EffectsEngineTest" time="3.901"/>
+  <testcase name="commitTargetsTheClipAndItsExactWindow" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.134"/>
+  <testcase name="bodyEffectOnAPhotoClipFailsInsteadOfSaturatingTheSegmentationWorker" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.053"/>
+  <testcase name="commitReplacesOnlyTheSameCategory" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.1"/>
+  <testcase name="bodyEffectOnAShortClipIsClampedToTheClipDuration" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.09"/>
+  <testcase name="bodyEffectWindowIsClipRelativeThreeSeconds" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.119"/>
+  <testcase name="multipleCategoriesProduceDeterministicEffectOrdering" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.099"/>
+  <testcase name="noneRemovesTheCategoryEffectAndOnlyIt" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.098"/>
+  <testcase name="warpPresetScalesWithIntensityAndPersistsThroughTheCodec" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.103"/>
+  <testcase name="aiCommitPreservesTheAiSuiteBackgroundRemovalSettings" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.087"/>
+  <testcase name="definitionFromAnotherCategoryIsRejected" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.085"/>
+  <testcase name="warpPresetAndClipEffectReplaceEachOtherWithinTheCategory" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.08"/>
+  <testcase name="aiEffectTogglesBackgroundRemoval" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.041"/>
+  <testcase name="bodyEffectCoexistsWithVideoPhotoAndAi" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.073"/>
+  <testcase name="committingSameEffectTwiceUpdatesInPlaceWithoutDuplicates" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.07"/>
+  <testcase name="repeatedBodyCommitsNeverDuplicateTheTrack" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.023"/>
+  <testcase name="bodyMaskEffectCommitsAsTargetedEffectClipWithColour" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.02"/>
+  <testcase name="selectionSurvivesACommit" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.09"/>
+  <testcase name="bodyEffectRemovalClearsBothPresetAndClipEffectAndNeverOtherCategories" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.084"/>
+  <testcase name="unknownClipFailsWithoutCorruptingState" classname="com.example.engine.effects.master.EffectsEngineTest" time="0.084"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

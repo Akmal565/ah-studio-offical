@@ -45,6 +45,8 @@ NATIVE_BRIDGE = os.path.join(MAIN, "cpp/native_bridge.cpp")
 BRIDGE_KT = os.path.join(MAIN, "java/com/example/engine/composition/gpu/NativeRenderBridge.kt")
 TRANSITION = os.path.join(MAIN, "java/com/example/engine/composition/gpu/ShaderTransitionCompositor.kt")
 RENDERER = os.path.join(MAIN, "java/com/example/engine/composition/gpu/GpuCompositionRenderer.kt")
+GPU = os.path.join(MAIN, "java/com/example/engine/composition/gpu")
+ENGINE = os.path.join(MAIN, "java/com/example/engine/playback/VideoPlaybackEngine.kt")
 GRAPH = os.path.join(MAIN, "java/com/example/engine/composition/CompositionRenderGraph.kt")
 EXPORT = os.path.join(MAIN, "java/com/example/engine/export/AsyncFramePipelineEngine.kt")
 GUARD = os.path.join(MAIN, "java/com/example/engine/export/ExportBlackFrameGuard.kt")
@@ -314,8 +316,12 @@ def main() -> int:
           "the report carries the blit failure")
     # Layer 5: the preview compositor must not present a frame the report says has no picture.
     compositor = read(COMPOSITOR)
-    check("if (evaluated.visualIds().isNotEmpty() && report.drewNothing)" in compositor,
-          "the preview compositor refuses to present a frame without picture")
+    check("val noVisualLayers = evaluated.visualIds().isEmpty()" in compositor,
+          "the preview compositor computes the canvas-only (gap) frame case")
+    check("val draftForcingCompositor =" in compositor,
+          "the preview compositor knows when a tap-preview draft keeps the compositor mounted")
+    check("if (report.drewNothing || (noVisualLayers && draftForcingCompositor)) {" in compositor,
+          "the presentation gate refuses drewNothing AND canvas-only gap frames under a draft")
     check("Not presenting a frame without picture" in compositor,
           "the refusal is logged with the report's own evidence")
     check("scheduleRetryPulse()" in slice_between(compositor, "THE PRESENTATION GATE", "return true\n  }"),
@@ -325,6 +331,43 @@ def main() -> int:
     check('if (mainTextureFailed) append(" mainTextureFailed=true")' in renderer and
           'if (blitFailed) append(" blitFailed=true")' in renderer,
           "describe() surfaces the new failure flags for diagnostics")
+    # Layer 6 (8-agent effects audit): the remaining black classes around the shipped gates.
+    check("val mainInputMissing = !mainPassFailed && shaderTransitionTexId == 0 &&" in renderer,
+          "a main video clip that contributed NO texture is reported as picture-less")
+    check("mainTextureFailed = mainPassFailed || mainInputMissing" in renderer,
+          "the report folds main-input-missing into the no-picture verdict")
+    check("var onImageTextureEvicted: ((id: String) -> Unit)? = null" in renderer,
+          "image-texture eviction notifies the consumer holding the dead texture id")
+    check("TOUCH every image texture this frame actually binds" in renderer and
+          "entry.lastFrameUsed = currentFrameCounter" in renderer,
+          "every image texture the frame binds is touched so the sweep cannot delete an in-use one")
+    check("onImageTextureEvicted?.invoke(id)" in renderer,
+          "the sweep invokes the eviction callback")
+    check("it.onImageTextureEvicted = { id ->" in compositor,
+          "the preview compositor drops its cache entry when the renderer evicts an image")
+    check("rend.onImageTextureEvicted = { uri -> imageTextures.remove(uri) }" in export,
+          "the export engine drops its cache entry when the renderer evicts an image")
+    check("@Volatile var lastLatchFailed: Boolean = false" in read(GPU + "/HardwareVideoTextureSource.kt"),
+          "updateTexImage failures are recorded instead of swallowed")
+    check("if (source.lastLatchFailed)" in compositor,
+          "a failed SurfaceTexture latch routes the frame into the decode-failure ladder")
+    for stage_file, stage in (
+        ("FaceWarpStage.kt", "Face warp draw raised GL error"),
+        ("BodyWarpStage.kt", "Body warp draw raised GL error"),
+        ("FaceBeautyStage.kt", "Face beauty draw raised GL error"),
+        ("ArOverlayStage.kt", "AR overlay draw raised GL error"),
+        ("RetouchStage.kt", "Retouch warp draw raised GL error"),
+        ("SubjectCutoutStage.kt", "Background-removal $site draw raised GL error"),
+    ):
+        check(stage in read(GPU + "/" + stage_file),
+              f"{stage_file} gates its own draw so a failed pass returns the original frame")
+    check("delay(if (compositorFailedTransient) COMPOSITOR_TRANSIENT_RETRY_MS else COMPOSITOR_RETRY_MS)" in read(ENGINE),
+          "the compositor self-retry delay is failure-class-aware (transient = 200ms)")
+    check("val savedTimeline = currentTimeline" in read(ENGINE) and
+          "engineController.updateTimeline(currentTimeline)" in read(ENGINE),
+          "recreatePreviewPlayer restores the wiped timeline instead of pushing an empty one")
+    check('schedulePlayerPathPresentationRecovery("playerRecreate:$reason", 0L)' in read(ENGINE),
+          "recreatePreviewPlayer arms the presentation-verified player recovery")
 
     print()
     failures = [label for ok, label in RESULTS if not ok]

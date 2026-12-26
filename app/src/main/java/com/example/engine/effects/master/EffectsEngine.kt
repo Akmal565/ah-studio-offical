@@ -140,6 +140,20 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
     }
     findClip(clipId)
       ?: return Result.failure(IllegalArgumentException("No clip with id ${clipId.take(8)} on the timeline"))
+    // BODY-ON-NON-VIDEO GUARD (the audit's silent-saturation finding): the engine API used to
+    // accept a BODY commit on any clip. A person-mask effect committed onto a PHOTO clip then
+    // requested a person segmentation every rendered frame forever — the model never finds a
+    // person on a still photo, saturating the shared worker and pinning the "Preparing the
+    // person mask…" chip with no valid target. (Video/Photo effects stay permissive: their
+    // target filtering is the panel's contract.)
+    if (definition != null && category == MasterEffectCategory.BODY) {
+      val targetClip = findClip(clipId)
+      if (targetClip != null && !targetClip.isVideo) {
+        return Result.failure(
+          IllegalArgumentException("Body effects apply to video clips — this target is a photo")
+        )
+      }
+    }
 
     return runCatching {
       when (category) {
@@ -186,10 +200,18 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
             // null removes the matting; a definition carrying an EffectType is a programming
             // error in the AI category (AI effects are flag-based) — refuse it loudly.
             if (definition != null) error("${definition.id} is not a valid AI effect")
-            timelineEngine.setClipBgRemoval(clipId, false, null)
+            // RESET, not a flag flip (the cross-category state-corruption finding): the AI Suite
+            // owns the same clip's BgRemoveParams (mode, replacement background uri, brush
+            // strokes). setClipBgRemoval(clipId, false, null) silently ERASED that state; the
+            // reset is the one undoable operation that clears the whole feature honestly.
+            timelineEngine.resetClipBackgroundRemoval(clipId)
             "AI effect removed"
           } else {
-            val ok = timelineEngine.setClipBgRemoval(clipId, true, null)
+            // ENABLE without clobbering: pass the clip's EXISTING settings through — a
+            // previously configured cutout (background image, brush, feather) must survive an
+            // Effects-panel commit of the same feature.
+            val existing = findClip(clipId)?.bgRemove
+            val ok = timelineEngine.setClipBgRemoval(clipId, true, existing)
             if (!ok) error("Clip ${clipId.take(8)} could not enable background removal")
             "${definition.displayName} applied"
           }

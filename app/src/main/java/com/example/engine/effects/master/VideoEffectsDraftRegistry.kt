@@ -25,10 +25,23 @@ data class VideoEffectsDraft(
 object VideoEffectsDraftRegistry {
   @Volatile private var draft: VideoEffectsDraft? = null
 
+  /**
+   * None-TAP-PREVIEW suppression: while set, the preview compositor drops the COMMITTED effect
+   * of [suppressedCategory] for [suppressedClipId] so the user sees the ORIGINAL video the
+   * moment they tap None — before the checkmark commits the removal (the committed effect would
+   * otherwise keep rendering until ✓, which reads exactly as "selecting NONE does not restore").
+   * Mirrors BodyEffectsDraftRegistry.suppress. Lives inside the registry so it dies with
+   * [clear] / a new draft — drafts never reach export, and neither does this.
+   */
+  @Volatile private var suppressedClipId: String? = null
+  @Volatile private var suppressedCategory: MasterEffectCategory? = null
+
   @Volatile var onDraftChanged: (() -> Unit)? = null
 
   fun set(d: VideoEffectsDraft) {
     draft = d
+    suppressedClipId = null
+    suppressedCategory = null
     onDraftChanged?.invoke()
   }
 
@@ -39,15 +52,34 @@ object VideoEffectsDraftRegistry {
     return d.takeIf { it.clipId == clipId && !it.definition.isRouteOnly }
   }
 
-  fun clear() {
-    if (draft == null) return
-    draft = null
+  /**
+   * Previews the committed effect's removal: [category]'s committed EffectClips for [clipId]
+   * stop rendering in the PREVIEW while the suppression is active.
+   */
+  fun suppress(clipId: String, category: MasterEffectCategory) {
+    if (draft != null) draft = null
+    suppressedClipId = clipId
+    suppressedCategory = category
     onDraftChanged?.invoke()
   }
 
+  /** The category whose committed effect is currently hidden for [clipId] in the preview, or null. */
+  fun suppressedCategoryFor(clipId: String?): MasterEffectCategory? {
+    if (clipId == null || suppressedClipId != clipId) return null
+    return suppressedCategory
+  }
+
+  fun clear() {
+    val had = draft != null || suppressedClipId != null
+    draft = null
+    suppressedClipId = null
+    suppressedCategory = null
+    if (had) onDraftChanged?.invoke()
+  }
+
   /** True while any draft exists (drives the compositor-activation gate in the playback engine). */
-  val isActive: Boolean get() = draft != null
+  val isActive: Boolean get() = draft != null || suppressedClipId != null
 
   /** The clip the active draft targets, or null (used by the panel to cancel only its own draft). */
-  val activeClipId: String? get() = draft?.clipId
+  val activeClipId: String? get() = draft?.clipId ?: suppressedClipId
 }

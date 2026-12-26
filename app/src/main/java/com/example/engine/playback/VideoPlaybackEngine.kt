@@ -894,7 +894,12 @@ class VideoPlaybackEngine(
       return
     }
     compositorSelfRetryJob = scope.launch {
-      delay(COMPOSITOR_RETRY_MS)
+      // Failure-class-aware delay, matching refreshCompositorMode's cooldown rule: a TRANSIENT
+      // failure (codec race, probe missed by one frame) must retry in
+      // COMPOSITOR_TRANSIENT_RETRY_MS, not 5s — the unconditional 5s wait made the AUTOMATIC
+      // recovery lag seconds behind the user's next tap ("still black for seconds after
+      // tapping a Body preset"), while every user action recovered instantly.
+      delay(if (compositorFailedTransient) COMPOSITOR_TRANSIENT_RETRY_MS else COMPOSITOR_RETRY_MS)
       compositorSelfRetryJob = null
       if (_compositorActive.value || previewSuspendedForExport) return@launch
       if (!needsEffectCompositor()) return@launch
@@ -1643,8 +1648,24 @@ class VideoPlaybackEngine(
     Log.e(TAG, "Recreating preview player ($reason)")
     val shouldResume = engineController.timelineSyncManager.isPlaying
     val pos = currentPosMs
+    // ROOT CAUSE of the "preview went black and never came back" residue: resetPlaybackSession()
+    // is a PROJECT-SWITCH primitive — it wipes currentTimeline to an empty Timeline() and nulls
+    // the active clip. recreatePreviewPlayer is a MID-SESSION repair (a failed Media3 look apply
+    // at setVideoEffects_failed / pipeline_not_ready / effect_error_*), and the ViewModel only
+    // pushes a new timeline on a real edit. Pushing the wiped EMPTY timeline through
+    // engineController.updateTimeline left the player with duration 0: play() early-returned,
+    // no frame was ever presented, playerGeneration++ showed a fresh never-presented TextureView
+    // over the black canvas colour, and the screen stayed black until the next unrelated edit —
+    // including after selecting None. Capture the real session state and restore it after the
+    // reset, exactly like the ViewModel would on the next edit.
+    val savedTimeline = currentTimeline
+    val savedPos = pos
     try {
     resetPlaybackSession()
+    currentTimeline = savedTimeline
+    currentPosMs = savedPos
+    _currentPositionMs.value = savedPos
+    _activeClip.value = findClipAt(savedPos)
     try {
       if (player.playbackState == Player.STATE_IDLE && player.mediaItemCount > 0) {
         player.prepare()
@@ -1654,12 +1675,19 @@ class VideoPlaybackEngine(
     }
     applyActiveLookToPlayers(force = true)
     engineController.updateTimeline(currentTimeline)
-    engineController.seekTo(pos)
+    engineController.seekTo(savedPos)
     if (shouldResume) {
-      try { play(pos) } catch (t: Throwable) { Log.e(TAG, "resume after recreate failed", t) }
+      try { play(savedPos) } catch (t: Throwable) { Log.e(TAG, "resume after recreate failed", t) }
     } else {
       presentCurrentFrame()
     }
+    // The player path just came up from scratch: verify it actually PRESENTS (the fresh
+    // TextureView is transparent until the first frame; without this bounded recovery a
+    // silently-failing rebind left the black canvas on screen).
+    schedulePlayerPathPresentationRecovery("playerRecreate:$reason", 0L)
+    // Restore the render mode the project actually needs (a recreate can also have torn the
+    // compositor down via resetPlaybackSession).
+    refreshCompositorMode()
     } finally {
       recreatingPlayer = false
     }

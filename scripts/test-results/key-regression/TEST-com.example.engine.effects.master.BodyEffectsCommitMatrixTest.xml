@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" tests="14" skipped="0" failures="0" errors="0" timestamp="2026-12-26T06:50:56.195Z" hostname="c-6b2ef2fc-1463cd94-1820b15f608e" time="5.54">
+  <properties/>
+  <testcase name="everyClipBasedBodyTypeIsRegisteredInTheLegacyEnum" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="4.093"/>
+  <testcase name="falsePathPresetsNeverRenderAsMaskOrPose" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.103"/>
+  <testcase name="committingANewBodyPresetSweepsLegacySegmentsOffTheClip" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.13"/>
+  <testcase name="bodyEffectWindowIsExactlyThreeSecondsOnLongClipsAndClampedOnShortOnes" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.075"/>
+  <testcase name="everyWarpPresetPersistsScaledParamsOnTheClipWithoutATrack" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.073"/>
+  <testcase name="everyClipBasedPresetCreatesExactlyOneThreeSecondTargetedTrack" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.035"/>
+  <testcase name="everyBodyPresetIsAccountedForExactlyOnce" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.073"/>
+  <testcase name="routeCardCommitsNothing" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.053"/>
+  <testcase name="repeatedSelectionNeverDuplicatesTracks" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.067"/>
+  <testcase name="switchingPresetsReplacesTheTrackInsteadOfStacking" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.073"/>
+  <testcase name="removalNeverTouchesOtherCategories" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.064"/>
+  <testcase name="committedMaskEffectsEvaluateActiveAtTheirClipWindow" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.091"/>
+  <testcase name="switchingBetweenWarpAndClipEffectReplacesWithinTheCategory" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.1"/>
+  <testcase name="recommittingSamePresetUpdatesColorWithoutDuplicating" classname="com.example.engine.effects.master.BodyEffectsCommitMatrixTest" time="0.077"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

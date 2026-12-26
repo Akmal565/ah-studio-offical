@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.opengl.GLES20
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.VideoFrameProcessingException
 import androidx.media3.common.util.GlProgram
@@ -240,36 +241,48 @@ class LutGlShaderProgram(
   private val lutLength: Int,
   private val format: LutGlEffect.LutFormat,
   private val intensity: Float
-) : BaseGlShaderProgram(useHdr, /* texturePoolCapacity= */ 1) {
+) : BaseGlShaderProgram(useHdr, CustomShaderGlShaderProgram.TEXTURE_POOL_CAPACITY) {
 
   private val glProgram: GlProgram
   private var lutTextureId: Int = -1
+  /** Identity blit used when the LUT program cannot compile or a draw fails (see drawFrame). */
+  private var identityProgram: GlProgram? = null
+  private var usingIdentityFallback = false
 
   init {
-    try {
-      glProgram = GlProgram(
+    // THE NO-THROW CONTRACT (mirrors CustomShaderGlShaderProgram, whose KDoc documents why):
+    // throwing from here kills VideoFrameProcessor, starves MediaCodec of
+    // releaseOutputBuffer calls, and leaves every later project on a black preview. A failed
+    // LUT program installs the identity passthrough instead — the preview keeps the video,
+    // just un-graded, and the failure is logged.
+    glProgram = try {
+      GlProgram(
         CustomShaderGlEffect.DEFAULT_VERTEX_SHADER,
         LutGlEffect.LUT_FRAGMENT_SHADER
-      )
-      glProgram.setBufferAttribute(
-        "aFramePosition",
-        GlUtil.getNormalizedCoordinateBounds(),
-        GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
-      )
-      val identity = GlUtil.create4x4IdentityMatrix()
-      glProgram.setFloatsUniform("uTransformationMatrix", identity)
-      glProgram.setFloatsUniform("uTexTransformationMatrix", identity)
+      ).also { program ->
+        program.setBufferAttribute(
+          "aFramePosition",
+          GlUtil.getNormalizedCoordinateBounds(),
+          GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
+        )
+        val identity = GlUtil.create4x4IdentityMatrix()
+        program.setFloatsUniform("uTransformationMatrix", identity)
+        program.setFloatsUniform("uTexTransformationMatrix", identity)
 
-      // Upload LUT texture
-      lutTextureId = GlUtil.createTexture(lutBitmap)
-      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lutTextureId)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
-      GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
-      GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+        // Upload LUT texture
+        lutTextureId = GlUtil.createTexture(lutBitmap)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, lutTextureId)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+      }
     } catch (e: Exception) {
-      throw VideoFrameProcessingException("Failed to initialize LUT shader program", e)
+      Log.e(TAG, "Failed to initialize the LUT shader program; installing identity passthrough", e)
+      usingIdentityFallback = true
+      compileIdentityProgram()
+        ?: throw VideoFrameProcessingException("Failed to initialize LUT shader program", e)
     }
   }
 
@@ -278,24 +291,67 @@ class LutGlShaderProgram(
   }
 
   override fun drawFrame(inputTexId: Int, presentationTimeUs: Long) {
+    if (usingIdentityFallback) {
+      blitIdentity(inputTexId)
+      return
+    }
+    val program = glProgram
     try {
-      glProgram.use()
-      glProgram.setSamplerTexIdUniform("uTexSampler", inputTexId, /* texUnit= */ 0)
-      glProgram.setSamplerTexIdUniform("uColorLut", lutTextureId, /* texUnit= */ 1)
-      glProgram.setFloatUniform("uColorLutLength", lutLength.toFloat())
-      glProgram.setFloatUniform("uIntensity", intensity)
-      glProgram.setIntUniform("uLutType", format.typeId)
+      program.use()
+      program.setSamplerTexIdUniform("uTexSampler", inputTexId, /* texUnit= */ 0)
+      program.setSamplerTexIdUniform("uColorLut", lutTextureId, /* texUnit= */ 1)
+      program.setFloatUniform("uColorLutLength", lutLength.toFloat())
+      program.setFloatUniform("uIntensity", intensity)
+      program.setIntUniform("uLutType", format.typeId)
 
-      glProgram.bindAttributesAndUniforms()
+      program.bindAttributesAndUniforms()
       GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
       GlUtil.checkGlError()
     } catch (e: Exception) {
-      throw VideoFrameProcessingException(e, presentationTimeUs)
+      // A failed LUT draw must never kill the frame processor (the documented black-preview
+      // class): fall back to the identity blit, keeping the video on screen un-graded.
+      Log.e(TAG, "LUT drawFrame failed at $presentationTimeUs; falling back to identity", e)
+      usingIdentityFallback = true
+      blitIdentity(inputTexId)
+    }
+  }
+
+  private fun compileIdentityProgram(): GlProgram? = try {
+    GlProgram(CustomShaderGlEffect.DEFAULT_VERTEX_SHADER, CustomShaderGlEffect.IDENTITY_FRAGMENT_SHADER)
+      .also { program ->
+        program.setBufferAttribute(
+          "aFramePosition",
+          GlUtil.getNormalizedCoordinateBounds(),
+          GlUtil.HOMOGENEOUS_COORDINATE_VECTOR_SIZE
+        )
+        val identity = GlUtil.create4x4IdentityMatrix()
+        program.setFloatsUniform("uTransformationMatrix", identity)
+        program.setFloatsUniform("uTexTransformationMatrix", identity)
+      }
+  } catch (e: Exception) {
+    Log.e(TAG, "Failed to compile the identity passthrough program", e)
+    null
+  }
+
+  private fun blitIdentity(inputTexId: Int) {
+    val program = identityProgram ?: compileIdentityProgram()?.also { identityProgram = it } ?: return
+    try {
+      program.use()
+      program.setSamplerTexIdUniform("uTexSampler", inputTexId, /* texUnit= */ 0)
+      program.bindAttributesAndUniforms()
+      GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+      runCatching { GlUtil.checkGlError() }
+    } catch (e: Exception) {
+      Log.e(TAG, "LUT identity blit failed; skipping frame to keep VideoFrameProcessor alive", e)
     }
   }
 
   override fun release() {
-    super.release()
+    try {
+      super.release()
+    } catch (e: Exception) {
+      Log.w(TAG, "BaseGlShaderProgram.release failed for the LUT program", e)
+    }
     try {
       if (lutTextureId != -1) {
         GlUtil.deleteTexture(lutTextureId)
@@ -303,7 +359,13 @@ class LutGlShaderProgram(
       }
       glProgram.delete()
     } catch (e: Exception) {
-      throw VideoFrameProcessingException("Failed to release LUT shader program", e)
+      // Throwing from release() poisons the teardown path (the documented black-preview class);
+      // log and continue.
+      Log.w(TAG, "LUT shader program release failed", e)
     }
+  }
+
+  private companion object {
+    const val TAG = "LutGlEffect"
   }
 }

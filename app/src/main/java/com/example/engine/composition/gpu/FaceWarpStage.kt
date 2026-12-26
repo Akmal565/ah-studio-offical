@@ -25,6 +25,7 @@ class FaceWarpStage {
   // stage retries, so one GL hiccup cannot silently remove the reshape from the preview for
   // the rest of the session while export still applies it.
   private var cooldownUntilElapsedMs = 0L
+  private val loggedDrawError = java.util.concurrent.atomic.AtomicBoolean(false)
 
   fun apply(
     clip: VideoClip?,
@@ -77,8 +78,34 @@ class FaceWarpStage {
       GLES20.glDisable(GLES20.GL_BLEND)
       GLES20.glDisable(GLES20.GL_DEPTH_TEST)
       GLES20.glDisable(GLES20.GL_SCISSOR_TEST)
+      // Drain errors left behind by earlier stages so the post-draw check below is attributable
+      // to THIS pass (the same contract ColorGradeStage / BodyMaskFxStage are verified against).
+      var pendingGuard = 0
+      while (GLES20.glGetError() != GLES20.GL_NO_ERROR && pendingGuard++ < 16) { /* drain */ }
       pass.render(srcTex, fbo.getFboId(), width, height, ops)
-      fbo.getTextureId()
+      // THE BLACK-FRAME GATE (same defect class the shipped BodyMaskFxStage / main-pass / blit
+      // gates fix): GL errors do not throw, so a driver-level failed warp draw would leave the
+      // cleared/never-written FBO in place and returning it here handed BLACK upstream of every
+      // later gate — composited as a valid BASE_VIDEO layer with advancing frame stats. On any
+      // error return the ORIGINAL frame instead: the reshape is skipped for this frame, the
+      // video is preserved (safe original-frame fallback).
+      val drawError = GLES20.glGetError()
+      if (drawError != GLES20.GL_NO_ERROR) {
+        var guard = 0
+        var last = drawError
+        while (last != GLES20.GL_NO_ERROR && guard++ < 16) last = GLES20.glGetError()
+        if (loggedDrawError.compareAndSet(false, true)) {
+          Log.e(TAG, "Face warp draw raised GL error 0x${Integer.toHexString(drawError)}; " +
+            "passing the un-warped frame through (logged once per session)")
+        }
+        if (blocking) {
+          throw IllegalStateException("Face warp draw failed with GL error 0x${Integer.toHexString(drawError)}")
+        }
+        cooldownUntilElapsedMs = System.currentTimeMillis() + RETRY_COOLDOWN_MS
+        srcTex
+      } else {
+        fbo.getTextureId()
+      }
     } catch (t: Throwable) {
       Log.e(TAG, "Face warp failed; skipping frames for a short cooldown", t)
       if (blocking) throw t
@@ -103,6 +130,7 @@ class FaceWarpStage {
     pass.reset()
     fbo.release()
     cooldownUntilElapsedMs = 0L
+    loggedDrawError.set(false)
   }
 
   fun release() {

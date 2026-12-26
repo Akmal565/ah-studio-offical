@@ -1423,6 +1423,14 @@ class AsyncFramePipelineEngine(private val context: Context) {
           winSurface.makeCurrent()
 
           val rend = GpuCompositionRenderer(context)
+          // The renderer's stale-cache sweep deletes image textures unused for 60 frames; the
+          // export uploads each image ONCE and samples the cached id for the whole encode, so
+          // the sweep used to delete an IN-USE texture and every later frame sampled the
+          // dangling id as an incomplete texture — black photo tail from ~frame 60-90 (the
+          // "photo export turns black mid-clip" audit finding). render() now touches every
+          // bound image texture per frame; on a REAL eviction drop the consumer-side entry so
+          // the lazy re-upload path (texId == 0) re-uploads the next frame it is needed.
+          rend.onImageTextureEvicted = { uri -> imageTextures.remove(uri) }
           // A retry after a black output drops both GPU paths that can hand back an empty picture:
           // the native compositor (unusable offscreen target) and the ES3 transition engine (a blank
           // pass replaces the whole main picture). The legacy paths always draw the real frames.

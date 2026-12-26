@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" tests="13" skipped="0" failures="0" errors="0" timestamp="2026-12-26T06:51:09.346Z" hostname="c-6b2ef2fc-1463cd94-1820b15f608e" time="0.055">
+  <properties/>
+  <testcase name="a new draft replaces the None suppression" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.005"/>
+  <testcase name="set makes the draft visible to the preview path for its clip" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.001"/>
+  <testcase name="clear also drops the suppression" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.027"/>
+  <testcase name="suppress hides the committed category for its clip" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.001"/>
+  <testcase name="clear empties the registry (the delete-effect or X restore path)" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.0"/>
+  <testcase name="onDraftChanged fires on set and clear" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.001"/>
+  <testcase name="blocking consumers never see the draft (export isolation)" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.001"/>
+  <testcase name="route-only cards never preview through the draft bridge" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.001"/>
+  <testcase name="blocking consumers never see the suppression (export isolation)" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.001"/>
+  <testcase name="draft is scoped to its target clip" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.0"/>
+  <testcase name="a later set replaces the earlier draft (tap A then tap B)" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.001"/>
+  <testcase name="empty by default" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.001"/>
+  <testcase name="clear without a draft is a no-op" classname="com.example.engine.effects.master.VideoEffectsDraftRegistryTest" time="0.0"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

@@ -388,7 +388,7 @@ class SubjectCutoutStage {
           slot, params, srcTex, width, height, isBaseLayer, bgTextureId, bgWidth, bgHeight,
           frameKeyUs, propagateMotion = !blocking
         )
-        slot.out.getTextureId()
+        gatedCutOutput(slot, srcTex, "cut")
       }
     } catch (t: Throwable) {
       Log.e(TAG, "Background removal failed; passing frames through", t)
@@ -484,7 +484,7 @@ class SubjectCutoutStage {
         frameKeyUs = CLIP_LEVEL_KEY_US,
         propagateMotion = false,
       )
-      slot.out.getTextureId()
+      gatedCutOutput(slot, srcTex, "colorKey")
     } finally {
       slot.maskTex = savedMaskTex
       slot.maskWidth = savedW
@@ -599,7 +599,7 @@ class SubjectCutoutStage {
         // deterministic, so the mask is never shifted.
         propagateMotion = false,
       )
-      return slot.out.getTextureId()
+      return gatedCutOutput(slot, srcTex, "cutExport")
     } finally {
       slot.maskTex = savedMaskTex
       slot.maskWidth = savedW
@@ -1224,6 +1224,28 @@ class SubjectCutoutStage {
       slot.lastAlpha = alpha
     }
   }
+
+  /**
+   * THE BLACK-FRAME GATE for the cutout pass output (the ungated-adoption defect class the
+   * shipped gates fix for the main pass / blit / body mask stage; 8-agent audit finding): GL
+   * errors do not throw, so a driver-level failed cut draw would leave [Slot.out] with its
+   * cleared (black) content and returning it composited BLACK where the video is — upstream of
+   * every later gate. On any error return the ORIGINAL frame: the cutout is skipped for this
+   * frame and the video is preserved (safe original-frame fallback).
+   */
+  private fun gatedCutOutput(slot: Slot, srcTex: Int, site: String): Int {
+    val drawError = GLES20.glGetError()
+    if (drawError == GLES20.GL_NO_ERROR) return slot.out.getTextureId()
+    var guard = 0
+    var last = drawError
+    while (last != GLES20.GL_NO_ERROR && guard++ < 16) last = GLES20.glGetError()
+    if (loggedCutDrawError.compareAndSet(false, true)) {
+      Log.e(TAG, "Background-removal $site draw raised GL error 0x${Integer.toHexString(drawError)}; " +
+        "passing the original frame through (logged once per session)")
+    }
+    return srcTex
+  }
+  private val loggedCutDrawError = java.util.concurrent.atomic.AtomicBoolean(false)
 
   private fun cut(
     slot: Slot,

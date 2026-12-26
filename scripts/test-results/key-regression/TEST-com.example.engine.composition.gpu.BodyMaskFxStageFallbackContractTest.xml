@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" tests="12" skipped="0" failures="0" errors="0" timestamp="2026-12-26T06:50:54.489Z" hostname="c-6b2ef2fc-1463cd94-1820b15f608e" time="0.059">
+  <properties/>
+  <testcase name="three consecutive pass failures disable the stage" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.009"/>
+  <testcase name="a valid selection with a real source texture is active" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.003"/>
+  <testcase name="every invalid input passes the original frame through" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.001"/>
+  <testcase name="committed-only frames never re-arm the latch" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.0"/>
+  <testcase name="a new user selection re-arms a disabled latch" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.001"/>
+  <testcase name="re-tapping the same preset re-arms the latch through the selection epoch" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.0"/>
+  <testcase name="selecting None re-arms and two None frames in a row do not" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.0"/>
+  <testcase name="a recovered pass resets the strike count" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.0"/>
+  <testcase name="a context restore re-arms a disabled latch" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.0"/>
+  <testcase name="switching presets re-arms the latch" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.0"/>
+  <testcase name="no selected preset passes the original frame through" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.0"/>
+  <testcase name="the verifier guards the BodyMaskFxStage black-frame contract" classname="com.example.engine.composition.gpu.BodyMaskFxStageFallbackContractTest" time="0.021"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

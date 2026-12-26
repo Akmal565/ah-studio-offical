@@ -604,6 +604,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   private fun resetPlaybackForNewProject() {
     CropDraftRegistry.clearAll()
     com.example.engine.crop.CropEditSession.end()
+    // Draft registries are PROCESS-WIDE singletons (not player state): a draft left live by the
+    // previous project forced the GPU compositor on for the NEW project (the self-heal can't
+    // fire — the registry is non-empty) and kept a stale draft keyed to a foreign clip id.
+    // Clear them even when the playback engine is not initialized: this is exactly the state in
+    // which they would otherwise survive (the early-return below skips every player call).
+    runCatching { com.example.engine.effects.master.BodyEffectsDraftRegistry.clear() }
+    runCatching { com.example.engine.effects.master.VideoEffectsDraftRegistry.clear() }
+    runCatching { com.example.engine.effects.BodyWarpRegistry.clearDraft() }
+    bodyDraftClipId = null
+    bodyPresenceProbeJob?.cancel()
+    bodyPresenceProbeJob = null
+    _bodyPersonMissing.value = false
+    cancelEffectPreviewRideAlong()
     if (!playbackEngineDelegate.isInitialized()) return
     try {
       playbackEngine.resetPlaybackSession()
@@ -3563,21 +3576,42 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
    * tap-preview. Presets layer a draft over the committed reshape; mask/pose effects publish a
    * draft the compositor renders on the next frame. X restores the committed look, the
    * checkmark commits through [EffectsEngine] (which then hydrates the real state).
+   *
+   * Returns false when no valid video clip was targeted: the caller then skips the auto-preview
+   * (a tap on a photo/overlay-only panel target must not hijack the transport) and the state is
+   * cleaned up honestly instead of silently keeping stale drafts alive.
    */
   fun previewBodyDraft(
     definition: com.example.engine.effects.master.MasterEffectDefinition,
     intensity: Float,
     colorArgb: Long? = null,
     clipId: String? = null,
-  ) {
+  ): Boolean {
     // Use the same explicit target the panel will commit to; its fallback can differ
     // from the current timeline selection (especially when an overlay is selected).
     val clip = (if (clipId != null) mediaClip(clipId) else targetClipForEffects())
-      ?.takeIf { it.isVideo } ?: return
+      ?.takeIf { it.isVideo }
+    if (clip == null) {
+      // HONEST NO-TARGET PATH (the "Applies to: no video clip on the timeline" state): a silent
+      // return used to leave any stale draft alive — the compositor stayed mounted, the mask
+      // chip kept running, and NONE could not undo anything (it returned even earlier). Clear
+      // every draft surface so the panel state and the renderer agree: nothing is previewed.
+      stopEffectAutoPreview()
+      resetBodyPresenceProbe()
+      com.example.engine.effects.BodyWarpRegistry.clearDraft()
+      com.example.engine.effects.master.BodyEffectsDraftRegistry.clear()
+      bodyDraftClipId = null
+      val engine = playbackEngine
+      if (engine.draftBodyPreviewActive) {
+        engine.draftBodyPreviewActive = false
+        engine.notifyDraftEffectChanged()
+      }
+      return false
+    }
     val strength = intensity.coerceIn(0f, 1f)
     when (definition.processor) {
       com.example.engine.effects.master.EffectProcessorKind.POSE_MESH_WARP -> {
-        val preset = definition.bodyPreset ?: return
+        val preset = definition.bodyPreset ?: return false
         com.example.engine.effects.master.BodyEffectsDraftRegistry.clear()
         com.example.engine.effects.BodyWarpRegistry.updateDraft(clip.id, preset.scaledBy(strength))
         ensureBodySource()
@@ -3606,7 +3640,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
           installBodyMaskReadyHook()
         }
       }
-      else -> return
+      else -> return false
     }
     bodyDraftClipId = clip.id
     val engine = playbackEngine
@@ -3616,19 +3650,36 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // and the draft lives outside the timeline so nothing else bumps the compositor generation.
     engine.notifyDraftEffectChanged()
     runCatching { engineController.invalidateClip(clip.id) }
+    return true
   }
 
   /** Preview None without mutating the timeline; discard restores the committed effect. */
   fun previewBodyNone(clipId: String?) {
-    val clip = clipId?.let { mediaClip(it) }?.takeIf { it.isVideo } ?: return
     stopEffectAutoPreview()
     resetBodyPresenceProbe()
     com.example.engine.effects.BodyWarpRegistry.clearDraft()
-    com.example.engine.effects.master.BodyEffectsDraftRegistry.suppress(clip.id)
-    bodyDraftClipId = clip.id
-    playbackEngine.draftBodyPreviewActive = true
-    playbackEngine.notifyDraftEffectChanged()
-    runCatching { engineController.invalidateClip(clip.id) }
+    val clip = clipId?.let { mediaClip(it) }?.takeIf { it.isVideo }
+    if (clip != null) {
+      // A valid video target: suppress the committed look through the draft registry so the
+      // compositor previews the ORIGINAL video immediately (the committed effect returns when
+      // the user discards with X).
+      com.example.engine.effects.master.BodyEffectsDraftRegistry.suppress(clip.id)
+      bodyDraftClipId = clip.id
+      playbackEngine.draftBodyPreviewActive = true
+      playbackEngine.notifyDraftEffectChanged()
+      runCatching { engineController.invalidateClip(clip.id) }
+    } else {
+      // NO valid video target (photo main track / overlay-only project): there is nothing to
+      // suppress — fully clear the draft surfaces instead of silently returning (the old early
+      // return is what kept the compositor mounted and the mask chip running after None).
+      com.example.engine.effects.master.BodyEffectsDraftRegistry.clear()
+      bodyDraftClipId = null
+      val engine = playbackEngine
+      if (engine.draftBodyPreviewActive) {
+        engine.draftBodyPreviewActive = false
+        engine.notifyDraftEffectChanged()
+      }
+    }
   }
 
   /**
@@ -3683,13 +3734,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     intensity: Float,
     colorArgb: Long? = null,
     clipId: String? = null,
-  ) {
+  ): Boolean {
     // The panel passes the CATEGORY-FILTERED target (the PHOTO tab filters out video clips).
     // Resolving targetClipForEffects() again here ignored that filter, so tapping a photo
     // effect with a video clip selected previewed it ON the video while commit was blocked
     // for the same target — preview and commit disagreed.
-    val clip = (clipId?.let { id -> mediaClip(id) } ?: targetClipForEffects()) ?: return
-    if (definition.effectType == null) return
+    val clip = (clipId?.let { id -> mediaClip(id) } ?: targetClipForEffects()) ?: return false
+    if (definition.effectType == null) return false
     com.example.engine.effects.master.VideoEffectsDraftRegistry.set(
       com.example.engine.effects.master.VideoEffectsDraft(clip.id, definition, intensity.coerceIn(0f, 1f), colorArgb)
     )
@@ -3700,10 +3751,35 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // paused preview, and a draft outside the timeline bumps no render generation by itself.
     engine.notifyDraftEffectChanged()
     runCatching { engineController.invalidateClip(clip.id) }
+    return true
+  }
+
+  /**
+   * None TAP-PREVIEW for Video/Photo: the committed effect of this category stops rendering in
+   * the preview immediately (the original video shows), while the timeline is only changed by
+   * the checkmark's commit. The old behaviour cleared only the DRAFT — a committed effect kept
+   * rendering until ✓, which the user read as "selecting NONE does not restore".
+   */
+  fun previewVideoNone(clipId: String?) {
+    val clip = clipId?.let { id -> mediaClip(id) } ?: targetClipForEffects() ?: return
+    stopEffectAutoPreview()
+    com.example.engine.effects.master.VideoEffectsDraftRegistry.suppress(
+      clip.id,
+      if (clip.isVideo) com.example.engine.effects.master.MasterEffectCategory.VIDEO
+      else com.example.engine.effects.master.MasterEffectCategory.PHOTO
+    )
+    bodyDraftClipId = null
+    val engine = playbackEngine
+    engine.draftVideoEffectActive = true
+    engine.notifyDraftEffectChanged()
+    runCatching { engineController.invalidateClip(clip.id) }
   }
 
   /** Ends the Video/Photo draft preview (X / None card / checkmark commit / panel close). */
   fun cancelVideoEffectDraft() {
+    // Stop the panel-owned auto-preview FIRST (mirrors cancelBodyDraft): a draft cancelled via
+    // X/✓/None used to leave the ~3s preview job running with the panel already gone.
+    stopEffectAutoPreview()
     if (!com.example.engine.effects.master.VideoEffectsDraftRegistry.isActive) return
     val clipId = com.example.engine.effects.master.VideoEffectsDraftRegistry.activeClipId
     com.example.engine.effects.master.VideoEffectsDraftRegistry.clear()
@@ -3718,6 +3794,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   /** True while a Video/Photo GPU effect draft is live (the panel asks before discarding). */
   val isVideoEffectDraftActive: Boolean
     get() = com.example.engine.effects.master.VideoEffectsDraftRegistry.isActive
+
+  /**
+   * The clip id the BODY panel currently drafts against (the panel's own target resolution),
+   * used to bind the person-mask status chip to the clip actually being previewed.
+   */
+  fun panelBodyClipId(): String?
+    = bodyDraftClipId
+      ?: (targetClipForEffects() ?: timelineEngine.timeline.value.videoClips.firstOrNull { it.isVideo })?.id
 
   // --- CapCut-style ~3s tap-preview playback + loading indicator ------------------------------
 
@@ -3742,13 +3826,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     colorArgb: Long? = null,
     clipId: String? = null,
   ) {
-    when (definition.category) {
+    val draftSet = when (definition.category) {
       com.example.engine.effects.master.MasterEffectCategory.BODY ->
         previewBodyDraft(definition, intensity, colorArgb, clipId)
       com.example.engine.effects.master.MasterEffectCategory.VIDEO,
       com.example.engine.effects.master.MasterEffectCategory.PHOTO ->
         previewVideoEffectDraft(definition, intensity, colorArgb, clipId)
-      else -> return
+      else -> false
+    }
+    if (!draftSet) {
+      // The draft was NOT set (no valid clip for this category, or a route-only definition):
+      // do not hijack the transport with an auto-preview that would park the playhead and show
+      // a canvas-only frame — the exact "tapped a preset and the preview went black" state
+      // when the panel's target was not a playable video clip.
+      _effectPreviewLoading.value = false
+      return
     }
     val clip = (clipId?.let { id -> mediaClip(id) } ?: targetClipForEffects()) ?: run {
       _effectPreviewLoading.value = false
@@ -3794,6 +3886,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (!isActive) return@launch
         timelineEngine.pause()
         autoPreviewOwnsPlayback = false
+        // LAND INSIDE THE WINDOW (the 8-agent audit's end-parking finding): visibility is
+        // HALF-OPEN [start, end) — pausing exactly at windowStart + previewMs puts the playhead
+        // where NO clip is active (for any clip ≤3s that is the clip's END). The compositor then
+        // rendered a canvas-only frame (black by default) that NONE could not undo — the user
+        // had to scrub back to restore the video. Clamp the pause position back inside the
+        // window so the paused frame is always REAL effect-window video, exactly like
+        // revealCommittedBodyEffect already does for the commit path.
+        val windowEnd = windowStartMs + windowMs
+        val pausedPos = timelineEngine.currentPositionMs.value
+        if (pausedPos >= windowEnd) {
+          val target = (windowEnd - 1L).coerceAtLeast(windowStartMs)
+          timelineEngine.seekTo(target)
+        }
       } catch (t: Throwable) {
         android.util.Log.w("StudioViewModel", "Effect tap-preview playback failed", t)
         autoPreviewOwnsPlayback = false

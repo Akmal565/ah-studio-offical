@@ -60,6 +60,8 @@ class PreviewCompositor(
     /** Longest buffer edge; the TextureView scales it to the view. Bounds GPU cost on 1440p+ screens. */
     private const val MAX_BUFFER_EDGE = 1280
     private const val MAX_IMAGE_EDGE = 1920
+    /** Renderer-cache key prefix for the compositor's own image uploads (see setUpGl's eviction hook). */
+    private const val PREVIEW_IMAGE_KEY_PREFIX = "preview_img_"
     /** Wait between two decode attempts of the SAME image uri after a failure (transient IO, GL pressure). */
     private const val IMAGE_RETRY_COOLDOWN_MS = 1500L
     /** Gate rate: redraw at most once per display frame even for 30 fps sources. */
@@ -232,7 +234,26 @@ class PreviewCompositor(
       val core = EglCore(null, EglCore.FLAG_TRY_GLES3)
       eglCore = core
       offscreen = OffscreenSurface(core, 1, 1).also { it.makeCurrent() }
-      renderer = GpuCompositionRenderer(context).also { it.initGl() }
+      renderer = GpuCompositionRenderer(context).also {
+        it.initGl()
+        // The renderer's stale-cache sweep deletes image textures unused for 60 frames; both
+        // image consumers upload ONCE and keep sampling the same texture id, so the sweep used
+        // to delete an IN-USE texture and every later frame sampled the dangling id as an
+        // incomplete texture — pure black, no GL error (the "photo turns black after ~2s of
+        // preview / black-tailed photo export" bug). render() now touches every image texture
+        // the frame actually binds; when an image REALLY stays unused that long (clip deleted,
+        // scrubbed far away), this callback drops the consumer-side entry so the next request
+        // re-decodes and re-uploads a fresh texture instead of sampling the deleted one.
+        it.onImageTextureEvicted = { id ->
+          if (id.startsWith(PREVIEW_IMAGE_KEY_PREFIX)) {
+            val uri = id.removePrefix(PREVIEW_IMAGE_KEY_PREFIX)
+            imageTextures.remove(uri)
+            requestedImages.remove(uri)
+            imageRetryAt.remove(uri)
+            gate.invalidate()
+          }
+        }
+      }
       val callback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
           if (released.get()) return
@@ -361,14 +382,23 @@ class PreviewCompositor(
       val source = decoderFor(req.clip, isMain = req.role == PreviewFramePlan.Role.MAIN) ?: continue
       try {
         if (source.decodeFrame(req.sourceUs, cancelDecode)) {
-          decodeFailures.remove(req.clip.id)
-          decoded[req.clip.id] = CompositionRenderGraph.ResolvedLayer(
-            textureId = source.oesTextureId,
-            isOes = true,
-            texMatrix = source.updateTexImage().copyOf(),
-            width = source.width,
-            height = source.height
-          )
+          val matrix = source.updateTexImage()
+          if (source.lastLatchFailed) {
+            // The decode "succeeded" but the buffer was never latched into the OES texture
+            // (updateTexImage threw — previously swallowed, which presented a stale/black OES
+            // content as real video with no GL error anywhere). Route this frame into the
+            // decode-failure ladder instead of drawing a picture-less texture.
+            noteDecodeFailure(req.clip.id, req.role == PreviewFramePlan.Role.MAIN, "updateTexImage failed to latch the frame")
+          } else {
+            decodeFailures.remove(req.clip.id)
+            decoded[req.clip.id] = CompositionRenderGraph.ResolvedLayer(
+              textureId = source.oesTextureId,
+              isOes = true,
+              texMatrix = matrix.copyOf(),
+              width = source.width,
+              height = source.height
+            )
+          }
         } else {
           noteDecodeFailure(req.clip.id, req.role == PreviewFramePlan.Role.MAIN, "no frame within the decode deadline")
         }
@@ -422,11 +452,31 @@ class PreviewCompositor(
     // visible (the frozen player frame below fills the gap on a fresh activation) and fires the
     // retry pulse; a persistent failure reaches the engine's activation/stall watchdogs, which
     // fall back to the player path with presentation-verified recovery.
-    if (evaluated.visualIds().isNotEmpty() && report.drewNothing) {
+    //
+    // GATE HOLE CLOSED (post-shipped-fix residue, 8-agent audit): the old condition required
+    // visualIds() to be NON-empty, so two black classes slipped through it:
+    //  1. a drewNothing report on a frame with no visual layers (the cleared target presented
+    //     and counted); and
+    //  2. a CANVAS-ONLY frame — the playhead sits at a timeline gap / past the last clip's end
+    //     (the tap-preview auto-play parks exactly there), the canvas layer is the ONLY layer
+    //     drawn, drewNothing is false, and the frame was presented as a legitimate picture.
+    //     With the default opaque-black canvas that IS the reported black screen, and because
+    //     the draft keeps the compositor mounted, None did not restore. A canvas-only frame is
+    //     refused while a TAP-PREVIEW DRAFT is what keeps the compositor mounted: the previous
+    //     buffer (or the player frame below) stays visible, which is the safe original-frame
+    //     behaviour the report demands. Gaps rendered under COMMITTED effects (or the always-on
+    //     GPU preview setting) still present the project canvas exactly as export renders them.
+    val draftForcingCompositor =
+      com.example.engine.effects.master.BodyEffectsDraftRegistry.isActive ||
+      com.example.engine.effects.BodyWarpRegistry.hasActiveDraft ||
+      com.example.engine.effects.master.VideoEffectsDraftRegistry.isActive
+    val noVisualLayers = evaluated.visualIds().isEmpty()
+    if (report.drewNothing || (noVisualLayers && draftForcingCompositor)) {
       val nowMs = SystemClock.elapsedRealtime()
       if (nowMs - lastEmptyReportLogAtMs > 1_000L) {
         lastEmptyReportLogAtMs = nowMs
-        Log.w(TAG, "Not presenting a frame without picture: ${report.describe()}")
+        Log.w(TAG, "Not presenting a frame without picture: ${report.describe()}" +
+          if (noVisualLayers && !report.drewNothing) " (canvas-only gap under a tap-preview draft)" else "")
       }
       scheduleRetryPulse()
       return false
@@ -534,6 +584,17 @@ class PreviewCompositor(
     frame: com.example.engine.composition.ComposedFrame
   ): com.example.engine.composition.ComposedFrame {
     val clip = frame.activeClip ?: return frame
+    // None TAP-PREVIEW suppression (Video/Photo): while the panel's None card is active, the
+    // COMMITTED same-category effect stops rendering in the preview so the user sees the
+    // ORIGINAL video immediately — not "nothing happened" until the checkmark commits.
+    val suppressed = com.example.engine.effects.master.VideoEffectsDraftRegistry
+      .suppressedCategoryFor(clip.id)
+    if (suppressed != null) {
+      val kept = frame.activeEffects.filterNot {
+        MasterEffectRegistry.categoryForType(it.effectType) == suppressed
+      }
+      return if (kept.size != frame.activeEffects.size) frame.copy(activeEffects = kept) else frame
+    }
     val draft = com.example.engine.effects.master.VideoEffectsDraftRegistry.draftFor(clip.id, blocking = false)
       ?: return frame
     val effectType = draft.definition.effectType ?: return frame
@@ -713,7 +774,7 @@ class PreviewCompositor(
     if (loadedImages.isEmpty()) return
     for (uri in loadedImages.keys.toList()) {
       val bmp = loadedImages.remove(uri) ?: continue
-      val tex = rend.uploadImageTexture("preview_img_$uri", bmp)
+      val tex = rend.uploadImageTexture(PREVIEW_IMAGE_KEY_PREFIX + uri, bmp)
       if (tex > 0) {
         imageTextures[uri] = tex
       } else {

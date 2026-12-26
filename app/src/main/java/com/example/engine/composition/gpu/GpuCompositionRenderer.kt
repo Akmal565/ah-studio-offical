@@ -717,6 +717,33 @@ class GpuCompositionRenderer(private val context: Context) {
     frameGlErrors.clear()
     frameGlErrorDetail = null
 
+    // TOUCH every image texture this frame actually binds — BEFORE any stage runs. The stale-cache
+    // sweep (cleanStaleTextureCaches, every 30th frame) deletes entries untouched for 60 frames;
+    // image textures are uploaded ONCE by both live consumers (preview compositor, export engine)
+    // and then only SAMPLED, so nothing refreshed lastFrameUsed for them: the sweep deleted an
+    // IN-USE texture and every later frame sampled the dangling id as an incomplete texture —
+    // opaque black with NO GL error, so every black-frame gate saw a "clean" frame (the reported
+    // "photo turns black after ~2 seconds of preview" and photo exports with black tails). The
+    // consumer-side entries are additionally invalidated via [onImageTextureEvicted] when an
+    // image is really evicted, so a re-shown image re-uploads instead of sampling a dead id.
+    run {
+      fun touch(texId: Int) {
+        if (texId <= 0) return
+        for (entry in imageTextureCache.values) {
+          if (entry.texId == texId) entry.lastFrameUsed = currentFrameCounter
+        }
+        for (entry in chromaBackgroundBitmaps.values) {
+          if (entry.texId == texId) entry.lastFrameUsed = currentFrameCounter
+        }
+      }
+      touch(mainTextureId)
+      overlayTextures.values.forEach(::touch)
+      transitionBefore?.let { touch(it.textureId) }
+      transitionAfter?.let { touch(it.textureId) }
+      chromaBackgroundFrame?.let { touch(it.textureId) }
+      cutoutBackgroundFrame?.let { touch(it.textureId) }
+    }
+
     // Resolve the keying of every layer in this frame, and upload the background the keyed main clip needs.
     // A clip's own settings always win, so keying one layer never keys the others.
     val mainChromaKey = ChromaKeyResolver.settingsFor(frame.activeClip, chromaKey)
@@ -1274,6 +1301,19 @@ class GpuCompositionRenderer(private val context: Context) {
     // 6. Render via Native C++ OpenGL ES 3.0 Engine or Kotlin OpenGL ES Fallback Compositor
     val postProcessEffects = frame.activeEffects.filter { isPostProcessShaderEffect(it.effectType) }
     val hasPostProcess = postProcessEffects.isNotEmpty()
+    // GATE HOLE CLOSED (8-agent audit): a main VIDEO clip whose texture never arrived this frame
+    // (decoder-budget eviction, the undecodable blacklist, a decode that raced the plan) used to
+    // just omit the base layer — the frame then presented "overlays over canvas" with
+    // layersDrawn > 0 and a valid composited texture, which the presentation gate accepted as a
+    // real picture (dark canvas where the video should be). The video input is EXPECTED here:
+    // without it the frame has no picture and must be reported as such (preview refuses to
+    // present it; the export's black-frame guard counts it as content-free).
+    val mainInputMissing = !mainPassFailed && shaderTransitionTexId == 0 &&
+      mainTextureId <= 0 && frame.activeClip?.isVideo == true
+    if (mainInputMissing && mainInputMissingLogged.compareAndSet(false, true)) {
+      Log.w(TAG, "Main video clip ${frame.activeClip?.id} contributed no texture; reporting the " +
+        "frame as picture-less instead of presenting canvas/overlay-only output")
+    }
     val drawableLayers = nativeLayers.count {
       // The canvas is not "a picture": a frame that carries ONLY the project background is still an
       // empty frame for the export's black-frame guard, which deliberately skips frames with no
@@ -1444,7 +1484,7 @@ class GpuCompositionRenderer(private val context: Context) {
       glErrors = frameGlErrors.toList() + drainGlErrors(),
       glErrorDetail = frameGlErrorDetail,
       effectPassFailure = effectPassFailure,
-      mainTextureFailed = mainPassFailed,
+      mainTextureFailed = mainPassFailed || mainInputMissing,
       blitFailed = blitFailed
     )
   }
@@ -3056,6 +3096,17 @@ class GpuCompositionRenderer(private val context: Context) {
     return texId
   }
 
+  /**
+   * Invoked when [cleanStaleTextureCaches] deletes an image texture. Consumers (preview
+   * compositor, export engine) cache the texture id on their side and upload each image only
+   * once; without this notification their entry would keep sampling the deleted (incomplete →
+   * black) texture. Call on the GL thread only.
+   */
+  var onImageTextureEvicted: ((id: String) -> Unit)? = null
+
+  /** One-shot diagnostic for the main-input-missing verdict (see render()). */
+  private val mainInputMissingLogged = java.util.concurrent.atomic.AtomicBoolean(false)
+
   internal fun getOrCreateProceduralEffectTexture(
     frame: ComposedFrame,
     viewportWidth: Int,
@@ -3170,14 +3221,19 @@ class GpuCompositionRenderer(private val context: Context) {
 
     // imageTextureCache and chromaBackgroundBitmaps previously had NO eviction at all: one GPU
     // texture per distinct image for the whole session (project switch scaled it linearly). The
-    // stale-filter eviction below reuses the same untouched-frame budget as the other caches; a
-    // miss simply re-uploads the texture next frame.
+    // stale-filter eviction below reuses the same untouched-frame budget as the other caches —
+    // and render() touches every image texture the frame binds, so an entry can only reach this
+    // sweep when NO frame has used it for 60 rendered frames. On eviction the consumer is told:
+    // the preview compositor and the export engine upload each image ONCE and cache the texture
+    // id on their side; without this callback their entry would keep pointing at the deleted
+    // texture and the next appearance of that image would sample an incomplete (black) texture.
     val imgToDel = imageTextureCache.filter { currentFrameCounter - it.value.lastFrameUsed > MAX_UNTOUCHED_CACHE_FRAMES }
     for ((id, tex) in imgToDel) {
       if (tex.texId > 0) {
         GLES20.glDeleteTextures(1, intArrayOf(tex.texId), 0)
       }
       imageTextureCache.remove(id)
+      onImageTextureEvicted?.invoke(id)
     }
     val chromaToDel = chromaBackgroundBitmaps.filter { currentFrameCounter - it.value.lastFrameUsed > MAX_UNTOUCHED_CACHE_FRAMES }
     for ((id, tex) in chromaToDel) {

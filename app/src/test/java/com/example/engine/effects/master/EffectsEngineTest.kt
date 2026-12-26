@@ -302,4 +302,50 @@ class EffectsEngineTest {
     assertTrue("ai matting persisted", tl.videoClips.single { it.id == "v1" }.isBackgroundRemoved)
     assertEquals(border(), engine.committedDefinition("v1", MasterEffectCategory.BODY))
   }
+
+  @Test
+  fun bodyEffectOnAPhotoClipFailsInsteadOfSaturatingTheSegmentationWorker() {
+    // 8-agent audit finding: a BODY commit on a NON-VIDEO clip used to succeed and then request
+    // a person segmentation EVERY rendered frame forever (no person is ever found on a still
+    // photo) — saturating the shared worker and pinning the "Preparing the person mask…" chip.
+    // The engine now refuses the commit transactionally.
+    timelineEngine.loadTimeline(
+      Timeline(
+        videoClips = listOf(
+          VideoClip(id = "p1", name = "Photo", uri = "photo1", durationMs = 4000L, isVideo = false)
+        )
+      )
+    )
+    val result = engine.commit("p1", MasterEffectCategory.BODY, border(), 1f)
+    assertTrue(result.isFailure)
+    assertTrue(result.exceptionOrNull()?.message?.contains("video clips") == true)
+    // Transactional: nothing was written.
+    assertTrue(timelineEngine.timeline.value.effectClips.isEmpty())
+    assertFalse(timelineEngine.timeline.value.videoClips.single().isBackgroundRemoved)
+    // None (definition == null) still works as the removal path on the same clip.
+    assertTrue(engine.commit("p1", MasterEffectCategory.BODY, null).isSuccess)
+  }
+
+  @Test
+  fun aiCommitPreservesTheAiSuiteBackgroundRemovalSettings() {
+    // 8-agent audit finding: the AI category committed through setClipBgRemoval(clipId, _, null),
+    // which ERASED the AI Suite's BgRemoveParams (mode, replacement background uri, brush
+    // strokes) stored on the same clip. Apply must preserve existing settings and remove must
+    // fully reset.
+    timelineEngine.loadTimeline(
+      Timeline(videoClips = listOf(VideoClip(id = "v9", name = "C", uri = "u9", durationMs = 4000L)))
+    )
+    val configured = com.example.engine.ai.cutout.BgRemoveCodec.encode(
+      com.example.engine.ai.cutout.BgRemoveParams(mode = com.example.engine.ai.cutout.BgRemoveParams.MODE_IMAGE, bgUri = "content://bg")
+    )
+    timelineEngine.setClipBgRemoval("v9", true, configured)
+    assertTrue(engine.commit("v9", MasterEffectCategory.AI, bgRemove()).isSuccess)
+    val afterApply = timelineEngine.timeline.value.videoClips.single()
+    assertTrue(afterApply.isBackgroundRemoved)
+    assertEquals(configured, afterApply.bgRemove)
+    assertTrue(engine.commit("v9", MasterEffectCategory.AI, null).isSuccess)
+    val afterRemove = timelineEngine.timeline.value.videoClips.single()
+    assertFalse(afterRemove.isBackgroundRemoved)
+    assertNull(afterRemove.bgRemove)
+  }
 }

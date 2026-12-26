@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuite name="com.example.engine.timeline.BodyEffectsTimelineEvaluatorTest" tests="3" skipped="0" failures="0" errors="0" timestamp="2026-12-26T06:51:10.229Z" hostname="c-6b2ef2fc-1463cd94-1820b15f608e" time="4.623">
+  <properties/>
+  <testcase name="overlayTargetIsEvaluatedOnlyWhileVisible" classname="com.example.engine.timeline.BodyEffectsTimelineEvaluatorTest" time="3.903"/>
+  <testcase name="hiddenBodyEffectIsNotEvaluated" classname="com.example.engine.timeline.BodyEffectsTimelineEvaluatorTest" time="0.136"/>
+  <testcase name="bodyEffectObeysOwnInterval" classname="com.example.engine.timeline.BodyEffectsTimelineEvaluatorTest" time="0.065"/>
+  <system-out><![CDATA[]]></system-out>
+  <system-err><![CDATA[]]></system-err>
+</testsuite>

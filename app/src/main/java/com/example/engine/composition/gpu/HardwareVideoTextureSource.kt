@@ -147,6 +147,18 @@ class HardwareVideoTextureSource : SurfaceTexture.OnFrameAvailableListener {
   @Volatile var hasPicture: Boolean = false
     private set
 
+  /**
+   * True when the most recent actual [SurfaceTexture.updateTexImage] call THREW. The buffer was
+   * never latched into the OES texture: sampling it yields the previous content — which on the
+   * FIRST latched frame of a session is an never-initialized, opaque BLACK texture — and the
+   * draw raises NO GL error, so every downstream black-frame gate (which is error-based) sees a
+   * "clean" frame. The caller must route such a frame into its decode-failure ladder instead
+   * of drawing and presenting it (the swallowed-exception content-black path named by the
+   * 8-agent effects audit).
+   */
+  @Volatile var lastLatchFailed: Boolean = false
+    private set
+
   /** Total frames successfully delivered to the SurfaceTexture (monotonic over the source's life). */
   @Volatile var deliveredFrames: Long = 0L
     private set
@@ -626,6 +638,7 @@ class HardwareVideoTextureSource : SurfaceTexture.OnFrameAvailableListener {
       try {
         st.updateTexImage()
         st.getTransformMatrix(transformMatrix)
+        lastLatchFailed = false
         if (!loggedTransform) {
           loggedTransform = true
           com.example.engine.export.ExportDiagnostics.transformMatrixOnce(
@@ -634,6 +647,10 @@ class HardwareVideoTextureSource : SurfaceTexture.OnFrameAvailableListener {
         }
       } catch (e: Exception) {
         Log.w(TAG, "updateTexImage failed: ${e.message}")
+        // DO NOT swallow silently: without a latch the OES texture keeps its previous content
+        // (black when nothing was ever latched) and the frame would be drawn and presented as
+        // if it were real video — a content-black frame every error-based gate accepts.
+        lastLatchFailed = true
       }
     }
     return transformMatrix

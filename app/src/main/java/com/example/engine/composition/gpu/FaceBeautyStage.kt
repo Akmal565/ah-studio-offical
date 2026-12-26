@@ -16,7 +16,12 @@ class FaceBeautyStage {
   private val quad = FullscreenQuad()
   private val fbo = GlFramebuffer()
   private var program = 0
-  private var disabled = false
+  // Quarantine, not a session latch (the AI-effects audit finding): a permanently disabled stage
+  // silently removed face beauty from the preview for the whole session after ONE transient
+  // failure while the panel kept showing it applied. A failed frame is skipped for a short
+  // cooldown and retried, exactly like FaceWarpStage / BodyWarpStage.
+  private var cooldownUntilElapsedMs = 0L
+  private val loggedDrawError = java.util.concurrent.atomic.AtomicBoolean(false)
 
   fun apply(
     clip: VideoClip?,
@@ -28,7 +33,8 @@ class FaceBeautyStage {
     transform: InterpolatedClipTransform? = null,
     placementOverride: com.ahstudio.face.deformation.FaceWarpMapper.Placement? = null,
   ): Int {
-    if (disabled || clip == null || srcTex <= 0 || width <= 0 || height <= 0) return srcTex
+    if (clip == null || srcTex <= 0 || width <= 0 || height <= 0) return srcTex
+    if (!blocking && System.currentTimeMillis() < cooldownUntilElapsedMs) return srcTex
     val params = FaceWarpRegistry.paramsFor(clip.id) ?: return srcTex
     if (params.skinSmooth <= 0.001f && params.teethWhiten <= 0.001f) return srcTex
     val source = FaceWarpRegistry.faceSource ?: return srcTex
@@ -79,12 +85,34 @@ class FaceBeautyStage {
       GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uTeeth"), params.teethWhiten)
       GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uTexel"), 1f / width, 1f / height)
       val aPos = GLES20.glGetAttribLocation(program, "aPos")
+      // Drain errors left behind by earlier stages so the post-draw check is attributable here.
+      var pendingGuard = 0
+      while (GLES20.glGetError() != GLES20.GL_NO_ERROR && pendingGuard++ < 16) { /* drain */ }
       quad.draw(aPos)
-      fbo.getTextureId()
+      // THE BLACK-FRAME GATE (the ungated-adoption defect class; 8-agent audit finding): a
+      // failed draw would return the cleared FBO texture and composite BLACK where the video
+      // is. On any error return the ORIGINAL frame (safe original-frame fallback).
+      val drawError = GLES20.glGetError()
+      if (drawError != GLES20.GL_NO_ERROR) {
+        var guard = 0
+        var last = drawError
+        while (last != GLES20.GL_NO_ERROR && guard++ < 16) last = GLES20.glGetError()
+        if (loggedDrawError.compareAndSet(false, true)) {
+          Log.e(TAG, "Face beauty draw raised GL error 0x${Integer.toHexString(drawError)}; " +
+            "passing the un-effected frame through (logged once per session)")
+        }
+        if (blocking) {
+          throw IllegalStateException("Face beauty draw failed with GL error 0x${Integer.toHexString(drawError)}")
+        }
+        cooldownUntilElapsedMs = System.currentTimeMillis() + RETRY_COOLDOWN_MS
+        srcTex
+      } else {
+        fbo.getTextureId()
+      }
     } catch (t: Throwable) {
-      Log.e(TAG, "Face beauty failed; passing frames through", t)
+      Log.e(TAG, "Face beauty failed; skipping frames for a short cooldown", t)
       if (blocking) throw t
-      disabled = true
+      cooldownUntilElapsedMs = System.currentTimeMillis() + RETRY_COOLDOWN_MS
       srcTex
     } finally {
       GLES20.glUseProgram(prevProgram[0])
@@ -97,7 +125,8 @@ class FaceBeautyStage {
     if (program != 0) GLES20.glDeleteProgram(program)
     program = 0
     fbo.release()
-    disabled = false
+    cooldownUntilElapsedMs = 0L
+    loggedDrawError.set(false)
   }
 
   fun release() = onContextLost()
@@ -196,5 +225,7 @@ class FaceBeautyStage {
 
   private companion object {
     const val TAG = "FaceBeautyStage"
+    /** Skip this many ms after a failed frame before trying again (preview only). */
+    const val RETRY_COOLDOWN_MS = 250L
   }
 }

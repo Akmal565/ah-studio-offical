@@ -516,7 +516,7 @@ fun EffectsLibraryPanel(
             draftIntensity = engine.defaultIntensity()
             when (category) {
               MasterEffectCategory.BODY -> viewModel.previewBodyNone(clipId)
-              MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> viewModel.cancelVideoEffectDraft()
+              MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> viewModel.previewVideoNone(clipId)
               else -> Unit
             }
           }
@@ -590,8 +590,18 @@ fun EffectsLibraryPanel(
           value = draftIntensity,
           onValueChange = { value ->
             draftIntensity = value.coerceIn(0f, 1f)
-            if (category == MasterEffectCategory.BODY) {
-              draft?.let { viewModel.previewBodyDraft(it, draftIntensity, draftColor, clipId) }
+            when (category) {
+              MasterEffectCategory.BODY ->
+                draft?.let { viewModel.previewBodyDraft(it, draftIntensity, draftColor, clipId) }
+              MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO ->
+                // Live re-preview for Video/Photo drafts too (the audit's delayed-preview
+                // finding): the paused preview used to keep the tap-time intensity while the
+                // slider moved — the commit then applied a DIFFERENT strength than the user
+                // saw. The draft registry replaces the draft in place; cheap per tick.
+                if (draft?.effectType != null) {
+                  viewModel.previewVideoEffectDraft(draft!!, draftIntensity, draftColor, clipId)
+                }
+              else -> Unit
             }
           },
           colors = androidx.compose.material3.SliderDefaults.colors(
@@ -720,8 +730,14 @@ private fun CategoryStatusBlock(
           fontSize = 10.sp,
           color = TextSecondary
         )
-        val bodyTarget = viewModel.getSelectedVideoClip()?.takeIf { it.isVideo }
-          ?: viewModel.timelineEngine.timeline.value.videoClips.firstOrNull { it.isVideo }
+        // SAME resolution the tap-preview/commit path uses (selected → overlay → main video),
+        // so the honesty line can never disagree with where the effect actually lands — the
+        // screenshot's "no video clip on the timeline" line while a person video played as an
+        // overlay was exactly this resolver mismatch.
+        val bodyTarget = viewModel.targetClipForEffects()?.takeIf { it.isVideo }
+          ?: viewModel.timelineEngine.timeline.value.let { tl ->
+            (tl.videoClips + tl.overlayClips).firstOrNull { it.isVideo }
+          }
         Text(
           "Applies to: ${bodyTarget?.name ?: "no video clip on the timeline"}",
           fontSize = 10.sp,
@@ -757,7 +773,7 @@ private fun CategoryStatusOverlay(
       // Only when the SELECTED effect consumes the person mask (glowing double / hand drawn /
       // electric border / electric burn / flash glassing). Nothing is shown while the gallery is
       // merely being browsed or a pose effect is selected.
-      val maskStatus = if (drafted?.maskMode != null) bodyMaskStatusLine() else null
+      val maskStatus = if (drafted?.maskMode != null) bodyMaskStatusLine(viewModel.panelBodyClipId()) else null
       val personLine = if (drafted != null && personMissing) {
         "No person detected on this frame — ${drafted.displayName} draws on a visible person. " +
           "Scrub to a frame with a person or pick another clip."
@@ -843,17 +859,24 @@ private data class StatusLine(val text: String, val color: Color, val retryDescr
  * real exception text, not a generic guess) and offers Retry.
  */
 @Composable
-private fun bodyMaskStatusLine(): StatusLine? {
+private fun bodyMaskStatusLine(draftedClipId: String?): StatusLine? {
   val status by SubjectCutoutRegistry.status.collectAsState()
   val detail by SubjectCutoutRegistry.statusDetail.collectAsState()
   val modelState by com.example.engine.ai.cutout.SubjectMaskWorker.availability.collectAsState()
+  // The WORKING status is PROCESS-GLOBAL (any clip's segmentation — background removal, another
+  // clip's body effect — sets it). Binding the chip to the DRAFTED clip stops it from claiming
+  // "Preparing the person mask…" for an effect whose target is not the clip being segmented
+  // (the screenshot combination: mask chip + "Applies to: no video clip on the timeline" +
+  // black preview). A foreign clip's progress ⇒ say nothing about this effect's mask.
+  val foreignSegmentation = draftedClipId != null &&
+    SubjectCutoutRegistry.progress.value?.clipId?.takeIf { it != draftedClipId } != null
   return when {
     status == CutoutStatus.UNAVAILABLE -> StatusLine(
       "Person segmentation unavailable${detail?.let { ": $it" } ?: ""} — this effect needs the person mask.",
       Color(0xFFF87171),
       "Retry person segmentation",
     )
-    status == CutoutStatus.WORKING -> StatusLine(
+    status == CutoutStatus.WORKING && !foreignSegmentation -> StatusLine(
       "Preparing the person mask…",
       TextSecondary,
     )

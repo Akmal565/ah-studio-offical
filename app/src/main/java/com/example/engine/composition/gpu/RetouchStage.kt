@@ -599,9 +599,27 @@ class RetouchStage {
       val mapped = FaceWarpMapper.toTextureSpace(scaledWarpOps, placement)
       if (mapped.isNotEmpty()) {
         renderEngine.fboWork().setup(width, height)
+        // Drain errors left behind by earlier draws so the post-draw check is attributable here.
+        var pendingGuard = 0
+        while (GLES20.glGetError() != GLES20.GL_NO_ERROR && pendingGuard++ < 16) { /* drain */ }
         warpPass.render(tex, renderEngine.fboWork().getFboId(), width, height, mapped)
-        val warped = renderEngine.fboWork().getTextureId()
-        if (warped > 0) tex = warped
+        // THE BLACK-FRAME GATE (the ungated-adoption defect class; 8-agent audit finding): a
+        // driver-level failed warp draw leaves the work FBO cleared — adopting it as the warp
+        // output composited BLACK where the video is, upstream of every renderer gate. On any
+        // error keep the un-warped input (the retouch passes then run on the ORIGINAL picture).
+        val warpDrawError = GLES20.glGetError()
+        if (warpDrawError == GLES20.GL_NO_ERROR) {
+          val warped = renderEngine.fboWork().getTextureId()
+          if (warped > 0) tex = warped
+        } else {
+          var guard = 0
+          var last = warpDrawError
+          while (last != GLES20.GL_NO_ERROR && guard++ < 16) last = GLES20.glGetError()
+          skinLogThrottled("warp_gl_error") {
+            "Retouch warp draw raised GL error 0x${Integer.toHexString(warpDrawError)} " +
+              "clip=${clip.id}; passing the un-warped frame through"
+          }
+        }
       }
     }
 

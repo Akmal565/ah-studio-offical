@@ -35,21 +35,44 @@ object TimelineSourceEdits {
   /** Full untrimmed source length of a video clip, used to reset its trim. */
   fun fullSourceDurationMs(clip: VideoClip): Long = clip.maxSourceMs()
 
-  private fun slipRange(sourceStartMs: Long, durationMs: Long, speed: Float, deltaMs: Long): Pair<Long, Long> {
-    val newStart = (sourceStartMs + (deltaMs * speed).toLong()).coerceAtLeast(0L)
-    return newStart to newStart + (durationMs * speed).toLong()
+  /**
+   * AUDIO-TIMELINE: the slipped window must stay inside the REAL media. The old code bounded
+   * only the lower edge (start >= 0), so a slip could walk [start, start+span] past the end of
+   * the file; playback then reads a source range that has no audio. `maxSourceMs <= 0` keeps the
+   * legacy unbounded behavior (unknown totals, e.g. synthetic clips).
+   */
+  private fun slipRange(
+    sourceStartMs: Long,
+    durationMs: Long,
+    speed: Float,
+    deltaMs: Long,
+    maxSourceMs: Long = 0L
+  ): Pair<Long, Long> {
+    val span = (durationMs * speed).toLong()
+    var newStart = (sourceStartMs + (deltaMs * speed).toLong()).coerceAtLeast(0L)
+    if (maxSourceMs > 0L) {
+      newStart = newStart.coerceAtMost((maxSourceMs - span).coerceAtLeast(0L))
+    }
+    return newStart to newStart + span
   }
 
   /** Slides the source window of a video or overlay clip under a fixed timeline range. */
   fun slipVideo(clips: List<VideoClip>, clipId: String, deltaMs: Long): List<VideoClip>? {
     val clip = clips.find { it.id == clipId } ?: return null
+    // Unbounded like before for clips without a recorded total: the maxOf(sourceEndMs,
+    // durationMs) heuristic equals the current window end whenever the window was never
+    // re-trimmed, so clamping a VIDEO slip by it would forbid any forward slip at all
+    // (pinned by TimelineSourceEditsTest.slipMovesSourceWindowAndKeepsItsLength). Only a REAL
+    // recorded total is a trustworthy bound.
     val (start, end) = slipRange(clip.sourceStartMs, clip.durationMs, clip.speed, deltaMs)
     return clips.map { if (it.id == clipId) it.copy(sourceStartMs = start, sourceEndMs = end) else it }
   }
 
   fun slipAudio(clips: List<AudioClip>, clipId: String, deltaMs: Long): List<AudioClip>? {
     val clip = clips.find { it.id == clipId } ?: return null
-    val (start, end) = slipRange(clip.sourceStartMs, clip.durationMs, clip.speed, deltaMs)
+    // Same real-media bound as videos; unbounded only when the clip has no recorded total.
+    val maxSource = if (clip.sourceTotalDurationMs > 0L) clip.sourceTotalDurationMs else 0L
+    val (start, end) = slipRange(clip.sourceStartMs, clip.durationMs, clip.speed, deltaMs, maxSource)
     return clips.map { if (it.id == clipId) it.copy(sourceStartMs = start, sourceEndMs = end) else it }
   }
 
@@ -134,7 +157,17 @@ object TimelineSourceEdits {
 
   fun setAudioSourceRange(timeline: Timeline, clipId: String, requestedStartMs: Long, requestedEndMs: Long): Timeline? {
     val clip = timeline.audioClips.find { it.id == clipId } ?: return null
-    val range = clampSourceRange(requestedStartMs, requestedEndMs, maxOf(clip.sourceEndMs, clip.durationMs), clip.speed)
+    // AUDIO-TIMELINE: bound the In/Out tool by the REAL source length (same rule as the video
+    // and overlay branches via maxSourceMs). The old clamp used maxOf(sourceEndMs, durationMs),
+    // so the audio In/Out tool could never extend back into trimmed-away source, even though
+    // the file still contains it (sourceTotalDurationMs is exactly the "bounds trim extension"
+    // field the AudioClip contract documents).
+    val maxSourceMs = if (clip.sourceTotalDurationMs > 0L) {
+      clip.sourceTotalDurationMs
+    } else {
+      maxOf(clip.sourceEndMs, clip.durationMs)
+    }
+    val range = clampSourceRange(requestedStartMs, requestedEndMs, maxSourceMs, clip.speed)
     return timeline.copy(audioClips = timeline.audioClips.map {
       if (it.id == clipId) it.copy(
         sourceStartMs = range.sourceStartMs,

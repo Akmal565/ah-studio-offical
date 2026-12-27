@@ -14,8 +14,17 @@ object WavDuration {
     return try {
       RandomAccessFile(file, "r").use { raf ->
         val header = ByteArray(minOf(file.length(), 65536L).toInt())
-        val read = raf.read(header)
-        if (read < 44) null else durationMs(header, read)
+        // RandomAccessFile.read() may return fewer bytes than requested in a single call even
+        // though the file is longer, which made the header parse fail spuriously; readFully()
+        // loops until the buffer is filled.
+        raf.readFully(header)
+        val parsed = parse(header, header.size) ?: return null
+        // Streamed/truncated WAVs declare 0xFFFFFFFF ("unknown size") or a data chunk larger
+        // than the file actually is. The duration must come from the bytes that really exist,
+        // never from the marker value (the old code produced multi-hour phantom durations).
+        val realDataBytes = file.length() - parsed.dataBodyOffset
+        val dataBytes = if (!parsed.dataSizeKnown || parsed.dataBytes > realDataBytes) realDataBytes else parsed.dataBytes
+        if (parsed.byteRate <= 0 || dataBytes <= 0L) null else dataBytes * 1000L / parsed.byteRate
       }
     } catch (_: Throwable) {
       null
@@ -24,10 +33,28 @@ object WavDuration {
 
   fun durationMs(bytes: ByteArray, length: Int = bytes.size): Long? {
     if (length < 44 || bytes.size < length) return null
+    val parsed = parse(bytes, length) ?: return null
+    // Byte arrays carry no file length, so an "unknown size" data chunk cannot be measured —
+    // return null (no invented duration) instead of trusting the 0xFFFFFFFF marker.
+    if (!parsed.dataSizeKnown) return null
+    if (parsed.byteRate <= 0 || parsed.dataBytes <= 0L) return null
+    return parsed.dataBytes * 1000L / parsed.byteRate
+  }
+
+  private data class WavChunks(
+    val byteRate: Int,
+    val dataBytes: Long,
+    val dataBodyOffset: Long,
+    val dataSizeKnown: Boolean
+  )
+
+  private fun parse(bytes: ByteArray, length: Int): WavChunks? {
     if (tag(bytes, 0) != "RIFF" || tag(bytes, 8) != "WAVE") return null
     var offset = 12
     var byteRate = 0
     var dataBytes = 0L
+    var dataBodyOffset = -1L
+    var dataSizeKnown = true
     while (offset + 8 <= length) {
       val id = tag(bytes, offset)
       val size = u32(bytes, offset + 4)
@@ -36,6 +63,9 @@ object WavDuration {
         byteRate = u32(bytes, body + 8).toInt()
       } else if (id == "data") {
         dataBytes = size
+        dataBodyOffset = body.toLong()
+        // 0xFFFFFFFF is the RIFF "unknown size" marker used by streamed WAVs.
+        dataSizeKnown = size != 0xFFFFFFFFL
         break
       }
       val step = size + if (size % 2L == 1L) 1L else 0L
@@ -43,8 +73,8 @@ object WavDuration {
       if (next <= offset || next > length) break
       offset = next.toInt()
     }
-    if (byteRate <= 0 || dataBytes <= 0L) return null
-    return dataBytes * 1000L / byteRate
+    if (dataBodyOffset < 0) return null
+    return WavChunks(byteRate, dataBytes, dataBodyOffset, dataSizeKnown)
   }
 
   private fun tag(bytes: ByteArray, offset: Int): String =

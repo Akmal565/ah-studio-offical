@@ -68,6 +68,9 @@ fun AudioToolsContainerPanel(
     if (uri != null) {
       coroutineScope.launch {
         try {
+          // getType() may return null for arbitrary content providers; "" then routes the pick
+          // into the audio branch, where AudioMediaImporter measures the real tracks instead of
+          // trusting the declared MIME — a null/odd MIME must still import as audio.
           val mime = context.contentResolver.getType(uri) ?: ""
           val isVideo = mime.startsWith("video/")
 
@@ -89,6 +92,10 @@ fun AudioToolsContainerPanel(
             } else AudioMediaImporter.copyFromPicker(context, uri)
           }
 
+          // Waveform failure must not fail the import: AudioEngine.extractWaveformFromFile
+          // delegates to AudioWaveformManager.extractWaveformFromFile, which catches every
+          // Exception and returns emptyList (logged there, never fabricated), so this call
+          // cannot throw for an undecodable file and the clip simply renders waveform-less.
           val waveform = withContext(Dispatchers.IO) {
             viewModel.audioEngine.extractWaveformFromFile(imported.file)
           }

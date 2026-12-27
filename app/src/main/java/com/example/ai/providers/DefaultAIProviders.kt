@@ -48,7 +48,10 @@ class AndroidTextToSpeechProvider(private val context: Context) : TextToSpeechPr
     }
     val engine = tts ?: return@withContext Result.failure(IllegalStateException("TTS engine unavailable"))
 
-    val outputDir = File(context.cacheDir, "tts_audio").apply { if (!exists()) mkdirs() }
+    // AUDIO-QA: TTS clips become timeline AudioClip sources, and the project serializer stores
+    // the file path — the file must survive "Clear Cache" and OS cache purges like any other
+    // imported audio (TextToAudioFullPanel already writes to filesDir for the same reason).
+    val outputDir = File(context.filesDir, "tts_audio").apply { if (!exists()) mkdirs() }
     val outputFile = File(outputDir, "tts_${System.currentTimeMillis()}.wav")
 
     val completed = CompletableDeferred<Boolean>()
@@ -102,7 +105,9 @@ class SystemNoiseReductionProvider(private val context: Context) : NoiseReductio
     }
 
     try {
-      val outputDir = File(context.cacheDir, "denoised_audio").apply { if (!exists()) mkdirs() }
+      // AUDIO-QA: denoised output becomes a timeline AudioClip source; keep it in filesDir so a
+      // cache purge can never break an existing project's audio (same rationale as tts_audio).
+      val outputDir = File(context.filesDir, "denoised_audio").apply { if (!exists()) mkdirs() }
       val outputFile = File(outputDir, "denoised_${System.currentTimeMillis()}.wav")
 
       val bytes = audioFile.readBytes()

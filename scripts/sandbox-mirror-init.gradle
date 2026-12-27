@@ -1,0 +1,24 @@
+// Sandbox-only init script. Two purposes:
+// 1. Maven Central rate-limits (HTTP 429) this environment, so the Aliyun and Tencent Central
+//    mirrors are tried FIRST for library dependencies (both verified reachable), with the real
+//    Maven Central kept as fallback. Plugin repositories are left untouched (already resolved
+//    and cached).
+// 2. Build outputs live under /home/z/ah-build instead of <project>/app/build: the sandbox
+//    snapshot-restore cycle wipes gitignored build/ directories inside the project between
+//    messages, which destroys incremental compile state mid-run. /home/z outside the project
+//    is stable for the whole session (same boot), so caches there survive.
+// Nothing in the repository is changed; used only via --init-script for local builds.
+beforeSettings { settings ->
+  def drm = settings.dependencyResolutionManagement
+  def existingDeps = new ArrayList(drm.repositories)
+  drm.repositories.clear()
+  drm.repositories.maven { url = uri('https://maven.aliyun.com/repository/public') }
+  drm.repositories.maven { url = uri('https://mirrors.cloud.tencent.com/nexus/repository/maven-public') }
+  existingDeps.each { drm.repositories.add(it) }
+}
+
+projectsLoaded { gradle ->
+  gradle.allprojects { p ->
+    p.layout.buildDirectory.set(new File('/home/z/ah-build', p.name))
+  }
+}

@@ -30,14 +30,25 @@ internal object TimelineAudioNav {
       timeline.audioClips.filter { it.timelineStartMs <= currentMs }.reversed()
     }
 
-  /** Display waveform of a clip: trimmed slice of the persisted samples, else the file-backed manager lookup. */
+  /**
+   * Display waveform of a clip: trimmed slice of the persisted samples, else the file-backed manager lookup.
+   *
+   * The persisted samples cover the WHOLE source file (every creator — addAudioClip, Record,
+   * Text-to-Audio — stores the full-file extraction), so slicing them into the clip window must
+   * divide by the real source length ([AudioClip.sourceTotalDurationMs]). Slicing with the trimmed
+   * `durationMs` (the old code) mapped [sourceStartMs, sourceEndMs] against the wrong span, which
+   * returned the FULL waveform for every right-trimmed clip and put peak/silence jump targets at
+   * wrong timeline positions. Legacy clips without a recorded total fall back to their source
+   * window span (exact for untrimmed clips, the previous behavior for trimmed ones).
+   */
   fun waveformOf(clip: AudioClip): List<Float> =
     if (clip.waveformData.isNotEmpty()) {
       AudioWaveformManager.sliceForTrim(
         clip.waveformData,
         clip.sourceStartMs,
         clip.sourceEndMs,
-        clip.durationMs
+        clip.sourceTotalDurationMs.takeIf { it > 0L }
+          ?: maxOf(clip.sourceEndMs, clip.sourceStartMs + (clip.durationMs * clip.speed).toLong(), 1L)
       )
     } else {
       AudioWaveformManager.getOrGenerateWaveform(clip.id, clip.uri, clip.title, clip.durationMs)

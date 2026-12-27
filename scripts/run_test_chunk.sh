@@ -1,57 +1,59 @@
 #!/bin/bash
-# Runs one unit-test chunk in the 3.9GB sandbox: compiles with a big launcher heap
-# (in-process Kotlin compile), then swaps to a small launcher heap and runs the tests
-# with every JVM capped via JAVA_TOOL_OPTIONS so the per-class fork JVMs cannot OOM
-# the host. Usage: run_test_chunk.sh "<--tests pattern 1>" ["<pattern 2>" ...]
+# Chunked JVM test runner for the sandbox: the snapshot-restore cycle kills background
+# processes between messages, so the suite is executed in chunks that each finish inside
+# one command timeout. Results XMLs are aggregated into $AGG after every chunk.
 set -u
+CHUNK="${1:?chunk index required}"
+NCHUNKS="${2:-8}"
+AGG=/home/z/ah-build/test-aggregate
+LIST=/tmp/all_tests.txt
+CHUNKDIR=/home/z/ah-build/chunks
+mkdir -p "$AGG" "$CHUNKDIR"
+
+TOTAL=$(wc -l < "$LIST")
+PER=$(( (TOTAL + NCHUNKS - 1) / NCHUNKS ))
+START=$(( (CHUNK - 1) * PER ))
+END=$(( START + PER ))
+[ "$END" -gt "$TOTAL" ] && END=$TOTAL
+
+PATTERN_FILE="$CHUNKDIR/chunk_${CHUNK}.txt"
+sed -n "$((START + 1)),${END}p" "$LIST" > "$PATTERN_FILE"
+ARGS=()
+while IFS= read -r cls; do
+  ARGS+=(--tests "$cls")
+done < "$PATTERN_FILE"
+echo "chunk $CHUNK: classes $((START + 1))..$END of $TOTAL ($(wc -l < "$PATTERN_FILE") patterns)"
+
+export JAVA_HOME=/home/z/my-project/toolchain/jdk21
+export ANDROID_HOME=/home/z/my-project/toolchain/android-sdk
 cd /home/z/my-project
-export JAVA_HOME=/home/z/jdk21
-export ANDROID_HOME=/home/z/android-sdk
 
-cat > $HOME/.gradle/gradle.properties << 'EOF'
-# Compile phase: the launcher hosts the in-process Kotlin compiler.
-org.gradle.jvmargs=-Xmx2304m -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8 -Djava.awt.headless=true
-org.gradle.workers.max=2
-kotlin.daemon.jvmargs=-Xmx1536m
-EOF
+./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache --no-build-cache \
+  --max-workers=1 -Dorg.gradle.jvmargs="-Xmx1800m -XX:MaxMetaspaceSize=448m -Dfile.encoding=UTF-8 -Djava.awt.headless=true" \
+  --init-script scripts/sandbox-mirror-init.gradle "${ARGS[@]}" > "/tmp/chunk_${CHUNK}.log" 2>&1
+STATUS=$?
 
-./gradlew :app:compileDebugUnitTestKotlin --no-daemon --no-configuration-cache --no-build-cache > /tmp/chunk-compile.log 2>&1
-COMPILE=$?
-if [ $COMPILE -ne 0 ]; then
-  echo "COMPILE FAILED:"; rg -A8 "What went wrong" /tmp/chunk-compile.log | head -12
-  exit 1
+RESULTS=/home/z/ah-build/app/test-results/testDebugUnitTest
+if [ -d "$RESULTS" ]; then
+  STAMP=$(date +%s%N)
+  mkdir -p "$AGG/chunk_${CHUNK}_$STAMP"
+  cp -r "$RESULTS/." "$AGG/chunk_${CHUNK}_$STAMP/" 2>/dev/null
 fi
 
-cat > $HOME/.gradle/gradle.properties << 'EOF'
-# Test phase: compilation is up-to-date; small launcher + capped forks.
-org.gradle.jvmargs=-Xmx1024m -XX:MaxMetaspaceSize=512m -Dfile.encoding=UTF-8 -Djava.awt.headless=true
-org.gradle.workers.max=2
+echo "gradle exit: $STATUS"
+tail -3 "/tmp/chunk_${CHUNK}.log"
+XMLS=$(find "$RESULTS" -name "*.xml" 2>/dev/null | wc -l)
+if [ "$XMLS" -gt 0 ]; then
+  python3 - "$RESULTS" <<'EOF'
+import glob, sys, xml.etree.ElementTree as ET
+tests = fail = skip = 0
+for f in glob.glob(sys.argv[1] + "/**/*.xml", recursive=True):
+    try:
+        r = ET.parse(f).getroot()
+        tests += int(r.get("tests", 0)); fail += int(r.get("failures", 0)) + int(r.get("errors", 0)); skip += int(r.get("skipped", 0))
+    except Exception:
+        pass
+print(f"CHUNK SUMMARY: {tests} tests, {fail} failed, {skip} skipped")
 EOF
-
-FILTERS=()
-for pat in "$@"; do FILTERS+=(--tests "$pat"); done
-
-JAVA_TOOL_OPTIONS="-Xmx896m -XX:MaxMetaspaceSize=448m" \
-  ./gradlew :app:testDebugUnitTest "${FILTERS[@]}" --no-daemon --no-configuration-cache --no-build-cache > /tmp/chunk-test.log 2>&1
-TEST=$?
-rg -n "BUILD (SUCCESSFUL|FAILED)" /tmp/chunk-test.log | tail -1
-if [ $TEST -ne 0 ]; then rg -A10 "What went wrong" /tmp/chunk-test.log | head -14; fi
-
-python3 - << 'PY'
-import glob, re, os, hashlib
-d='/home/z/my-project/app/build/test-results/testDebugUnitTest'
-tot=f=s=0; fails=[]
-for p in glob.glob(d+'/*.xml'):
-    t=open(p).read()
-    m=re.search(r'tests="(\d+)" skipped="(\d+)" failures="(\d+)" errors="(\d+)"', t)
-    if m and int(m.group(3))+int(m.group(4))>0: fails.append(p.split('/')[-1])
-    if m: tot+=int(m.group(1)); f+=int(m.group(3))+int(m.group(4)); s+=int(m.group(2))
-print(f'CURRENT DIR STATE: tests={tot} failed={f} skipped={s} files={len(glob.glob(d+"/*.xml"))}')
-for x in fails[:10]: print('FAILED CLASS:', x)
-# snapshot this chunk's results for the grand total
-snap=os.environ.get('CHUNK_NAME','chunk')
-os.makedirs('/tmp/chunk-results', exist_ok=True)
-dst=f'/tmp/chunk-results/{snap}'
-os.system(f'rm -rf "{dst}" && cp -r "{d}" "{dst}"')
-print('snapshot ->', dst)
-PY
+fi
+exit 0

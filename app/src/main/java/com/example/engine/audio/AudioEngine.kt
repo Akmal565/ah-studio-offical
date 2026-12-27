@@ -224,17 +224,35 @@ class AudioEngine(private val context: Context) {
 
       extractor.selectTrack(audioTrackIndex)
       val format = extractor.getTrackFormat(audioTrackIndex)
+      // Latch the first sample before the copy loop: getSampleTime() may return -1 right after
+      // selectTrack() on some container/OEM extractor combinations (same quirk class as
+      // AndroidAudioExtractor.kt:141-146). A -1 PTS written into the muxer makes MediaMuxer
+      // reject the whole extraction, so seekTo() deterministically positions on the first sync
+      // sample — which for audio tracks is the first sample itself.
+      extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
 
       muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
       val muxerTrack = muxer.addTrack(format)
       muxer.start()
 
-      val buffer = ByteBuffer.allocate(64 * 1024)
+      // readSampleData() returns -1 not only at end-of-stream but also when the buffer cannot
+      // hold the sample; the copy loop would misread that as EOS and silently truncate the
+      // output. Size the buffer for the largest sample the track advertises.
+      val buffer = ByteBuffer.allocate(sampleBufferCapacity(format))
       val bufferInfo = android.media.MediaCodec.BufferInfo()
+      var samplesWritten = 0
 
       while (true) {
         val sampleSize = extractor.readSampleData(buffer, 0)
         if (sampleSize < 0) break
+
+        if (sampleSize == 0) {
+          // A zero-size sample is a container marker, not audio data, and MediaMuxer rejects
+          // zero-length writes; skip it instead of failing the whole extraction (same policy
+          // as AudioMediaImporter.measure()).
+          if (!extractor.advance()) break
+          continue
+        }
 
         bufferInfo.offset = 0
         bufferInfo.size = sampleSize
@@ -242,7 +260,17 @@ class AudioEngine(private val context: Context) {
         bufferInfo.flags = extractor.sampleFlags
 
         muxer.writeSampleData(muxerTrack, buffer, bufferInfo)
+        samplesWritten++
         extractor.advance()
+      }
+
+      // MediaMuxer.stop() throws when zero samples were written (e.g. an audio track the
+      // muxer silently dropped). Delete the partial file and report null explicitly so no
+      // stale/truncated .m4a is left behind for later callers; the panel then falls back to
+      // importing the original container, which the timeline can still play.
+      if (samplesWritten == 0) {
+        runCatching { outputFile.delete() }
+        return null
       }
 
       muxer.stop()
@@ -258,6 +286,13 @@ class AudioEngine(private val context: Context) {
       try { muxer?.release() } catch (ignored: Exception) {}
     }
   }
+
+  /** Largest sample the audio track advertises, clamped to sane bounds. readSampleData()
+   *  returns -1 both at end-of-stream and when the buffer is too small, so the remux copy
+   *  buffer must be sized for real samples or valid tracks get silently truncated. */
+  private fun sampleBufferCapacity(format: MediaFormat): Int =
+    (if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else 0)
+      .coerceIn(64 * 1024, 4 * 1024 * 1024)
 
   /**
    * Extracts accurate waveform amplitudes from an audio file.

@@ -1356,7 +1356,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     } else newStartMs
     val next = TimelineClipEdits.trimLeft(current, clipId, requested) ?: return
     recordHistory(TimelineActionType.TRIM_LEFT, "Trim Start", setOf(clipId))
-    _timeline.value = next
+    _timeline.value = withClampedAudioFades(next, clipId)
     if (isFirstMainClip) enforceZeroPointLock()
   }
 
@@ -1370,8 +1370,32 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     } else targetEnd
     val next = TimelineClipEdits.trimRight(current, clipId, snappedEnd - view.startMs) ?: return
     recordHistory(TimelineActionType.TRIM_RIGHT, "Trim End", setOf(clipId))
-    _timeline.value = next
+    _timeline.value = withClampedAudioFades(next, clipId)
     if (view.trackType == TrackType.MAIN_VIDEO) enforceMainTrackContinuity()
+  }
+
+  /**
+   * Audio fades are timeline-duration-bound: addAudioClip / setAudioFade / applyAutoFades clamp
+   * them to durationMs / 2 and TimelineSplitEngine re-clamps on split. A TRIM was the one edit
+   * that shrank durationMs without re-clamping, so after trimming, fadeInMs/fadeOutMs could
+   * exceed the whole clip and audioClipPlaybackGain scaled the clip down forever (the preview
+   * never reached full volume, and the export mix faded differently than the untrimmed clip).
+   * Re-clamps the fades of the trimmed AUDIO clip; other clip types have no fade fields, and the
+   * audioClips list keeps its identity when nothing changes (no spurious engine re-syncs).
+   */
+  private fun withClampedAudioFades(timeline: Timeline, clipId: String): Timeline {
+    val clip = timeline.audioClips.find { it.id == clipId } ?: return timeline
+    val maxFade = clip.durationMs.coerceAtLeast(0L) / 2
+    if (clip.fadeInMs <= maxFade && clip.fadeOutMs <= maxFade) return timeline
+    val updated = timeline.audioClips.map {
+      if (it.id == clipId) {
+        it.copy(
+          fadeInMs = it.fadeInMs.coerceIn(0L, maxFade),
+          fadeOutMs = it.fadeOutMs.coerceIn(0L, maxFade)
+        )
+      } else it
+    }
+    return timeline.copy(audioClips = updated)
   }
 
   fun trimClipLeftByDelta(clipId: String, deltaMs: Long, snap: Boolean = true) = withStateLock {
@@ -1623,6 +1647,18 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     } else if (element is SelectedTrackElement.Overlay) {
       val clip = _timeline.value.overlayClips.find { it.id == clipId } ?: return false
       return trimClipSourceRange(clipId, 0L, TimelineSourceEdits.fullSourceDurationMs(clip), rippleContiguous = false)
+    } else if (element is SelectedTrackElement.Audio) {
+      // AUDIO-TIMELINE: "Reset trim" used to be a silent no-op for audio clips (no Audio branch
+      // here), so an imported audio clip could never be restored to its full source. Restores
+      // the whole real source window, bounded by the recorded total when one exists; audio lanes
+      // are independent, so no ripple (same semantics as the Overlay branch).
+      val clip = _timeline.value.audioClips.find { it.id == clipId } ?: return false
+      val fullSource = if (clip.sourceTotalDurationMs > 0L) {
+        clip.sourceTotalDurationMs
+      } else {
+        maxOf(clip.sourceEndMs, clip.durationMs)
+      }
+      return trimClipSourceRange(clipId, 0L, fullSource, rippleContiguous = false)
     }
     return false
   }
@@ -2090,11 +2126,18 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         recordHistory()
         val list = _timeline.value.audioClips.map { clip ->
           if (clip.id == clipId) {
+            // The new media replaces the whole source: keep the trim bounds and the stored
+            // waveform consistent with the NEW file. The old code kept sourceTotalDurationMs of
+            // the previous file (trim extension was bounded by a stale length) and the previous
+            // waveform (peak/silence tools analyzed audio that is no longer on the clip).
+            val uriChanged = clip.uri != newUri
             clip.copy(
               uri = newUri,
               title = newName,
               durationMs = newDurationMs ?: clip.durationMs,
-              sourceEndMs = newDurationMs ?: clip.sourceEndMs
+              sourceEndMs = newDurationMs ?: clip.sourceEndMs,
+              sourceTotalDurationMs = newDurationMs ?: clip.sourceTotalDurationMs,
+              waveformData = if (uriChanged) emptyList() else clip.waveformData
             )
           } else clip
         }
@@ -4766,15 +4809,23 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       if (cutIndex < 0 || cutIndex >= videoClips.size - 1) return
       val clipA = videoClips[cutIndex]
       val cutPosMs = clipA.timelineStartMs + clipA.durationMs - 300L
+      // Keep the source window consistent with the timeline duration (sourceSpan = duration*speed,
+      // the invariant ClipTrimMath / timelineToSourceMs rely on) and give the SFX its own audio
+      // lane like every other audio creator, instead of the old durationMs=900 with the 3000ms
+      // default sourceEnd and hardcoded lane 0.
+      val sfxDurationMs = 900L
       val audioClip = com.example.domain.model.AudioClip(
         id = "sfx_trans_${System.currentTimeMillis()}",
         uri = "asset:///audio/whoosh.mp3",
         title = soundName,
         timelineStartMs = cutPosMs.coerceAtLeast(0L),
-        durationMs = 900L,
+        durationMs = sfxDurationMs,
+        sourceStartMs = 0L,
+        sourceEndMs = sfxDurationMs,
         volume = 0.9f,
         fadeInMs = 100L,
-        fadeOutMs = 200L
+        fadeOutMs = 200L,
+        trackIndex = com.example.engine.timeline.TimelineTrackManager.allocateAudioTrackIndex(_timeline.value)
       )
       recordHistory()
       val currentAudio = _timeline.value.audioClips.toMutableList()
@@ -6342,29 +6393,38 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     minSilenceMs: Long = 250L
   ): Boolean {
     val clip = _timeline.value.audioClips.find { it.id == clipId } ?: return false
+    // The persisted samples describe the WHOLE source file, so slicing them into the clip window
+    // must divide by the real source length (same rule as TimelineAudioNav.waveformOf). The old
+    // code sliced with the trimmed durationMs, which returned the FULL waveform for every trimmed
+    // clip and detected "silence" in parts of the file the clip does not even cover.
+    val effectiveSpeed = clip.speed.coerceAtLeast(ClipTrimMath.MIN_SPEED)
+    val sourceWindowMs = (kotlin.math.abs(clip.sourceEndMs - clip.sourceStartMs).takeIf { it > 0L }
+      ?: (clip.durationMs * effectiveSpeed).toLong())
     val waveform = if (clip.waveformData.isNotEmpty()) {
       com.example.engine.audio.AudioWaveformManager.sliceForTrim(
         clip.waveformData,
         clip.sourceStartMs,
         clip.sourceEndMs,
-        clip.durationMs
+        clip.sourceTotalDurationMs.takeIf { it > 0L } ?: maxOf(sourceWindowMs, clip.durationMs, 1L)
       )
     } else {
       com.example.engine.audio.AudioWaveformManager.getOrGenerateWaveform(clip.id, clip.uri, clip.title, clip.durationMs)
     }
 
+    // Silence regions are measured over the clip's SOURCE window (speed-aware), then mapped back
+    // to timeline ms by /speed so the replacement clips keep duration = sourceSpan / speed.
     val silences = com.example.engine.audio.AudioWaveformManager.detectSilenceRegions(
       waveform,
-      clip.durationMs,
+      sourceWindowMs,
       silenceThreshold = silenceThreshold,
-      minSilenceDurationMs = minSilenceMs
+      minSilenceDurationMs = (minSilenceMs * effectiveSpeed).toLong().coerceAtLeast(1L)
     )
 
     if (silences.isEmpty()) return false
 
     recordHistory()
 
-    // Calculate non-silent segments
+    // Calculate non-silent segments in source-window coordinates (0..sourceWindowMs)
     val activeSegments = mutableListOf<Pair<Long, Long>>()
     var currentStart = 0L
 
@@ -6374,25 +6434,30 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       }
       currentStart = s.endMs
     }
-    if (currentStart < clip.durationMs - 100L) {
-      activeSegments.add(Pair(currentStart, clip.durationMs))
+    if (currentStart < sourceWindowMs - 100L) {
+      activeSegments.add(Pair(currentStart, sourceWindowMs))
     }
 
     if (activeSegments.isEmpty()) return false
 
     val newClips = mutableListOf<AudioClip>()
     var runningTimelineStart = clip.timelineStartMs
+    // Reversed clips play their source window backwards, so playback order is the DESCENDING
+    // window order; every other field below already maps a window offset onto the source.
+    val playbackOrder = if (clip.isReversed) activeSegments.reversed() else activeSegments
+    val firstSeg = playbackOrder.first()
+    val lastSeg = playbackOrder.last()
 
-    for ((segStart, segEnd) in activeSegments) {
-      val segDuration = segEnd - segStart
+    for ((segStart, segEnd) in playbackOrder) {
       val segSourceStart = clip.sourceStartMs + segStart
       val segSourceEnd = clip.sourceStartMs + segEnd
+      val segDuration = ((segEnd - segStart) / effectiveSpeed).toLong()
 
       val slicedWf = com.example.engine.audio.AudioWaveformManager.sliceForTrim(
         waveform,
         segStart,
         segEnd,
-        clip.durationMs
+        sourceWindowMs
       )
 
       newClips.add(
@@ -6403,8 +6468,8 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
           sourceStartMs = segSourceStart,
           sourceEndMs = segSourceEnd,
           waveformData = slicedWf,
-          fadeInMs = if (newClips.isEmpty()) clip.fadeInMs else 20L,
-          fadeOutMs = if (activeSegments.last().first == segStart) clip.fadeOutMs else 20L
+          fadeInMs = if (firstSeg.first == segStart) clip.fadeInMs else 20L,
+          fadeOutMs = if (lastSeg.first == segStart) clip.fadeOutMs else 20L
         )
       )
       runningTimelineStart += segDuration

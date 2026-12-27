@@ -26,11 +26,44 @@ class WavDurationTest {
 
   @Test
   fun fileRoundTripMatchesDeclaredDataSize() {
-    val bytes = wav(sampleRate = 48000, channels = 1, bits = 16, dataBytes = 96000)
+    // The fixture must be a REAL file: the data chunk's declared size and the PCM payload that
+    // actually follows it agree, so the declared duration is the honest answer.
+    val bytes = wav(sampleRate = 48000, channels = 1, bits = 16, dataBytes = 96000, includeDataPayload = true)
     val file = File.createTempFile("speech", ".wav")
     file.writeBytes(bytes)
     try {
       assertEquals(1000L, WavDuration.durationMs(file))
+    } finally {
+      file.delete()
+    }
+  }
+
+  @Test
+  fun fileWithDeclaredDataLargerThanTheFileIsClampedToRealBytes() {
+    // A streamed/truncated WAV declares a data chunk bigger than the bytes that exist. The old
+    // code trusted the declaration and reported multi-hour phantom durations (dataBytes was
+    // e.g. the 0xFFFFFFFF "unknown size" marker scaled by byteRate). The file variant now
+    // measures the data bytes that REALLY exist — never an invented length. A header-only file
+    // has zero real data bytes, so it is honestly unmeasurable (null), not 0 ms or hours.
+    val bytes = wav(sampleRate = 48000, channels = 1, bits = 16, dataBytes = 96000, includeDataPayload = false)
+    val file = File.createTempFile("truncated", ".wav")
+    file.writeBytes(bytes) // header only: the data chunk header exists, but no PCM follows it
+    try {
+      assertNull(WavDuration.durationMs(file))
+    } finally {
+      file.delete()
+    }
+  }
+
+  @Test
+  fun fileWithTrailingTruncatedDataMeasuresRealBytes() {
+    // Declared 1000 ms of audio, but the file was cut 10% into the payload: the duration must
+    // come from the bytes that actually exist (~100 ms), never the full declaration.
+    val bytes = wav(sampleRate = 48000, channels = 1, bits = 16, dataBytes = 96000, includeDataPayload = true)
+    val file = File.createTempFile("cut", ".wav")
+    file.writeBytes(bytes.copyOf(bytes.size - 86_400)) // drop 90% of the 96_000-byte payload
+    try {
+      assertEquals(100L, WavDuration.durationMs(file))
     } finally {
       file.delete()
     }
@@ -42,6 +75,7 @@ class WavDurationTest {
     bits: Int,
     dataBytes: Int,
     factSize: Int = 0,
+    includeDataPayload: Boolean = false,
   ): ByteArray {
     val blockAlign = channels * bits / 8
     val byteRate = sampleRate * blockAlign
@@ -73,6 +107,13 @@ class WavDurationTest {
     o += fact.size
     writeTag(out, o, "data")
     writeU32(out, o + 4, dataBytes.toLong())
+    if (includeDataPayload) {
+      // Append the REAL PCM payload the declaration promises (silence here — the duration maths
+      // under test reads the header, but the file on disk must match the declaration).
+      val withPayload = ByteArray(total + dataBytes)
+      out.copyInto(withPayload)
+      return withPayload
+    }
     return out
   }
 

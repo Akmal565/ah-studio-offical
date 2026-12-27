@@ -1,15 +1,16 @@
 package com.example.engine.audio
 
 import android.content.Context
-import android.media.MediaExtractor
-import android.media.MediaFormat
 import android.net.Uri
+import android.os.Looper
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileInputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
 
@@ -134,6 +135,11 @@ object AudioWaveformManager {
           synchronized(cacheLock) { waveformCache[cacheKey] = extracted }
           return extracted
         }
+        // The file exists but real decoding failed (transient codec exhaustion, unreadable
+        // container, UI-thread skip). Caching the empty result used to poison this cache key
+        // forever, so the background retry that shares the same key could never win. Failures
+        // are returned but never cached; only successful extractions fill the LRU.
+        return existingWaveform
       }
     }
 
@@ -144,9 +150,11 @@ object AudioWaveformManager {
   }
 
   /**
-   * Asynchronously extracts a real audio waveform from a file or URI using MediaExtractor/PCM.
-   * Returns an empty list when the source is unavailable or not decodable — no waveform is
-   * fabricated for synthetic/placeholder URIs.
+   * Asynchronously extracts a real audio waveform from a file or URI by decoding real PCM
+   * (PcmWaveformExtractor -> AndroidAudioExtractor MediaCodec). Returns an empty list when the
+   * source is unavailable or not decodable — no waveform is fabricated for synthetic/placeholder
+   * URIs. Decode failures are intentionally NOT cached: the old code stored an empty entry on
+   * failure, permanently poisoning this LRU key so a transient codec failure could never recover.
    */
   suspend fun extractWaveformRealtime(
     context: Context?,
@@ -158,11 +166,11 @@ object AudioWaveformManager {
     synchronized(cacheLock) { waveformCache[cacheKey]?.let { return@withContext it } }
 
     if (uriString.isBlank()) {
+      // A blank URI is permanently unresolvable; caching that is safe.
       synchronized(cacheLock) { waveformCache[cacheKey] = emptyList() }
       return@withContext emptyList()
     }
 
-    // Attempt direct file extraction if local file exists
     try {
       val uri = Uri.parse(uriString)
       if (uri.scheme == "file" || (uri.path != null && File(uri.path ?: "").exists())) {
@@ -174,12 +182,14 @@ object AudioWaveformManager {
             synchronized(cacheLock) { waveformCache[cacheKey] = extracted }
             return@withContext extracted
           }
+          // Empty/partial result: fall through to the URI decode below instead of caching.
         }
       }
 
-      // Attempt MediaExtractor if context is available
+      // Real decode for content:// and file:// URIs alike (the same MediaCodec pipeline the
+      // captions feature uses; replaces the old compressed-bytes-as-amplitudes sampler).
       if (context != null) {
-        val extracted = extractUsingMediaExtractor(context, uri, durationMs, sampleCount)
+        val extracted = PcmWaveformExtractor.extractWaveform(context, uri, sampleCount)
         if (extracted.isNotEmpty() && extracted.size >= 20) {
           synchronized(cacheLock) { waveformCache[cacheKey] = extracted }
           return@withContext extracted
@@ -189,103 +199,272 @@ object AudioWaveformManager {
       Log.w(TAG, "Realtime audio extraction fallback for $uriString: ${e.message}")
     }
 
-    synchronized(cacheLock) { waveformCache[cacheKey] = emptyList() }
+    // Failure: return empty WITHOUT caching so a later attempt can retry the decode.
     return@withContext emptyList()
   }
 
   /**
-   * Fast byte-level peak extraction from PCM or media file.
+   * ROOT-CAUSE FIX (AUDIO-DECODE): the old implementation read the first <=512KB of RAW FILE
+   * BYTES and treated every byte as an amplitude. For compressed formats (MP3/M4A/AAC/FLAC/OGG/
+   * Opus) those are COMPRESSED bytes, not PCM — the "waveform" was meaningless noise, violating
+   * the "Real waveforms are generated" requirement. Even 16-bit PCM WAV was misread: little-
+   * endian sample alignment and channel interleaving were ignored.
+   *
+   * Now: (1) a fast byte-level path ONLY for files whose RIFF/fmt header proves the payload is
+   * real integer or IEEE-float PCM (see [readWavPcmInfo]); (2) everything else is MediaCodec-
+   * decoded to real mono PCM through [PcmWaveformExtractor], which reuses the captions feature's
+   * battle-tested AndroidAudioExtractor (no second codec loop anywhere). Decode failure returns
+   * emptyList() + Log.w with the cause: the import flow must not fail and no waveform is ever
+   * fabricated (see getOrGenerateWaveform).
    */
   fun extractWaveformFromFile(audioFile: File, sampleCount: Int = 160): List<Float> {
     if (!audioFile.exists() || audioFile.length() == 0L) return emptyList()
+    if (sampleCount <= 0) return emptyList()
+
+    // Decoding can take seconds for compressed sources, so it never runs on the UI thread —
+    // callers that reach this object from click handlers / composition (e.g. RecordAudioPanel's
+    // confirm button, TimelineEngine.removeSilenceFromAudioClip) would otherwise freeze or ANR.
+    // Those callers get an honest empty result; the background getOrGenerateWaveform() retry
+    // owns the same cache key and fills the cache once decode completes (failures are not
+    // cached, so that retry always lands).
+    if (isOnUiThread()) {
+      Log.w(TAG, "Waveform decode skipped on the UI thread for ${audioFile.name}")
+      return emptyList()
+    }
 
     return try {
-      val fileLength = audioFile.length()
-      val readBytesCount = minOf(fileLength, (1024 * 512).toLong()).toInt()
-      val bytes = ByteArray(readBytesCount)
-      FileInputStream(audioFile).use { it.read(bytes) }
-
-      val step = maxOf(1, bytes.size / sampleCount)
-      val result = ArrayList<Float>(sampleCount)
-
-      for (i in 0 until sampleCount) {
-        val start = i * step
-        var maxSample = 0
-        var sumEnergy = 0.0
-        var count = 0
-
-        for (j in start until minOf(start + step, bytes.size)) {
-          val v = abs(bytes[j].toInt())
-          if (v > maxSample) maxSample = v
-          sumEnergy += (v * v)
-          count++
-        }
-
-        val peakVal = (maxSample / 128f).coerceIn(0.04f, 1.0f)
-        val rmsVal = if (count > 0) (sqrt(sumEnergy / count) / 128.0).toFloat().coerceIn(0.02f, 1.0f) else peakVal
-        val combined = (peakVal * 0.7f + rmsVal * 0.3f).coerceIn(0.03f, 1.0f)
-        result.add(combined)
+      val wav = readWavPcmInfo(audioFile)
+      if (wav != null) {
+        // Real PCM bytes: stream the data chunk directly (fast, no codec involved).
+        extractWaveformFromWavBytes(audioFile, wav, sampleCount)
+      } else {
+        // Compressed/exotic container: decode to real PCM first. runBlocking is safe here —
+        // the UI-thread case is excluded above and PcmWaveformExtractor decodes on its own
+        // dedicated single-thread dispatcher, never on the caller's pool.
+        runBlocking { PcmWaveformExtractor.extractWaveform(audioFile, sampleCount) }
       }
-      result
     } catch (e: Exception) {
-      Log.w(TAG, "Failed to extract waveform from file: ${e.message}")
+      Log.w(TAG, "Failed to extract waveform from ${audioFile.name}: ${e.message}")
       emptyList()
     }
   }
 
+  // ---------------------------------------------------------------------------
+  // Byte-level PCM WAVE support. Used ONLY when the RIFF/fmt header proves the payload is real
+  // PCM (audioFormat 1 = integer PCM, 3 = IEEE float, including WAVE_FORMAT_EXTENSIBLE whose
+  // SubFormat GUID resolves to 1 or 3). Everything else falls back to the MediaCodec decode
+  // path. Kept here deliberately — WavDuration.kt is a separate duration-only utility.
+  // ---------------------------------------------------------------------------
+
+  /** Parsed WAVE header for files whose payload is real PCM. */
+  private data class WavPcmInfo(
+    val dataOffset: Long,
+    val dataBytes: Long,
+    /** 1 = integer PCM, 3 = IEEE float (resolved from SubFormat for 0xFFFE containers). */
+    val audioFormat: Int,
+    val channels: Int,
+    val sampleRate: Int,
+    val bitsPerSample: Int,
+    val blockAlign: Int
+  )
+
   /**
-   * MediaExtractor track sampler for container formats (.mp4, .m4a, .wav, .mp3).
+   * Minimal RIFF/WAVE chunk walker. Returns null unless a complete fmt+data pair declares a
+   * supported PCM payload; null sends the file to the real MediaCodec decode path instead of
+   * guessing (the old code guessed and rendered compressed bytes as amplitudes).
    */
-  private fun extractUsingMediaExtractor(
-    context: Context,
-    uri: Uri,
-    durationMs: Long,
-    sampleCount: Int
-  ): List<Float> {
-    val extractor = MediaExtractor()
+  private fun readWavPcmInfo(file: File): WavPcmInfo? {
+    if (file.length() < 44L) return null
     return try {
-      if (uri.scheme == "content" || uri.scheme == "file") {
-        extractor.setDataSource(context, uri, null)
-      } else {
-        extractor.setDataSource(uri.toString())
-      }
+      RandomAccessFile(file, "r").use { raf ->
+        val magic = ByteArray(12)
+        raf.readFully(magic)
+        if (!matchesTag(magic, 0, "RIFF") || !matchesTag(magic, 8, "WAVE")) return null
 
-      var audioTrackIndex = -1
-      for (i in 0 until extractor.trackCount) {
-        val format = extractor.getTrackFormat(i)
-        val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-        if (mime.startsWith("audio/")) {
-          audioTrackIndex = i
-          break
+        var fmt: WavPcmInfo? = null
+        var offset = 12L
+        while (offset + 8L <= file.length()) {
+          raf.seek(offset)
+          val header = ByteArray(8)
+          if (raf.read(header) < 8) break
+          val chunkId = String(header, 0, 4, Charsets.US_ASCII)
+          val chunkSize = u32le(header, 4)
+          val bodyOffset = offset + 8L
+
+          when (chunkId) {
+            "fmt " -> fmt = parseWavFmtChunk(raf, bodyOffset, chunkSize) ?: return null
+            "data" -> {
+              if (fmt == null) return null // valid WAVE declares fmt before data
+              val available = file.length() - bodyOffset
+              val size = if (chunkSize <= 0L || chunkSize > available) available else chunkSize
+              if (size < fmt.blockAlign) return null
+              return fmt.copy(dataOffset = bodyOffset, dataBytes = size)
+            }
+          }
+          // RIFF chunks are word-aligned: odd sizes are followed by one pad byte.
+          val step = chunkSize + (chunkSize % 2L)
+          if (step <= 0L) break // degenerate chunk size; nothing sane left to parse
+          offset = bodyOffset + step
         }
+        null
       }
-
-      if (audioTrackIndex == -1) return emptyList()
-
-      extractor.selectTrack(audioTrackIndex)
-      val buffer = ByteBuffer.allocate(32 * 1024)
-      val amplitudes = ArrayList<Float>()
-
-      while (extractor.readSampleData(buffer, 0) >= 0) {
-        var localMax = 0
-        val sampleSize = extractor.sampleSize.toInt().coerceAtMost(buffer.capacity())
-        for (k in 0 until minOf(sampleSize, 512)) {
-          val b = abs(buffer.get(k).toInt())
-          if (b > localMax) localMax = b
-        }
-        val amp = (localMax / 128f).coerceIn(0.04f, 1.0f)
-        amplitudes.add(amp)
-        if (!extractor.advance()) break
-      }
-
-      if (amplitudes.isEmpty()) return emptyList()
-      resampleList(amplitudes, sampleCount)
-    } catch (e: Exception) {
-      Log.w(TAG, "MediaExtractor extraction error: ${e.message}")
-      emptyList()
-    } finally {
-      extractor.release()
+    } catch (_: Exception) {
+      null
     }
+  }
+
+  private fun parseWavFmtChunk(raf: RandomAccessFile, bodyOffset: Long, chunkSize: Long): WavPcmInfo? {
+    if (chunkSize < 16L) return null
+    val fmt = ByteArray(minOf(chunkSize, 64L).toInt())
+    raf.seek(bodyOffset)
+    if (raf.read(fmt) < 16) return null
+    val formatTag = u16le(fmt, 0)
+    val channels = u16le(fmt, 2)
+    val sampleRate = u32le(fmt, 4).toInt()
+    val blockAlign = u16le(fmt, 12)
+    val bits = u16le(fmt, 14)
+
+    // WAVE_FORMAT_EXTENSIBLE (0xFFFE) stores the real format as the first 2 bytes of the
+    // SubFormat GUID at fmt-body offset 24; the byte-level path still requires plain PCM or
+    // IEEE float there.
+    val audioFormat = when (formatTag) {
+      1, 3 -> formatTag
+      0xFFFE -> if (chunkSize >= 40L) u16le(fmt, 24) else return null
+      else -> return null // ADPCM, µ-law, MP3-in-WAV, etc. go through the MediaCodec path
+    }
+    if (audioFormat != 1 && audioFormat != 3) return null
+    if (channels < 1 || channels > 8) return null
+    if (sampleRate < 1) return null
+    if (bits !in intArrayOf(8, 16, 24, 32)) return null
+    if (audioFormat == 3 && bits != 32) return null
+    val frameBytes = channels * (bits / 8)
+    if (blockAlign > 0 && blockAlign != frameBytes) return null // inconsistent fmt: do not trust
+    return WavPcmInfo(
+      dataOffset = 0L,
+      dataBytes = 0L,
+      audioFormat = audioFormat,
+      channels = channels,
+      sampleRate = sampleRate,
+      bitsPerSample = bits,
+      blockAlign = if (blockAlign > 0) blockAlign else frameBytes
+    )
+  }
+
+  /**
+   * Streams the REAL PCM payload with correct little-endian sample alignment and channel
+   * interleaving (the old byte-as-amplitude loop ignored both), channel-averages every frame,
+   * and pools the mono stream into peak/RMS buckets. The analysis is bounded by
+   * [PcmWaveformExtractor.MAX_ANALYSIS_MS]; a truncated analysis is documented real data, not
+   * fabricated amplitudes.
+   */
+  private fun extractWaveformFromWavBytes(file: File, info: WavPcmInfo, sampleCount: Int): List<Float> {
+    val accumulator = WaveformBucketAccumulator(
+      info.sampleRate, PcmWaveformExtractor.BUCKET_MS, PcmWaveformExtractor.MAX_ANALYSIS_MS
+    )
+    val readBuffer = ByteArray(64 * 1024)
+    val mono = FloatArray(readBuffer.size / info.blockAlign + 1)
+    RandomAccessFile(file, "r").use { raf ->
+      raf.seek(info.dataOffset)
+      var consumed = 0L
+      while (consumed < info.dataBytes && !accumulator.isTruncated) {
+        val rawWant = minOf(readBuffer.size.toLong(), info.dataBytes - consumed).toInt()
+        // Whole frames only: round the read down to a frame boundary so no sample is ever
+        // dropped between blocks; a torn file tail shorter than one frame is discarded once.
+        val want = rawWant - (rawWant % info.blockAlign)
+        if (want <= 0) break
+        raf.readFully(readBuffer, 0, want)
+        accumulator.add(mono, decodeWavFrames(readBuffer, want, info, mono))
+        consumed += want
+      }
+    }
+    accumulator.finish()
+    return accumulator.toWaveform(sampleCount)
+  }
+
+  /** Channel-averages [usableBytes] of interleaved PCM into [out]; returns the frame count. */
+  private fun decodeWavFrames(buffer: ByteArray, usableBytes: Int, info: WavPcmInfo, out: FloatArray): Int {
+    val frames = usableBytes / info.blockAlign
+    val channels = info.channels
+    when (info.audioFormat) {
+      3 -> {
+        // 32-bit IEEE float; the WAVE spec stores floats in little-endian byte order.
+        val fb = ByteBuffer.wrap(buffer, 0, frames * info.blockAlign)
+          .order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+        for (f in 0 until frames) {
+          var sum = 0f
+          for (c in 0 until channels) sum += fb.get(f * channels + c)
+          out[f] = sum / channels
+        }
+      }
+      1 -> when (info.bitsPerSample) {
+        16 -> {
+          val sb = ByteBuffer.wrap(buffer, 0, frames * info.blockAlign)
+            .order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+          for (f in 0 until frames) {
+            var sum = 0
+            for (c in 0 until channels) sum += sb.get(f * channels + c).toInt()
+            out[f] = sum / (channels * 32768f)
+          }
+        }
+        8 -> {
+          // 8-bit WAVE PCM is unsigned with a 128 bias.
+          for (f in 0 until frames) {
+            var sum = 0
+            for (c in 0 until channels) sum += (buffer[f * info.blockAlign + c].toInt() and 0xff) - 128
+            out[f] = sum / (channels * 128f)
+          }
+        }
+        24 -> {
+          for (f in 0 until frames) {
+            var sum = 0
+            for (c in 0 until channels) {
+              val base = f * info.blockAlign + c * 3
+              var v = (buffer[base].toInt() and 0xff) or
+                ((buffer[base + 1].toInt() and 0xff) shl 8) or
+                ((buffer[base + 2].toInt() and 0xff) shl 16)
+              if ((v and 0x800000) != 0) v -= 0x1000000 // sign-extend 24-bit
+              sum += v
+            }
+            out[f] = sum / (channels * 8388608f)
+          }
+        }
+        else -> { // 32-bit signed int
+          val ib = ByteBuffer.wrap(buffer, 0, frames * info.blockAlign)
+            .order(ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+          for (f in 0 until frames) {
+            var sum = 0L
+            for (c in 0 until channels) sum += ib.get(f * channels + c).toLong()
+            out[f] = (sum / channels) / 2147483648f
+          }
+        }
+      }
+      else -> return 0 // unreachable: readWavPcmInfo only accepts audioFormat 1 and 3
+    }
+    return frames
+  }
+
+  private fun matchesTag(bytes: ByteArray, offset: Int, tag: String): Boolean {
+    if (offset + tag.length > bytes.size) return false
+    for (i in tag.indices) {
+      if (bytes[offset + i] != tag[i].code.toByte()) return false
+    }
+    return true
+  }
+
+  private fun u16le(bytes: ByteArray, offset: Int): Int =
+    (bytes[offset].toInt() and 0xff) or ((bytes[offset + 1].toInt() and 0xff) shl 8)
+
+  private fun u32le(bytes: ByteArray, offset: Int): Long =
+    (bytes[offset].toLong() and 0xff) or
+      ((bytes[offset + 1].toLong() and 0xff) shl 8) or
+      ((bytes[offset + 2].toLong() and 0xff) shl 16) or
+      ((bytes[offset + 3].toLong() and 0xff) shl 24)
+
+  private fun isOnUiThread(): Boolean = try {
+    val myLooper = Looper.myLooper()
+    myLooper != null && myLooper == Looper.getMainLooper()
+  } catch (_: Throwable) {
+    false
   }
 
   /**
@@ -541,25 +720,6 @@ object AudioWaveformManager {
    */
   fun findPrevSilence(currentTimeMs: Long, silenceRegions: List<AudioSilenceRegion>): AudioSilenceRegion? {
     return silenceRegions.lastOrNull { it.endMs < currentTimeMs - 30L }
-  }
-
-  private fun resampleList(input: List<Float>, targetSize: Int): List<Float> {
-    if (input.size == targetSize) return input
-    if (input.isEmpty()) return emptyList()
-
-    val result = ArrayList<Float>(targetSize)
-    val step = input.size.toFloat() / targetSize
-
-    for (i in 0 until targetSize) {
-      val start = (i * step).toInt().coerceIn(0, input.size - 1)
-      val end = ((i + 1) * step).toInt().coerceIn(start + 1, input.size)
-      var maxVal = 0f
-      for (j in start until end) {
-        if (input[j] > maxVal) maxVal = input[j]
-      }
-      result.add(maxVal.coerceIn(0.04f, 1.0f))
-    }
-    return result
   }
 
   fun clearCache() {

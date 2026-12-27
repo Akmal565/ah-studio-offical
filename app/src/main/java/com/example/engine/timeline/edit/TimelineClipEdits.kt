@@ -73,8 +73,15 @@ object TimelineClipEdits {
     val view = timeline.clipView(clipId) ?: return null
     if (isLaneLocked(timeline, view) || !view.hasSource) return null
     val sourceDelta = (deltaMs * view.speed).toLong()
-    val newSourceStart = (view.sourceStartMs + sourceDelta).coerceAtLeast(0L)
     val sourceSpan = (view.durationMs * view.speed).toLong()
+    // AUDIO-TIMELINE: the slipped window must stay inside the REAL media (mediaDurationMs is the
+    // recorded source total, 0 = unknown/unbounded). Without the upper bound a slip could walk
+    // the window past the end of the file, and playback would read a range with no audio.
+    val newSourceStart = if (view.mediaDurationMs > 0L) {
+      (view.sourceStartMs + sourceDelta).coerceIn(0L, (view.mediaDurationMs - sourceSpan).coerceAtLeast(0L))
+    } else {
+      (view.sourceStartMs + sourceDelta).coerceAtLeast(0L)
+    }
     val newSourceEnd = newSourceStart + sourceSpan
     return when (view.trackType) {
       TrackType.MAIN_VIDEO -> timeline.copy(

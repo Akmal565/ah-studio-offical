@@ -88,7 +88,9 @@ data class SkinPlan(
    * hair / beauty / lighting.
    */
   val rendersSkin: Boolean
-    get() = !isEmptyLookOnly || lookAmount > 0f || toneBrightness > 0f ||
+    // Negative brightness is a real grade too (darkening) - the `> 0f` here used to report a
+    // darkened skin plan as "not rendering skin", mis-accounting the export guard.
+    get() = !isEmptyLookOnly || lookAmount > 0f || toneBrightness != 0f ||
       toneExposure != 0f || toneContrast != 0f || toneSaturation != 0f || toneWarmth != 0f ||
       toneTemperature != 0f || toneTint != 0f || toneSkinTone != 0f
 

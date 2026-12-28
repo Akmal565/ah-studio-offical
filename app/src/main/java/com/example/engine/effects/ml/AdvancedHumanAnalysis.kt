@@ -328,7 +328,10 @@ class AdvancedHumanAnalysis : AutoCloseable {
     return raw.map { item ->
       val centerX = item.first.centerX()
       val centerY = item.first.centerY()
-      val id = assignTrack(centerX, centerY, timestampMs)
+      val id = assignTrack(
+        centerX, centerY, timestampMs,
+        faceSpan = maxOf(item.first.width(), item.first.height()),
+      )
       val smoother = faceSmoothers.getOrPut(id) { TemporalLandmarkSmoother() }
       val state = smoother.update(id, centerX, centerY, item.third.third, timestampMs)
       val shiftX = state.x - centerX
@@ -440,17 +443,27 @@ class AdvancedHumanAnalysis : AutoCloseable {
       continuation.invokeOnCancellation { }
     }
 
-  private fun assignTrack(x: Float, y: Float, now: Long): Long {
-    val maxDistance = 0.35f
+  private fun assignTrack(x: Float, y: Float, now: Long, faceSpan: Float): Long {
+    // Normalized gate (2026-12-28, 20-agent audit - BUG-B root cause #2): the gate used to be a
+    // raw 0.35 PIXELS compared against pixel-space bounding-box centers - smaller than ML Kit's
+    // own frame-to-frame jitter - so virtually every frame spawned a fresh track id and the
+    // per-track TemporalLandmarkSmoother never accumulated more than one sample: the
+    // detector-level landmark smoothing was effectively DEAD (masks jittered frame to frame).
+    // The gate is now face-relative (25% of the face span): normal head motion and detector
+    // jitter stay on one track (smoothing finally accumulates), a genuinely new or crossing
+    // face still re-keys, and stale smoothers are pruned with the tracks.
+    val maxDistance = 0.25f * maxOf(1f, faceSpan)
     val existing = faceTracks.minByOrNull { distance(it.x, it.y, x, y) }
     if (existing != null && distance(existing.x, existing.y, x, y) <= maxDistance) {
       existing.x = x; existing.y = y; existing.lastSeenMs = now
       faceTracks.removeAll { now - it.lastSeenMs > 500L }
+      faceSmoothers.keys.retainAll(faceTracks.map { it.id }.toSet())
       return existing.id
     }
     val track = Track(nextTrackId++, x, y, now)
     faceTracks.add(track)
     faceTracks.removeAll { now - it.lastSeenMs > 500L }
+    faceSmoothers.keys.retainAll(faceTracks.map { it.id }.toSet())
     return track.id
   }
 

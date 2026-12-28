@@ -113,7 +113,7 @@ def skin_look_grade(c, r):
     if amount <= 0.001:
         return c
     g = list(c)
-    ev = math.pow(2.0, clamp(r["exposure"], -1.0, 1.0))
+    ev = math.pow(2.0, clamp(r["exposure"], -1.0, 1.0) * 0.6)
     g = [v * ev for v in g]
     k = clamp(1.0 + r["contrast"] * CONTRAST_GAIN, 0.1, 2.0)
     g = [0.5 + (v - 0.5) * k for v in g]
@@ -240,11 +240,12 @@ def render(px, w, h, r, skin_w):
                 lf = [lf[i] + (lf_luma - lf[i]) * lw for i in range(3)]
             col = [lf[i] + hf_mid[i] * mid + hf_fine[i] * fine for i in range(3)]
             if r["toneEven"] > 0.0:
+                # Natural-skin fix (2026-12-28, mirrors SKIN_FS): the HF chroma deviation is
+                # scaled DOWN toward the local chroma (which the LF layer already carries
+                # exactly once) - the old + localChroma*w term doubled the skin chroma.
                 wgt = clamp(r["toneEven"] * 0.85, 0.0, 0.95)
-                lf_luma = sum(bl[i] * LUMA[i] for i in range(3))
-                lc = [bl[i] - lf_luma for i in range(3)]
                 hf_luma = sum(col[i] * LUMA[i] for i in range(3))
-                col = [hf_luma + (col[i] - hf_luma) * (1.0 - wgt) + lc[i] * wgt for i in range(3)]
+                col = [hf_luma + (col[i] - hf_luma) * (1.0 - wgt) for i in range(3)]
             if r["lowFreq"] > 0.001:
                 lf_mean = sum(bl[i] * LUMA[i] for i in range(3))
                 src_luma = sum(src[i] * LUMA[i] for i in range(3))

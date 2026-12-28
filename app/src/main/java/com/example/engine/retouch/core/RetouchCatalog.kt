@@ -260,6 +260,14 @@ object RetouchCatalog {
  * Values are conservative defaults; the RetouchManager tightens them on low-memory devices.
  */
 object RetouchConfig {
+
+  /**
+   * Default Advanced > Temporal Smooth strength (2026-12-28, 20-agent audit): landmark/mask
+   * stabilization used to default OFF, so a fresh install rendered raw per-frame meshes while
+   * the smoother stack sat unused. 0.5 gives meaningful stabilization with a bounded (<=1 frame
+   * at 30fps) group delay; an explicit Advanced slider value always wins.
+   */
+  const val DEFAULT_TEMPORAL = 0.5f
   /** Analysis resolution used for mesh/mask work (matches the face tracking stack). */
   const val ANALYSIS_LONG_SIDE = 640
 

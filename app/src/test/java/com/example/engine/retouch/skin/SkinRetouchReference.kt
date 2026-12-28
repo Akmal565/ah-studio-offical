@@ -137,8 +137,9 @@ class SkinRetouchReference(
   private fun skinLookGrade(c: FloatArray, skinW: Float, plan: SkinPlan): FloatArray {
     val out = floatArrayOf(c[0], c[1], c[2])
     if (plan.lookAmount <= 0.001f || skinW <= 0.001f) return out
-    // Exposure in stops.
-    val ev = exp2(clamp(plan.toneExposure, -1f, 1f))
+    // Exposure in stops, gated to 60% strength (mirrors SKIN_FS 2026-12-28: a full-strength EV
+    // shift over the uniform mask interior read as a flat veil on top of the tone grade).
+    val ev = exp2(clamp(plan.toneExposure, -1f, 1f) * 0.6f)
     out[0] *= ev; out[1] *= ev; out[2] *= ev
     // Contrast around mid-grey.
     val k = clamp(1f + plan.toneContrast * 0.85f, 0.1f, 2f)
@@ -197,7 +198,10 @@ class SkinRetouchReference(
         continue
       }
 
-      val uSmooth = plan.smooth
+      // uSmooth exactly as the GPU pipeline computes it: SkinUniforms.floats master-scales and
+      // clamps to 0.92 BEFORE the shader sees it (2026-12-28 natural-skin fix - unclamped
+      // master*2 annihilated the fine band). The reference mirrors the uniform, not the plan.
+      val uSmooth = clamp(plan.smooth * master, 0f, 0.92f)
       var mid = 1f - uSmooth
       mid -= plan.adaptive * uSmooth * (1f - clamp(hfAllMag[i] * 7f, 0.12f, 1f)) * 0.6f
       mid = maxOf(mid, 0f)
@@ -209,6 +213,9 @@ class SkinRetouchReference(
       }
       var fine = maxOf(mid, 1f - uSmooth * (1f - plan.poreKeep * 0.65f) * 0.55f)
       fine = maxOf(fine, plan.poreKeep * 0.35f)
+      // Natural-skin floor (2026-12-28, mirrors SKIN_FS): no parameter combination may flatten
+      // the skin to a colour plate - the fine band keeps an unconditional texture floor.
+      fine = maxOf(fine, 0.18f)
       if (plan.wrinkle > 0f) {
         val wrx = maxOf(faceTexelX * 0.012f, 2f / width) * width
         val wry = maxOf(faceTexelY * 0.012f, 2f / height) * height
@@ -245,13 +252,14 @@ class SkinRetouchReference(
       var hg = (blurS[i][1] - blurL[i][1]) * mid + (src[i][1] - blurS[i][1]) * fine
       var hb = (blurS[i][2] - blurL[i][2]) * mid + (src[i][2] - blurS[i][2]) * fine
       if (plan.toneEven > 0f) {
+        // Natural-skin fix (2026-12-28, mirrors SKIN_FS): the HF chroma deviation is scaled
+        // DOWN toward the local chroma - which the LF layer (blurL) already carries exactly
+        // once - so the total skin chroma is never doubled (the solid-color flood).
         val w = clamp(plan.toneEven * 0.85f, 0f, 0.95f)
-        val localLuma = LUMA_R * blurL[i][0] + LUMA_G * blurL[i][1] + LUMA_B * blurL[i][2]
-        val lcr = blurL[i][0] - localLuma; val lcg = blurL[i][1] - localLuma; val lcb = blurL[i][2] - localLuma
         val hfLuma = LUMA_R * hr + LUMA_G * hg + LUMA_B * hb
-        hr = hfLuma + (hr - hfLuma) * (1f - w) + lcr * w
-        hg = hfLuma + (hg - hfLuma) * (1f - w) + lcg * w
-        hb = hfLuma + (hb - hfLuma) * (1f - w) + lcb * w
+        hr = hfLuma + (hr - hfLuma) * (1f - w)
+        hg = hfLuma + (hg - hfLuma) * (1f - w)
+        hb = hfLuma + (hb - hfLuma) * (1f - w)
       }
 
       var or_ = lr + hr; var og = lg + hg; var ob = lb + hb

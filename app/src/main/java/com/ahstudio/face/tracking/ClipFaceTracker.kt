@@ -19,7 +19,7 @@ import kotlinx.coroutines.runBlocking
 class ClipFaceTracker(
     private val context: Context,
     private val uriFor: (clipId: String) -> String?,
-    cfg: FaceTrackingConfig = FaceTrackingConfig(maxFaces = 3, useContours = false),
+    cfg: FaceTrackingConfig = FaceTrackingConfig(maxFaces = 4, useContours = false),
 ) : FaceWarpFaceSource {
 
     private val engine = FaceTrackingEngine(

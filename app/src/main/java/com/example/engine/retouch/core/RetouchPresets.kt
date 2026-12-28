@@ -398,6 +398,17 @@ object RetouchPresets {
       }
     }
     var fs = out.faceState(faceKey)
+    // Skin exclusivity (2026-12-28, 20-agent audit): a gallery SKIN preset and the SkinLook row
+    // are the SAME engine rendered from two state namespaces that used to ADD together in
+    // SkinRetouchEngine.buildForFace (manual + look clamped at 1.0) - gallery "smooth" (0.55)
+    // + look "Smooth Skin" (~0.70) reached full texture-wipe strength at defaults, one of the
+    // reported "solid painted surface" paths. The namespaces are now mutually exclusive:
+    // applying a gallery SKIN preset clears the look row. Painted brush strokes survive (they
+    // are orthogonal work - the same rule replaceSkinLook applies to looks).
+    val touchesSkin = config.values.keys.any { RetouchCatalog.toolOf(it)?.category == RetouchCategory.SKIN }
+    if (touchesSkin && (fs.skinLook != null || fs.skinAdjust.isNotEmpty())) {
+      fs = fs.copy(skinLook = null, skinAdjust = emptyMap())
+    }
     if (config.colors.isNotEmpty()) {
       val lips = config.colors.filterKeys { it == "lip_color" }
       val makeup = config.colors.filterKeys { RetouchCatalog.toolOf(it)?.category == RetouchCategory.MAKEUP }
@@ -471,6 +482,13 @@ object RetouchPresets {
     }
     var fs = out.faceState(faceKey)
     if (config.hairColor != null) fs = fs.copy(hair = fs.hair.copy(colorArgb = null))
+    // Skin exclusivity (reset half): resetting a gallery SKIN preset must not leave the
+    // SkinLook row rendering - the reset used to clear only the gallery keys while the active
+    // look kept rendering underneath ("preset reset but the effect is still on").
+    val touchesSkin = config.values.keys.any { RetouchCatalog.toolOf(it)?.category == RetouchCategory.SKIN }
+    if (touchesSkin && (fs.skinLook != null || fs.skinAdjust.isNotEmpty())) {
+      fs = fs.copy(skinLook = null, skinAdjust = emptyMap())
+    }
     return out.withFaceState(faceKey, fs)
   }
 }

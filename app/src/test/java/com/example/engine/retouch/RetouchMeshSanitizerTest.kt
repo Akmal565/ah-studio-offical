@@ -19,8 +19,18 @@ class RetouchMeshSanitizerTest {
   private fun mesh(
     vertices: FloatArray,
     bounds: FloatArray = floatArrayOf(0.2f, 0.2f, 0.8f, 0.8f),
+    labels: ((index: Int) -> Int)? = null,
   ) = RetouchFaceMesh(
-    faceKey = "face_1", meshTrackId = 1L, vertices = vertices, regionIds = IntArray(vertices.size / 3),
+    faceKey = "face_1", meshTrackId = 1L, vertices = vertices,
+    regionIds = IntArray(vertices.size / 3) { idx ->
+      // Default labels carry eye+mouth feature points so the fixture mirrors a REAL 468-point
+      // mesh (the degraded-label guard requires eye AND mouth labels to consider a mesh real).
+      labels?.invoke(idx) ?: when (idx % 3) {
+        0 -> RetouchFaceMesh.REGION_EYE
+        1 -> RetouchFaceMesh.REGION_MOUTH
+        else -> RetouchFaceMesh.REGION_FACE_BOUNDARY
+      }
+    },
     triangles = IntArray(0), bounds = bounds, confidence = 1f, timestampUs = 0L, isApproximate = false,
   )
 

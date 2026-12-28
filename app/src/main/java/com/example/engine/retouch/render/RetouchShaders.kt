@@ -110,8 +110,10 @@ object RetouchShaders {
     vec3 skinLookGrade(vec3 c, float skinW) {
       if (uLookAmount <= 0.001 || skinW <= 0.001) return c;
       vec3 g = c;
-      // Exposure in stops (-1..1 EV).
-      g *= exp2(clamp(uLookExposure, -1.0, 1.0));
+      // Exposure in stops (-1..1 EV), gated to 60% strength: the look grade sits ON TOP of the
+      // smoothing stack, and a full-strength EV shift over a uniformly-blended mask interior
+      // read as a flat veil on top of the tone grade (the "painted face" class).
+      g *= exp2(clamp(uLookExposure, -1.0, 1.0) * 0.6);
       // Contrast around mid-grey.
       g = mix(vec3(0.5), g, clamp(1.0 + uLookContrast * 0.85, 0.1, 2.0));
       // Saturation around the pixel's own luma.
@@ -185,6 +187,13 @@ object RetouchShaders {
       // never goes fully plastic, uPores raises the retained texture.
       float fine = max(mid, 1.0 - uSmooth * (1.0 - uPores * 0.65) * 0.55);
       fine = max(fine, uPores * 0.35);
+      // Natural-skin floor (2026-12-28, 20-agent audit): uSmooth can stack past 1.0 (manual
+      // slider + preset look are ADDED in SkinRetouchEngine.buildForFace, then multiplied by the
+      // Master Strength 0..2), which collapsed the fine band to uPores*0.35 - at uPores ~ 0 the
+      // output became the pure low-frequency blur: the exact "solid painted surface" the
+      // presets were reported to produce. The fine band now keeps an unconditional texture
+      // floor, so no parameter combination can flatten the skin to a colour plate.
+      fine = max(fine, 0.18);
       if (uWrinkle > 0.0) {
         // Directional (elongated) HF structures: sample the pore-scale blur at face-relative
         // offsets (>= 2 texels) and attenuate where the horizontal and vertical energies
@@ -217,10 +226,18 @@ object RetouchShaders {
       if (uToneEven > 0.0) {
         // Even tone: pull the recombined HF chroma toward the LOCAL skin chroma - color
         // blotches even out while the luminance texture (pores, shading) stays untouched.
-        vec3 localChroma = blurL - vec3(dot(blurL, LUMA));
+        // Natural-skin fix (2026-12-28, 20-agent audit, the BUG-A root cause): the previous
+        // form ADDED localChroma*w on top of hfRe while `lf` (blurL, above) ALREADY carries
+        // that same chroma - the recombined total skin chroma became (1+w) x the local
+        // chroma, a flat uniform saturation boost across the whole mask interior. Every
+        // shipped preset has toneEven > 0, so every preset flooded colour at its own w
+        // (tone_correction x1.45 at defaults). The LF layer already carries the local chroma
+        // exactly once, and the HF layer only ever carries the DEVIATION from it - so even
+        // tone must only scale that deviation DOWN by (1-w). At w=1 the pixel takes exactly
+        // the broad local skin chroma (blotch chroma removed once, never doubled).
         float w = clamp(uToneEven * 0.85, 0.0, 0.95);
         float hfLuma = dot(hfRe, LUMA);
-        hfRe = vec3(hfLuma) + (hfRe - vec3(hfLuma)) * (1.0 - w) + localChroma * w;
+        hfRe = vec3(hfLuma) + (hfRe - vec3(hfLuma)) * (1.0 - w);
       }
 
       vec3 outColor = lf + hfRe;

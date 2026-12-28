@@ -273,6 +273,13 @@ interface RetouchFaceSource {
 
   /** Fire-and-forget prefetch during the render loop. Must never block or throw. */
   fun requestAhead(clipId: String, timesUs: List<Long>) = Unit
+
+  /**
+   * Seek invalidation (2026-12-28, BUG-B fix): a scrub to a distant position must not serve the
+   * pre-seek nearest/lastSeen mesh - the mask used to sit at the OLD position for up to the
+   * hold window after a seek. Must never block or throw.
+   */
+  fun onSeek(clipId: String) = Unit
 }
 
 /**

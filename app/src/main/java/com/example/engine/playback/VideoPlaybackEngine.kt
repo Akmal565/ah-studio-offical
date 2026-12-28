@@ -2138,6 +2138,10 @@ class VideoPlaybackEngine(
     syncOverlayPlayers(target)
     syncAudioTrackPlayers(target)
     if (wasPlayingBeforeScrub) wasPlayingBeforeScrub = false
+    // Seek invalidation (2026-12-28, BUG-B mask-drift fix): the retouch mesh source must not
+    // serve the pre-scrub held mesh at the new position (the mask used to sit at the OLD spot
+    // for up to the hold window after a scrub ended).
+    findClipAt(target)?.id?.let { com.example.engine.retouch.detection.RetouchDetection.onSeek(it) }
   }
 
   fun seekTo(timelinePosMs: Long) {
@@ -2147,6 +2151,9 @@ class VideoPlaybackEngine(
     currentPosMs = bounded
     _currentPositionMs.value = bounded
     _activeClip.value = findClipAt(bounded)
+    // Seek invalidation (2026-12-28, BUG-B mask-drift fix): same contract as stopScrubbing -
+    // a jump to a distant position must never render the pre-seek held mesh.
+    findClipAt(bounded)?.id?.let { com.example.engine.retouch.detection.RetouchDetection.onSeek(it) }
     engineController.seekTo(bounded)
     syncOverlayPlayers(bounded)
     syncAudioTrackPlayers(bounded)

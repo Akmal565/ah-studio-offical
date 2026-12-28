@@ -425,6 +425,20 @@ class ClipMeshTracker(
     identity.reset(clipId)
   }
 
+  /**
+   * Seek invalidation (2026-12-28, BUG-B mask-drift fix): a scrub to a distant position used to
+   * serve the PRE-seek nearest/lastSeen mesh for up to the hold window, so the mask sat at the
+   * old position right after a seek. Clears the last-seen hold and any pending live request for
+   * the clip and re-seeds the identity slots. Exact per-timestamp cache entries stay - they are
+   * keyed by their own time and remain valid; the next frame at the new position either hits a
+   * cached bucket or kicks a fresh analysis (whose result is exact, never held).
+   */
+  fun onSeek(clipId: String) {
+    lastSeen.remove(clipId)
+    pendingLiveUs[clipId]?.set(Long.MIN_VALUE)
+    identity.reset(clipId)
+  }
+
   fun shutdown() {
     warmSignatures.clear()
     pendingLiveUs.clear()

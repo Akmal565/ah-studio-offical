@@ -108,6 +108,8 @@ class PreviewCompositor(
   private val composition = VideoCompositionEngine(context)
   private val gate = PreviewRenderGate()
   private val decoders = LinkedHashMap<String, HardwareVideoTextureSource>()
+  /** Last per-clip retouch prefetch kick (playback BUG-B fix); throttled to one kick per 120ms. */
+  private val retouchPrefetchAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
   // Last resolved source for each retained slot, including failed opens. A relink/reshow
   // must not inherit a previous source's retry count or blacklist. GL thread only.
   private val decoderUris = HashMap<String, String>()
@@ -375,6 +377,26 @@ class PreviewCompositor(
     // Don't swap a partially assembled stack while a newly shown still is decoding. Image
     // completion wakes the gate (also on failure); no seek or clock tick is needed.
     if (plan.imageUris.any { it !in imageTextures && requestedImages.contains(it) }) return false
+
+    // Playback prefetch (2026-12-28, BUG-B mask-drift fix): during playback the wall clock
+    // outruns the async mesh analysis, so the retouch stage was served nearest-holds up to
+    // 400ms old (the mask trailed the moving face the moment playback started). Kick the
+    // analysis pool for the NEXT few frames of the main clip - fire-and-forget, throttled per
+    // clip - so fresh meshes land before they are presented. The pool is latest-wins and
+    // lock-serialized; export keeps its own prewarm. Paused/scrubbed frames already get exact
+    // analyses and are unaffected.
+    plan.decodes.firstOrNull { it.role == PreviewFramePlan.Role.MAIN }?.let { mainReq ->
+      val nowMs = android.os.SystemClock.elapsedRealtime()
+      if (nowMs - (retouchPrefetchAtMs[mainReq.clip.id] ?: 0L) >= 120L) {
+        retouchPrefetchAtMs[mainReq.clip.id] = nowMs
+        val upcoming = (1L..6L).map { k ->
+          com.example.engine.retouch.mesh.ClipMeshLookup.quantizePreviewTimeUs(
+            mainReq.clip.timelineToSourceMs((pos + k * 33L).coerceAtLeast(0L)) * 1000L
+          )
+        }
+        com.example.engine.retouch.detection.RetouchDetection.requestAhead(mainReq.clip.id, upcoming)
+      }
+    }
 
     val decoded = HashMap<String, CompositionRenderGraph.ResolvedLayer>()
     for (req in plan.decodes) {

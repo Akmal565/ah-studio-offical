@@ -103,6 +103,33 @@ data class RetouchFaceState(
    */
   val skinAdjust: Map<String, Float> = emptyMap(),
 ) {
+  /**
+   * Serve-strength decay (2026-12-28, BUG-B mask-drift fix): during playback the retouch stage
+   * can be served a mesh from the nearest-hold window (analyzed for a moment up to the hold
+   * window away from the frame on screen). This returns a copy with every STRENGTH value scaled
+   * by [scale] so a lagging mask fades instead of sitting at full strength off the face.
+   * Identity/style fields (styles, colours, brush strokes) are NOT strengths and stay intact;
+   * scale >= 1 returns `this` untouched (the common paused/export path).
+   */
+  fun decayed(scale: Float): RetouchFaceState {
+    if (scale >= 0.999f) return this
+    fun Map<String, Float>.scaled() = if (isEmpty()) this else entries.associate { (k, v) -> k to v * scale }
+    return copy(
+      skin = skin.scaled(),
+      face = face.scaled(),
+      eyes = eyes.scaled(),
+      lips = lips.scaled(),
+      body = body.scaled(),
+      makeup = makeup.copy(intensities = makeup.intensities.scaled()),
+      hair = hair.copy(intensities = hair.intensities.scaled()),
+      lighting = lighting.copy(intensities = lighting.intensities.scaled()),
+      // The look's intensity override scales like every other strength; ABSENT keys keep the
+      // preset-recipe semantics for untouched knobs, so only an explicitly written intensity
+      // is scaled.
+      skinAdjust = skinAdjust.scaled(),
+    )
+  }
+
   fun isIdentity(): Boolean =
     skin.values.all { it == 0f } && face.values.all { it == 0f } &&
       eyes.values.all { it == 0f } && lips.values.all { it == 0f } && colors.isEmpty() &&

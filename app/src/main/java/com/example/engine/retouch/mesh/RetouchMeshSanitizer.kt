@@ -22,6 +22,16 @@ object RetouchMeshSanitizer {
    */
   const val MIN_EXTENT = 0.01f
 
+  /**
+   * Feature-subgroup guard (2026-12-28, 20-agent audit - BUG-A "solid painted colour" defect #4):
+   * a 468-point mesh whose EYE or MOUTH label set came back EMPTY is a degraded ML Kit output -
+   * the mask baker carves eye/brow/lip holes FROM those labels, so a mesh without them bakes a
+   * hole-less skin mask and every skin preset floods the whole face (eyes and lips included)
+   * with the preset colour. Such a mesh is rejected as unusable so the honest box-level
+   * fallback (which always carries anatomical feature rings) engages instead.
+   */
+  const val REQUIRE_FEATURE_LABELS = true
+
   /** A mesh is usable when its vertices span a real, non-inverted, non-collapsed region. */
   fun isUsable(mesh: RetouchFaceMesh): Boolean {
     if (mesh.vertexCount < 3) return false
@@ -33,14 +43,22 @@ object RetouchMeshSanitizer {
     // lost its points reports bounds from zeros - caught by the extent check above - but a
     // conversion that clamped everything into a line is caught here).
     var vl = Float.MAX_VALUE; var vt = Float.MAX_VALUE; var vr = -Float.MAX_VALUE; var vb = -Float.MAX_VALUE
+    var hasEye = false; var hasMouth = false
     for (i in 0 until mesh.vertexCount) {
       val x = mesh.vx(i); val y = mesh.vy(i)
       if (x < vl) vl = x
       if (y < vt) vt = y
       if (x > vr) vr = x
       if (y > vb) vb = y
+      when (mesh.regionOf(i)) {
+        RetouchFaceMesh.REGION_EYE -> hasEye = true
+        RetouchFaceMesh.REGION_MOUTH -> hasMouth = true
+      }
     }
-    return (vr - vl) >= MIN_EXTENT && (vb - vt) >= MIN_EXTENT
+    if ((vr - vl) < MIN_EXTENT || (vb - vt) < MIN_EXTENT) return false
+    // Degraded-label rejection (see [REQUIRE_FEATURE_LABELS]): the eye/mouth carve-outs cannot
+    // be built from this mesh, so it must not reach the mask baker as a "real" mesh.
+    return !REQUIRE_FEATURE_LABELS || (hasEye && hasMouth)
   }
 
   /** Filters a mesh list to usable meshes only (order preserved). */

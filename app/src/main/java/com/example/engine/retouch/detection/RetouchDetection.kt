@@ -145,6 +145,15 @@ object RetouchDetection {
     meshSource?.let { runCatching { it.requestAhead(clipId, timesUs) } }
     (boxSource ?: FaceWarpRegistry.faceSource)?.let { runCatching { it.requestAhead(clipId, timesUs) } }
   }
+
+  /**
+   * Seek invalidation (2026-12-28, BUG-B mask-drift fix): forwarded to the mesh source so a
+   * scrub never serves the pre-seek held mesh (the mask used to sit at the OLD position for up
+   * to the hold window after a seek). Never throws.
+   */
+  fun onSeek(clipId: String) {
+    meshSource?.let { runCatching { it.onSeek(clipId) } }
+  }
 }
 
 /** Named facades required by the retouch architecture (each delegates to [RetouchDetection]). */

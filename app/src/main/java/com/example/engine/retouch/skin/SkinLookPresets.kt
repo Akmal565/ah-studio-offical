@@ -329,7 +329,15 @@ object SkinLookPresets {
    */
   fun applyPreset(face: RetouchFaceState, id: String): RetouchFaceState {
     val preset = byId(id) ?: return face
-    return face.copy(skinLook = preset.id, skinAdjust = emptyMap())
+    // Skin exclusivity (2026-12-28, 20-agent audit): the look row also REPLACES gallery SKIN
+    // tool values - the two namespaces used to ADD together in SkinRetouchEngine.buildForFace
+    // (manual + look clamped at 1.0), so tapping a look on top of a gallery preset pushed
+    // uSmooth to the full texture-wipe ceiling ("solid painted surface"). Painted brush
+    // strokes survive (orthogonal work, same rule RetouchPresets.replaceSkinLook applies).
+    val keepBrush = face.skin.filterKeys { key ->
+      com.example.engine.retouch.core.RetouchCatalog.toolOf(key)?.needsBrush == true
+    }
+    return face.copy(skin = keepBrush, skinLook = preset.id, skinAdjust = emptyMap())
   }
 
   /** Clears the active skin look and its overrides (one commit in the caller). */

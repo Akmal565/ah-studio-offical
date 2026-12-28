@@ -40,6 +40,11 @@ object RetouchFrameProcessor {
     pose: com.example.engine.effects.BodyPose?,
     /** CLIP-LOCAL media time (speed/trim/reverse aware) - drives relight keyframe evaluation. */
     clipLocalMs: Long = 0L,
+    /**
+     * Strength scale for meshes served from the nearest-hold window (2026-12-28 BUG-B age
+     * decay; 1f = fresh/exact analysis - paused frames and export blocking are unaffected).
+     */
+    serveScale: Float = 1f,
   ): FrameRetouchPlan {
     if (!state.enabled || state.isIdentity()) {
       return FrameRetouchPlan(clipId, timelinePosMs, 1f, 0f, emptyList(), emptyList(), null)
@@ -72,11 +77,14 @@ object RetouchFrameProcessor {
     val allFacesState = state.faces[RetouchState.FACE_ALL]?.takeIf { !it.isIdentity() }
     val facePlans = ArrayList<FaceRetouchPlan>(meshes.size)
     for (mesh in ordered) {
-      val fs = state.faces[mesh.faceKey]
+      val bound = state.faces[mesh.faceKey]
         ?: state.faces[RetouchState.FACE_PRIMARY]?.takeIf { mesh === ordered.first() }
         ?: allFacesState
         ?: retouchPresetAlias(state, mesh, ordered)
         ?: continue
+      // Serve-strength decay (2026-12-28 BUG-B fix): scale every strength the bound face state
+      // carries so a lagging served mask renders faded instead of full-strength off-face.
+      val fs = if (serveScale < 0.999f) bound.decayed(serveScale) else bound
 
       val warpOps = ArrayList<com.ahstudio.face.deformation.WarpOp>(16)
       if (fs.face.values.any { it != 0f }) {

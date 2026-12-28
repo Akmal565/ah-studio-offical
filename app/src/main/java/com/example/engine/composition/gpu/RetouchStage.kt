@@ -219,7 +219,11 @@ class RetouchStage {
 
     // Advanced > Temporal Smooth: landmark/mask stabilization across frames. The EMA history is
     // per stage instance, so preview and export each stay deterministic in frame order.
-    val temporal = (state.advanced["temporal"] ?: 0f).coerceIn(0f, 1f)
+    // Default ON (2026-12-28, 20-agent audit): the smoothing stack used to default to OFF, so a
+    // fresh install rendered raw per-frame meshes - jitter that the detector-level smoother (now
+    // alive after the assignTrack units fix) plus this stage-level EMA are designed to absorb.
+    // An explicit Advanced slider value still wins.
+    val temporal = (state.advanced["temporal"] ?: RetouchConfig.DEFAULT_TEMPORAL).coerceIn(0f, 1f)
     val smoothedMeshes = com.example.engine.retouch.video.RetouchTemporalSmoother.smooth(
       meshes, temporal, sourceTimeUs, meshHistory, historyKeyPrefix = clip.id,
     )
@@ -238,6 +242,13 @@ class RetouchStage {
     val plan = RetouchFrameProcessor.buildPlan(
       clip.id, timelinePosMs, state, RetouchManager.get().registry, smoothedMeshes, pose,
       clipLocalMs,
+      // Serve-strength decay (2026-12-28 BUG-B fix): meshes served from the nearest-hold window
+      // are older than the frame being presented; their retouch strength decays with age so a
+      // lagging mask fades out instead of sitting visibly off the moving face. Exact/freshly
+      // analyzed meshes (paused frames, export blocking) are at scale 1 - no visual change.
+      serveScale = com.example.engine.retouch.video.RetouchServePolicy.strengthScale(
+        com.example.engine.retouch.video.RetouchServePolicy.meshAgeUs(sourceTimeUs, smoothedMeshes)
+      ),
     )
 
     // ---- EXPORT GUARD (plan-driven, NOT global) -------------------------------------------

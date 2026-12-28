@@ -20,21 +20,30 @@ import com.example.engine.retouch.video.SkinPlan
  */
 object SkinUniforms {
 
-  /** Float uniforms of the skin pass computed from the plan (texture/affine uniforms excluded). */
+  /**
+   * Float uniforms of the skin pass computed from the plan (texture/affine uniforms excluded).
+   *
+   * Natural-skin clamps (2026-12-28, 20-agent audit): master strength runs 0..2 and used to
+   * post-multiply the texture terms unclamped - uSmooth*2 annihilated the fine texture band
+   * (the "solid painted surface" bug), uPores*master > 1 turned the fine keep factor into an
+   * HF amplifier (>1 = halos), and uBlemish/uWrinkle/uDetail > 1 drove `mid *= 1-x` negative.
+   * Every strength-like uniform is therefore clamped to its shader-safe range after the master
+   * multiply; the shader additionally carries an unconditional fine-band floor of 0.18.
+   */
   fun floats(skin: SkinPlan, master: Float): List<Pair<String, Float>> = listOf(
-    "uSmooth" to skin.smooth * master,
-    "uBlemish" to skin.blemish * master,
-    "uAcne" to skin.acne * master,
-    "uPores" to skin.poreKeep * master,
-    "uWrinkle" to skin.wrinkle * master,
-    "uRestore" to skin.textureRestore * master,
+    "uSmooth" to (skin.smooth * master).coerceIn(0f, 0.92f),
+    "uBlemish" to (skin.blemish * master).coerceIn(0f, 1f),
+    "uAcne" to (skin.acne * master).coerceIn(0f, 1f),
+    "uPores" to (skin.poreKeep * master).coerceIn(0f, 1f),
+    "uWrinkle" to (skin.wrinkle * master).coerceIn(0f, 1f),
+    "uRestore" to (skin.textureRestore * master).coerceIn(0f, 1f),
     "uToneEven" to skin.toneEven * master,
-    "uDarkCircle" to skin.darkCircle * master,
+    "uDarkCircle" to (skin.darkCircle * master).coerceIn(0f, 1f),
     // Adaptive modulates HOW smoothing is shaped (texture-variance gate inside uSmooth's term);
     // it is a shaping parameter, not an effect strength, so it intentionally does not scale
     // with master: with master = 0 the smoothing term it shapes is 0 anyway.
     "uAdaptive" to skin.adaptive,
-    "uDetail" to skin.detail * master,
+    "uDetail" to (skin.detail * master).coerceIn(0f, 1f),
     "uLowFreq" to skin.lowFreq * master,
     "uHighFreq" to skin.highFreq * master,
     "uLocalized" to skin.localized * master,

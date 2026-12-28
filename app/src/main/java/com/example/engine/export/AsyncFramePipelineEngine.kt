@@ -2532,6 +2532,21 @@ class AsyncFramePipelineEngine(private val context: Context) {
             if (activeClip != null && !activeClip.isVideo && activeClip.uri.isNotBlank() && (imageTextures[activeClip.uri] ?: 0) == 0) {
               throw ExportPipelineException("Image '${activeClip.name}' could not be loaded for export.", retryable = false)
             }
+            // Same rule for visible OVERLAY images: a bitmap that never loaded used to drop the
+            // whole layer silently - the export wrote the frame without that overlay (and without
+            // its effects) while the preview showed it. Images are binary (loaded or not; there
+            // is no per-frame decode flakiness), so a missing overlay image is a hard, named
+            // failure exactly like the active image above - never a silent fallback.
+            val missingOverlayImage = layers.firstOrNull { layer ->
+              layer.role == CompositionRenderGraph.LayerRole.OVERLAY && !layer.clip.isVideo &&
+                layer.clip.uri.isNotBlank() && (imageTextures[layer.clip.uri] ?: 0) == 0
+            }
+            if (missingOverlayImage != null) {
+              throw ExportPipelineException(
+                "Overlay image '${missingOverlayImage.clip.name}' could not be loaded for export.",
+                retryable = false
+              )
+            }
             // Background removal on a STILL IMAGE is a clip-level asset. The export must not quietly
             // write the untouched picture (the "export does not match the preview" defect), so the
             // stored matte is resolved before the first frame and its absence is a named failure.

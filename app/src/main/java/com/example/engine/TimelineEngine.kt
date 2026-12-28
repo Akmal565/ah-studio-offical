@@ -1770,6 +1770,9 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val newEffect = _timeline.value.effectClips.toMutableList()
     val newShape = _timeline.value.shapeClips.toMutableList()
     val newSelected = mutableSetOf<String>()
+    // Duplicated media clip -> (new clip id, start-offset shift), consumed below to carry the
+    // host's committed effect clips onto each duplicate.
+    val duplicatedMedia = mutableMapOf<String, Pair<String, Long>>()
 
     if (!isTrackLocked(TrackType.MAIN_VIDEO)) {
       _timeline.value.videoClips.filter { it.id in targets }.forEach { clip ->
@@ -1793,6 +1796,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         )
         newVideo.add(copy)
         newSelected.add(copy.id)
+        duplicatedMedia[clip.id] = newId to clip.durationMs
       }
     }
     if (!isTrackLocked(TrackType.OVERLAY)) {
@@ -1805,6 +1809,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         )
         newOverlay.add(copy)
         newSelected.add(copy.id)
+        duplicatedMedia[clip.id] = newId to clip.durationMs
       }
     }
     if (!isTrackLocked(TrackType.AUDIO)) {
@@ -1835,11 +1840,43 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     }
     if (!isTrackLocked(TrackType.EFFECT)) {
       _timeline.value.effectClips.filter { it.id in targets }.forEach { clip ->
-        val copy = clip.copy(id = UUID.randomUUID().toString(), timelineStartMs = clip.timelineStartMs + clip.durationMs)
+        // When the effect row's HOST was duplicated in the same operation, the row copy rides to
+        // the duplicate; otherwise it keeps targeting its original host (an effect-row duplicate
+        // means "one more of this effect on the same target"). Without the retarget, a
+        // multi-select of a clip AND its effect row would double the effect on the original host
+        // (the row copy) AND on the duplicate (the carry block below).
+        val newHostId = clip.targetClipId?.let { duplicatedMedia[it]?.first }
+        val copy = clip.copy(
+          id = UUID.randomUUID().toString(),
+          timelineStartMs = clip.timelineStartMs + clip.durationMs,
+          targetClipId = newHostId ?: clip.targetClipId
+        )
         newEffect.add(copy)
         newSelected.add(copy.id)
       }
     }
+    // Duplicated media clips must CARRY their per-clip effects: EffectClips attach to their host
+    // by targetClipId, so a duplicate used to render without its committed Video/Photo effect
+    // while the original kept it. Copy each host's effect clips onto its duplicate (new id,
+    // retargeted host, window shifted by the duplicate's start offset - body effects keep their
+    // clip-relative window).
+    if (!isTrackLocked(TrackType.EFFECT) && duplicatedMedia.isNotEmpty()) {
+      _timeline.value.effectClips.forEach { effect ->
+        // An effect ROW that was explicitly duplicated above already rode to its new host -
+        // carrying it again would put two copies on the duplicate.
+        if (effect.id in targets) return@forEach
+        val host = effect.targetClipId?.let { duplicatedMedia[it] } ?: return@forEach
+        val (newHostId, startShiftMs) = host
+        newEffect.add(
+          effect.copy(
+            id = UUID.randomUUID().toString(),
+            targetClipId = newHostId,
+            timelineStartMs = effect.timelineStartMs + startShiftMs
+          )
+        )
+      }
+    }
+
     // TL-02: shapes duplicate like every other clip type (timing, transform, color, opacity and
     // keyframes are carried by the data-class copy).
     if (!isTrackLocked(TrackType.SHAPE)) {
@@ -1888,7 +1925,21 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         val copy = clip.copy(id = UUID.randomUUID().toString(), timelineStartMs = clip.timelineStartMs + clip.durationMs)
         val list = _timeline.value.videoClips.toMutableList()
         list.add(copy)
-        _timeline.value = CompoundClipOps.rebindCopiedShells(_timeline.value.copy(videoClips = list))
+        // Carry the host's effect clips onto the duplicate (same rule as duplicateClips), so a
+        // single-clip duplicate keeps its committed Video/Photo effects too.
+        val effectClips = if (isTrackLocked(TrackType.EFFECT)) _timeline.value.effectClips else {
+          _timeline.value.effectClips + _timeline.value.effectClips.mapNotNull { effect ->
+            if (effect.targetClipId != clip.id) return@mapNotNull null
+            effect.copy(
+              id = UUID.randomUUID().toString(),
+              targetClipId = copy.id,
+              timelineStartMs = effect.timelineStartMs + clip.durationMs
+            )
+          }
+        }
+        _timeline.value = CompoundClipOps.rebindCopiedShells(
+          _timeline.value.copy(videoClips = list, effectClips = effectClips)
+        )
         selectElement(SelectedTrackElement.Video(copy.id))
         return true
       }
@@ -1898,7 +1949,20 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         val copy = clip.copy(id = UUID.randomUUID().toString(), timelineStartMs = clip.timelineStartMs + clip.durationMs)
         val list = _timeline.value.overlayClips.toMutableList()
         list.add(copy)
-        _timeline.value = CompoundClipOps.rebindCopiedShells(_timeline.value.copy(overlayClips = list))
+        // Carry the host's effect clips onto the duplicate (same rule as duplicateClips).
+        val effectClips = if (isTrackLocked(TrackType.EFFECT)) _timeline.value.effectClips else {
+          _timeline.value.effectClips + _timeline.value.effectClips.mapNotNull { effect ->
+            if (effect.targetClipId != clip.id) return@mapNotNull null
+            effect.copy(
+              id = UUID.randomUUID().toString(),
+              targetClipId = copy.id,
+              timelineStartMs = effect.timelineStartMs + clip.durationMs
+            )
+          }
+        }
+        _timeline.value = CompoundClipOps.rebindCopiedShells(
+          _timeline.value.copy(overlayClips = list, effectClips = effectClips)
+        )
         selectElement(SelectedTrackElement.Overlay(copy.id))
         return true
       }

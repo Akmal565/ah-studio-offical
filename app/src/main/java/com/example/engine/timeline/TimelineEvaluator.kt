@@ -182,7 +182,15 @@ class TimelineEvaluator {
     val baseMatrix = ColorFilterGenerator.createCombinedMatrix(activeClip.effectiveAdjustments(timeline), FilterSettings(), activeClip?.filter)
     val colorMatrix = ColorMatrix(baseMatrix)
     if (activeEffects.isNotEmpty()) {
-      val effectMat = VideoEffectRenderer.calculateEffectColorMatrix(activeEffects.map { it.clip }, posMs)
+      // This colour filter paints the MAIN bitmap on the canvas fallback path. Only the effects
+      // aimed at the whole frame (no target) or at the active main clip belong here: an effect
+      // committed on an OVERLAY used to be concatenated into the main picture's filter too,
+      // bleeding the overlay's look across the base layer. Overlays receive their own matrix in
+      // VideoCompositionEngine.drawOverlay (canvas) / GpuCompositionRenderer (GPU path).
+      val mainScopedClips = com.example.engine.composition.EffectTargetScoping
+        .compositeWide(activeEffects, activeClip?.id)
+        .map { it.clip }
+      val effectMat = VideoEffectRenderer.calculateEffectColorMatrix(mainScopedClips, posMs)
       if (effectMat != null) {
         colorMatrix.postConcat(effectMat)
       }

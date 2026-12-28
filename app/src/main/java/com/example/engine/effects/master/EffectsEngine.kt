@@ -282,10 +282,15 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
         Log.i(TAG, "EffectClip window repaired on re-commit: clip=${clipId.take(8)} " +
           "old=${sameType.timelineStartMs}..${sameType.timelineStartMs + sameType.durationMs}ms " +
           "new=$startMs..${startMs + durationMs}ms")
+        // Undoable: a re-commit that repairs the window (and rewrites intensity/colour) is an
+        // explicit user edit and must undo like every other edit. updateEffectClip itself does
+        // not record history (see TimelineEngine.updateEffectClip) - the commit transaction does.
+        timelineEngine.recordHistory()
         timelineEngine.updateEffectClip(
           sameType.copy(timelineStartMs = startMs, durationMs = durationMs, intensity = intensity, colorArgb = colorArgb)
         )
       } else if (sameType.intensity != intensity || sameType.colorArgb != colorArgb) {
+        timelineEngine.recordHistory()
         timelineEngine.updateEffectClip(sameType.copy(intensity = intensity, colorArgb = colorArgb))
       }
       existing.filter { it.id != sameType.id }.forEach { stale ->

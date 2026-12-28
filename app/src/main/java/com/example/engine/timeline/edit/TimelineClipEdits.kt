@@ -188,7 +188,14 @@ object TimelineClipEdits {
     val newAudio = if (!isTrackLocked(timeline, TrackType.AUDIO)) timeline.audioClips.filterNot { it.id in clipIds } else timeline.audioClips
     val newText = if (!isTrackLocked(timeline, TrackType.TEXT)) timeline.textClips.filterNot { it.id in clipIds } else timeline.textClips
     val newSticker = if (!isTrackLocked(timeline, TrackType.STICKER)) timeline.stickerClips.filterNot { it.id in clipIds } else timeline.stickerClips
-    val newEffect = if (!isTrackLocked(timeline, TrackType.EFFECT)) timeline.effectClips.filterNot { it.id in clipIds } else timeline.effectClips
+    // Deleting a clip must also delete the EffectClips TARGETED at it: an orphaned EffectClip has
+    // no renderable host, silently persists in saved projects forever, and targets nothing. The
+    // effect's own id stays part of the filter (a selected effect row still deletes directly).
+    val newEffect = if (!isTrackLocked(timeline, TrackType.EFFECT)) {
+      timeline.effectClips.filterNot { effect ->
+        effect.id in clipIds || (effect.targetClipId?.let { it in clipIds } == true)
+      }
+    } else timeline.effectClips
     // TL-02: shape clips must delete like every other clip type. Shapes carry their own per-clip
     // lock flag (ShapeClip.isLocked) instead of a track-settings lock, so an individually locked
     // shape stays put while unlocked selected shapes are removed.
@@ -269,7 +276,12 @@ object TimelineClipEdits {
       timeline.effectClips, isTrackLocked(timeline, TrackType.EFFECT),
       { it.id }, { it.timelineStartMs }, { it.durationMs },
       { c, start -> c.copy(timelineStartMs = start) }, { it.timelineStartMs }
-    )
+    ).let { effects ->
+      // Same orphan rule as normalDelete: an EffectClip whose host clip was ripple-deleted has
+      // no renderable target and must not survive the edit.
+      if (isTrackLocked(timeline, TrackType.EFFECT)) effects
+      else effects.filterNot { effect -> effect.targetClipId?.let { it in clipIds } == true }
+    }
     // TL-02: shape clips participate in ripple-delete like every other track; a locked shape
     // track keeps its clips anchored.
     val newShape = rippleList(

@@ -21,7 +21,7 @@ import com.example.engine.composition.ChromaKeyResolver
 import com.example.engine.composition.CompositionLookResolver
 import com.example.engine.composition.CompositionRenderGraph
 import com.example.engine.composition.VideoCompositionEngine
-import com.example.engine.effects.master.MasterEffectRegistry
+import com.example.engine.effects.master.VideoEffectsDraftRegistry
 import com.example.engine.composition.gpu.ChromaBackgroundFrame
 import com.example.engine.composition.gpu.EglCore
 import com.example.engine.composition.gpu.GpuCompositionRenderer
@@ -574,57 +574,19 @@ class PreviewCompositor(
   }
 
   /**
-   * Merges the Effects panel's UNCOMMITTED Video/Photo effect draft into [frame] as a synthetic
-   * [com.example.domain.model.EffectClip] targeting the active clip, so the ordinary effect
-   * pipeline renders the tap-preview. The synthetic clip spans the host clip's full window with
-   * the drafted intensity/colour, and `timeInEffectMs` follows the real timeline position so
-   * animated shaders advance exactly like a committed effect would during playback.
+   * Merges the Effects panel's UNCOMMITTED Video/Photo effect draft into [frame] so the ordinary
+   * effect pipeline renders the tap-preview. The rule lives in [VideoEffectDraftMerge] (pure,
+   * unit-tested); this call site supplies the real draft-registry lookups. Export never reaches
+   * this merge (blocking consumers get no draft), so drafts never reach export.
    */
   private fun mergeVideoEffectDraft(
     frame: com.example.engine.composition.ComposedFrame
-  ): com.example.engine.composition.ComposedFrame {
-    val clip = frame.activeClip ?: return frame
-    // None TAP-PREVIEW suppression (Video/Photo): while the panel's None card is active, the
-    // COMMITTED same-category effect stops rendering in the preview so the user sees the
-    // ORIGINAL video immediately — not "nothing happened" until the checkmark commits.
-    val suppressed = com.example.engine.effects.master.VideoEffectsDraftRegistry
-      .suppressedCategoryFor(clip.id)
-    if (suppressed != null) {
-      val kept = frame.activeEffects.filterNot {
-        MasterEffectRegistry.categoryForType(it.effectType) == suppressed
-      }
-      return if (kept.size != frame.activeEffects.size) frame.copy(activeEffects = kept) else frame
-    }
-    val draft = com.example.engine.effects.master.VideoEffectsDraftRegistry.draftFor(clip.id, blocking = false)
-      ?: return frame
-    val effectType = draft.definition.effectType ?: return frame
-    val synthetic = com.example.domain.model.EffectClip(
-      id = "draft_${draft.definition.id}",
-      effectType = effectType,
-      timelineStartMs = clip.timelineStartMs,
-      durationMs = clip.durationMs.coerceAtLeast(1L),
-      intensity = draft.intensity.coerceIn(0f, 1f),
-      customName = draft.definition.displayName,
-      effectCategory = draft.definition.category.name,
-      targetClipId = clip.id,
-      colorArgb = draft.colorArgb
+  ): com.example.engine.composition.ComposedFrame =
+    VideoEffectDraftMerge.merge(
+      frame,
+      draftFor = { id -> VideoEffectsDraftRegistry.draftFor(id, blocking = false) },
+      suppressedFor = { id -> VideoEffectsDraftRegistry.suppressedCategoryFor(id) }
     )
-    val relTime = (frame.timelinePosMs - clip.timelineStartMs).coerceAtLeast(0L)
-    val draftEffect = com.example.engine.composition.ComposedEffect(
-      clip = synthetic,
-      effectType = effectType,
-      intensity = draft.intensity.coerceIn(0f, 1f),
-      timeInEffectMs = relTime,
-      progress = (relTime.toFloat() / clip.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
-    )
-    // The draft REPLACES the same-category committed effect while previewing (the panel tapped a
-    // different preset than the committed one), exactly like the body draft does for masks.
-    val kept = frame.activeEffects.filterNot {
-      it.clip.id != synthetic.id &&
-        MasterEffectRegistry.categoryForType(it.effectType) == draft.definition.category
-    }
-    return frame.copy(activeEffects = kept + draftEffect)
-  }
 
   /** GL-thread only: true while [id] is inside its bounded blacklist window (see [undecodable]). */
   private fun isBlacklisted(id: String): Boolean {

@@ -24,8 +24,8 @@ while IFS= read -r cls; do
 done < "$PATTERN_FILE"
 echo "chunk $CHUNK: classes $((START + 1))..$END of $TOTAL ($(wc -l < "$PATTERN_FILE") patterns)"
 
-export JAVA_HOME=/home/z/my-project/toolchain/jdk21
-export ANDROID_HOME=/home/z/my-project/toolchain/android-sdk
+export JAVA_HOME=/home/z/jdk21
+export ANDROID_HOME=/home/z/android-sdk
 cd /home/z/my-project
 
 ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache --no-build-cache \

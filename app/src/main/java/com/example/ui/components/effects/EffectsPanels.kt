@@ -291,7 +291,11 @@ fun EffectsLibraryPanel(
       // BODY falls back to the timeline's first video clip when nothing is selected: the cards
       // must preview on the user's OWN uploaded footage (the reference frames only apply when
       // the clip has no decodable frame), not on a bundled generic picture.
-      MasterEffectCategory.BODY -> viewModel.getSelectedVideoClip()
+      // BODY targets a VIDEO clip: honour an overlay-VIDEO selection (the Effects panel's shared
+      // resolver returns overlays too), then fall back to the main track's own video clips.
+      // getSelectedVideoClip() alone searched main-track clips only, so with a video overlay
+      // selected, BODY previews and committed onto an unrelated main clip instead.
+      MasterEffectCategory.BODY -> viewModel.targetClipForEffects()?.takeIf { it.isVideo }
         ?: timeline.videoClips.firstOrNull { it.isVideo }
       MasterEffectCategory.AI -> viewModel.getSelectedCutoutClip()
     }

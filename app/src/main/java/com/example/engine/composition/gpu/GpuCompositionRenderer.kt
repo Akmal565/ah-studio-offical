@@ -369,6 +369,8 @@ class GpuCompositionRenderer(private val context: Context) {
   private val fboTransitionB = GlFramebuffer()
   private val shaderTransitions = ShaderTransitionCompositor()
   private val fboOverlayMap = mutableMapOf<String, GlFramebuffer>()
+  /** Per-overlay FBO PAIR for the clip-targeted post-process effect ping-pong (applyLayerEffectStack). */
+  private val fboOverlayFxMap = mutableMapOf<String, GlFramebuffer>()
   private val fboA = GlFramebuffer()
   private val fboB = GlFramebuffer()
 
@@ -526,6 +528,8 @@ class GpuCompositionRenderer(private val context: Context) {
 
   /** Effect types whose failed post-process pass already logged its identity fallback (no per-frame spam). */
   private val loggedEffectPassFailures = HashSet<String>()
+  /** One-shot diagnostics for the PER-LAYER effect passes (separate key space from the composite pass). */
+  private val loggedLayerEffectFailures = HashSet<String>()
 
   /**
    * Targeted GL error check for one draw call. When the draw raised an error it records WHERE the
@@ -1059,10 +1063,25 @@ class GpuCompositionRenderer(private val context: Context) {
           fallbackFilter = timelineFilter
         )
 
+        // UNIVERSAL EFFECTS (8-agent audit): post-process shader effects committed or drafted on
+        // THIS overlay (video or image) now repaint the overlay's own texture instead of the
+        // whole composite. The pass runs in texture space BEFORE the tracked stages, so the
+        // existing transform/opacity/blend of the NativeLayer keeps carrying placement, scaling,
+        // rotation and transparency untouched, and the effect can never leak into the main video.
+        val ovLayerFxTex = applyLayerEffectStack(
+          clipId = overlay.clip.id,
+          effects = com.example.engine.composition.EffectTargetScoping
+            .targetedAt(frame.activeEffects, overlay.clip.id)
+            .filter { isPostProcessShaderEffect(it.effectType) },
+          srcTexId = ovRawTexId,
+          viewportWidth = viewportWidth,
+          viewportHeight = viewportHeight,
+        )
+
         val ovFxTex = applyTrackedEffects(
           clip = overlay.clip,
           frame = frame,
-          srcTex = ovRawTexId,
+          srcTex = ovLayerFxTex,
           width = viewportWidth,
           height = viewportHeight,
           timelinePosMs = frame.timelinePosMs,
@@ -1080,8 +1099,20 @@ class GpuCompositionRenderer(private val context: Context) {
         // The overlay's draw matrix, evaluated ONCE per frame: the layer is drawn with it and the
         // clip-level matte is resampled through it, so the silhouette can never disagree with the
         // pixels it cuts.
+        // Motion-transform effects (SHAKE/ZOOM/SPIN/...) targeted at this overlay: the main clip
+        // applies its motion inside processMainVideoTo2D, but overlays never received any, so a
+        // motion effect committed on an overlay did nothing. Computed from the overlay-TARGETED
+        // effect clips only - project-wide and main-targeted motion keep moving only the main
+        // clip, exactly as before - and folded into the draw matrix so the placement, the crop
+        // matte and the silhouette all follow the motion.
+        val ovMotion = VideoEffectRenderer.calculateMotionTransform(
+          frame.activeEffects
+            .filter { it.clip.targetClipId == overlay.clip.id }
+            .map { it.clip },
+          frame.timelinePosMs
+        )
         val ovDraw = overlayDrawMatrix(
-          overlay, isOvOes, viewportWidth, viewportHeight, includeCropDrafts
+          overlay, isOvOes, viewportWidth, viewportHeight, includeCropDrafts, ovMotion
         )
         val ovMatrix = ovDraw.matrix
         val ovPlacement = ovDraw.placement
@@ -1299,7 +1330,15 @@ class GpuCompositionRenderer(private val context: Context) {
     }
 
     // 6. Render via Native C++ OpenGL ES 3.0 Engine or Kotlin OpenGL ES Fallback Compositor
-    val postProcessEffects = frame.activeEffects.filter { isPostProcessShaderEffect(it.effectType) }
+    // UNIVERSAL TARGETING (8-agent audit): the composite-wide post-process pass draws ONLY the
+    // effects aimed at the whole frame - project-wide adjustment layers (no target) and the
+    // active main clip's own effects (their historic composite-level behaviour is unchanged).
+    // An effect committed or drafted on an OVERLAY must never repaint the composed frame here:
+    // it would bleed over the main video and every other layer. Those run per-layer below
+    // (applyLayerEffectStack) on the overlay's own texture, video or image alike.
+    val postProcessEffects = com.example.engine.composition.EffectTargetScoping
+      .compositeWide(frame.activeEffects, frame.activeClip?.id)
+      .filter { isPostProcessShaderEffect(it.effectType) }
     val hasPostProcess = postProcessEffects.isNotEmpty()
     // GATE HOLE CLOSED (8-agent audit): a main VIDEO clip whose texture never arrived this frame
     // (decoder-budget eviction, the undecodable blacklist, a decode that raced the plan) used to
@@ -1309,9 +1348,9 @@ class GpuCompositionRenderer(private val context: Context) {
     // without it the frame has no picture and must be reported as such (preview refuses to
     // present it; the export's black-frame guard counts it as content-free).
     val mainInputMissing = !mainPassFailed && shaderTransitionTexId == 0 &&
-      mainTextureId <= 0 && frame.activeClip?.isVideo == true
+      mainTextureId <= 0 && frame.activeClip != null
     if (mainInputMissing && mainInputMissingLogged.compareAndSet(false, true)) {
-      Log.w(TAG, "Main video clip ${frame.activeClip?.id} contributed no texture; reporting the " +
+      Log.w(TAG, "Main clip ${frame.activeClip?.id} (video or still image) contributed no texture; reporting the " +
         "frame as picture-less instead of presenting canvas/overlay-only output")
     }
     val drawableLayers = nativeLayers.count {
@@ -2637,7 +2676,8 @@ class GpuCompositionRenderer(private val context: Context) {
     isOes: Boolean,
     viewportWidth: Int,
     viewportHeight: Int,
-    includeCropDrafts: Boolean
+    includeCropDrafts: Boolean,
+    motion: VideoEffectRenderer.EffectMotionTransform? = null
   ): OverlayDrawTransform {
     val clip = overlay.clip
     val naturalRot = if (isOes) clip.naturalRotation else 0
@@ -2722,6 +2762,34 @@ class GpuCompositionRenderer(private val context: Context) {
         com.example.engine.gpu3d.Perspective3D.apply3D(
           matrix, overlay.rotationX, overlay.rotationY, overlay.depthZ, overlay.perspective
         )
+      }
+      // Motion-transform effects targeted at this overlay (SHAKE/ZOOM/SPIN/...): composed around
+      // the overlay's OWN centre (tx, ty in NDC) so the layer spins/zooms/shakes in place
+      // instead of orbiting the frame centre. Folded into BOTH buildMatrix evaluations so the
+      // drawn quad, the crop clip-frame inverse and the clip-level matte never disagree. The
+      // op order mirrors the main clip's motion block in processMainVideoTo2D.
+      if (motion != null &&
+        (motion.scaleX != 1f || motion.scaleY != 1f || motion.rotation != 0f ||
+          motion.translationX != 0f || motion.translationY != 0f)
+      ) {
+        val motionM = FloatArray(16)
+        Matrix.setIdentityM(motionM, 0)
+        Matrix.scaleM(motionM, 0, motion.scaleX, motion.scaleY, 1f)
+        Matrix.rotateM(motionM, 0, -motion.rotation, 0f, 0f, 1f)
+        Matrix.translateM(motionM, 0, motion.translationX * 2f, -motion.translationY * 2f, 0f)
+        val toCenter = FloatArray(16)
+        Matrix.setIdentityM(toCenter, 0)
+        Matrix.translateM(toCenter, 0, tx, ty, 0f)
+        val fromCenter = FloatArray(16)
+        Matrix.setIdentityM(fromCenter, 0)
+        Matrix.translateM(fromCenter, 0, -tx, -ty, 0f)
+        val a = FloatArray(16)
+        Matrix.multiplyMM(a, 0, toCenter, 0, motionM, 0)
+        val aroundCenter = FloatArray(16)
+        Matrix.multiplyMM(aroundCenter, 0, a, 0, fromCenter, 0)
+        val withMotion = FloatArray(16)
+        Matrix.multiplyMM(withMotion, 0, aroundCenter, 0, matrix, 0)
+        System.arraycopy(withMotion, 0, matrix, 0, 16)
       }
       return matrix
     }
@@ -3121,7 +3189,10 @@ class GpuCompositionRenderer(private val context: Context) {
     val timeStep = (frame.timelinePosMs / 33L).toInt()
     var hash = timeStep xor viewportWidth xor (viewportHeight shl 16)
     for (eff in overlayEffects) {
-      hash = hash xor eff.clip.id.hashCode() xor eff.effectType.hashCode() xor (eff.intensity * 1000f).toInt()
+      // colorArgb drives the output of several procedural presets (colour pickers); leaving it
+      // out of the signature reused the previous colour's canvas for one cache generation.
+      hash = hash xor eff.clip.id.hashCode() xor eff.effectType.hashCode() xor
+        (eff.intensity * 1000f).toInt() xor (eff.clip.colorArgb?.toInt() ?: 0)
     }
     // Pose draws change with the DETECTED landmarks (not just the timeline step): a paused frame
     // whose tracking just landed must repaint the canvas, so the signature includes the joints.
@@ -3248,6 +3319,14 @@ class GpuCompositionRenderer(private val context: Context) {
     while (fboOverlayMap.size > MAX_OVERLAY_FBO_POOL) {
       val eldestId = fboOverlayMap.keys.firstOrNull() ?: break
       fboOverlayMap.remove(eldestId)?.release()
+    }
+    // Same cap for the per-layer effect ping-pong pair (2 FBOs per effected overlay, full-viewport
+    // RGBA each). Entries are only created for overlays with an ACTIVE effect stack, but the map
+    // still grows across a long session with many effected overlays - bound it like the sibling
+    // pool above (eldest eviction, same hazard class that pool already lives with).
+    while (fboOverlayFxMap.size > MAX_OVERLAY_FBO_POOL) {
+      val eldestId = fboOverlayFxMap.keys.firstOrNull() ?: break
+      fboOverlayFxMap.remove(eldestId)?.release()
     }
   }
 
@@ -3603,6 +3682,7 @@ class GpuCompositionRenderer(private val context: Context) {
     textScratchBitmap?.recycle()
     textScratchBitmap = null
     fboOverlayMap.clear()
+    fboOverlayFxMap.clear()
     // The canvas texture is GL state: on context loss the name is dead and must be re-created, and
     // forcing the colour key to MIN_VALUE makes the next frame re-upload instead of trusting a
     // handle that no longer exists.
@@ -3647,6 +3727,11 @@ class GpuCompositionRenderer(private val context: Context) {
       fbo.release()
     }
     fboOverlayMap.clear()
+
+    for (fbo in fboOverlayFxMap.values) {
+      fbo.release()
+    }
+    fboOverlayFxMap.clear()
 
     val texturesToDelete = mutableListOf<Int>()
     for (s in shapeTextureCache.values) texturesToDelete.add(s.texId)
@@ -3853,6 +3938,66 @@ class GpuCompositionRenderer(private val context: Context) {
   }
 
   /**
+   * Applies the POST-PROCESS effect stack that targets ONE clip to that clip's own texture, so a
+   * Video/Photo effect committed (or drafted) on an image or an overlay renders on that layer
+   * only - the same shader programs, uniforms and failure contract the composite-wide pass uses.
+   *
+   * The pass ping-pongs between the clip's own two FBOs (never fboA/fboB - the composite-wide
+   * pass claims those later in the same frame). THE BLACK-FRAME RULE, per-layer: the output FBO
+   * is cleared to TRANSPARENT black before the draw (the layer may be a PNG), and a draw that
+   * fails must not hand back that cleared texture - the previous (un-effected) layer texture is
+   * kept instead and the failure is logged, exactly like the composite pass keeps the composed
+   * frame when one of its effect draws fails.
+   */
+  private fun applyLayerEffectStack(
+    clipId: String,
+    effects: List<com.example.engine.composition.ComposedEffect>,
+    srcTexId: Int,
+    viewportWidth: Int,
+    viewportHeight: Int
+  ): Int {
+    if (effects.isEmpty() || srcTexId <= 0 || programEffect == 0) return srcTexId
+    var currentInput = srcTexId
+    GLES20.glDisable(GLES20.GL_BLEND)
+    for (effect in effects) {
+      val ping = fboOverlayFxMap.getOrPut("$clipId\u0000fx0") { GlFramebuffer() }
+      val pong = fboOverlayFxMap.getOrPut("$clipId\u0000fx1") { GlFramebuffer() }
+      // Never draw into the texture the pass reads (GL feedback loop, undefined output): the
+      // input is either the overlay's processOverlayVideoTo2D texture (fboOverlayMap) or the
+      // OTHER member of this pair, so one advance always lands on a different texture.
+      val outputFbo = if (currentInput == ping.getTextureId()) pong else ping
+      outputFbo.setup(viewportWidth, viewportHeight)
+      outputFbo.bind()
+      GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
+      GLES20.glClearColor(0.0f, 0.0f, 0.0f, 0.0f)
+      GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+      GLES20.glDisable(GLES20.GL_BLEND)
+      val drewEffect = applyEffect(
+        effectType = effect.effectType,
+        intensity = effect.intensity,
+        timeSec = effect.timeInEffectMs / 1000f,
+        inputTexId = currentInput,
+        viewportWidth = viewportWidth,
+        viewportHeight = viewportHeight
+      )
+      outputFbo.unbind()
+      if (drewEffect) {
+        currentInput = outputFbo.getTextureId()
+      } else {
+        val detail = "layer effect ${effect.effectType} on clip $clipId drew nothing (programEffect=${
+          if (programEffect != 0) "linked" else "MISSING"
+        }, glDetail=${frameGlErrorDetail ?: "none"})"
+        if (loggedLayerEffectFailures.add(effect.effectType.name)) {
+          Log.e(TAG, "$detail - keeping the un-effected layer instead of a cleared one")
+        }
+        // currentInput stays on the last good texture: a failed draw leaves its output FBO with
+        // cleared content that must never be adopted as the layer.
+      }
+    }
+    return currentInput
+  }
+
+  /**
    * Runs one post-process shader effect over [inputTexId] into the CURRENTLY BOUND framebuffer.
    *
    * Returns TRUE when the effect quad was actually drawn (the program exists and the draw raised
@@ -3952,5 +4097,9 @@ class GpuCompositionRenderer(private val context: Context) {
       fbo.release()
     }
     fboOverlayMap.clear()
+    for ((_, fbo) in fboOverlayFxMap) {
+      fbo.release()
+    }
+    fboOverlayFxMap.clear()
   }
 }

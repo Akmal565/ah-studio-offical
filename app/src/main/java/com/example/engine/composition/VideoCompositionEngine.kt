@@ -227,9 +227,17 @@ class VideoCompositionEngine(private val context: Context) {
           matrix.postTranslate(canvasWidth / 2f, canvasHeight / 2f)
         }
 
-        // Apply accumulated camera motion from active effects (Shake, Zoom, Skater Zoom, Vertigo Dolly, Spin, Mirror)
+        // Apply accumulated camera motion from active effects (Shake, Zoom, Skater Zoom, Vertigo Dolly, Spin, Mirror).
+        // Same universal targeting rule as the GPU path: only the composite-wide set (no target +
+        // the active main clip) moves the MAIN bitmap — an overlay-targeted motion effect moves
+        // its own overlay (the GPU renderer), never the base picture.
         if (frame.activeEffects.isNotEmpty()) {
-          val motion = VideoEffectRenderer.calculateMotionTransform(frame.activeEffects.map { it.clip }, frame.timelinePosMs)
+          val motion = VideoEffectRenderer.calculateMotionTransform(
+            com.example.engine.composition.EffectTargetScoping
+              .compositeWide(frame.activeEffects, frame.activeClip?.id)
+              .map { it.clip },
+            frame.timelinePosMs
+          )
           matrix.postScale(motion.scaleX, motion.scaleY, canvasWidth / 2f, canvasHeight / 2f)
           matrix.postRotate(motion.rotation, canvasWidth / 2f, canvasHeight / 2f)
           matrix.postTranslate(motion.translationX * canvasWidth, motion.translationY * canvasHeight)
@@ -381,6 +389,21 @@ class VideoCompositionEngine(private val context: Context) {
           "overlay" -> overlayPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.OVERLAY)
           "lighten" -> overlayPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.LIGHTEN)
           else -> overlayPaint.xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_OVER)
+        }
+
+        // Per-layer effect colour matrix (canvas fallback parity with the GPU path): only the
+        // effects TARGETED at this overlay. Untargeted and main-targeted effects ride the main
+        // bitmap's filter (resolved in TimelineEvaluator), never the overlay's own paint. The
+        // colour-matrix effect kinds (THERMAL_CAMERA, SEPIA_VINTAGE, ...) are the effect types
+        // this bitmap path can express; shader-based kinds render in the GPU compositor.
+        val overlayEffectMatrix = VideoEffectRenderer.calculateEffectColorMatrix(
+          com.example.engine.composition.EffectTargetScoping
+            .targetedAt(frame.activeEffects, composedOverlay.clip.id)
+            .map { it.clip },
+          frame.timelinePosMs
+        )
+        if (overlayEffectMatrix != null) {
+          overlayPaint.colorFilter = android.graphics.ColorMatrixColorFilter(overlayEffectMatrix)
         }
 
         if (crop != null) {

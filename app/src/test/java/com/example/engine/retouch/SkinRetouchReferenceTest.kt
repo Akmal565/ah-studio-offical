@@ -124,6 +124,20 @@ class SkinRetouchReferenceTest {
     return out.toIntArray()
   }
 
+  /**
+   * Face interior deep enough that the face-relative LF blur (5.5% of face width reach) cannot
+   * mix in the background: pixels near the rim legitimately change because blurL blends the
+   * frame edge - the flat-frame flood test must judge the INTERIOR where blurL == src.
+   */
+  private fun faceCorePixels(): IntArray {
+    val inset = (FACE_W * 0.10f).toInt().coerceAtLeast(20)
+    val out = ArrayList<Int>(W * H / 8)
+    val x0 = (FL * W).toInt() + inset; val x1 = (FR * W).toInt() - inset
+    val y0 = (FT * H).toInt() + (inset * 2); val y1 = (FB * H).toInt() - (inset * 2)
+    for (y in y0 until y1) for (x in x0 until x1) out.add(y * W + x)
+    return out.toIntArray()
+  }
+
   private fun cornerPixels(): IntArray {
     val out = ArrayList<Int>(4 * 12 * 12)
     val m = 12
@@ -211,15 +225,20 @@ class SkinRetouchReferenceTest {
       val cm = stats(rgba, out, corners, 1)
       val msg = "${tool.id}: faceMean=${fm.mean} changed=${fm.changed} corner=${cm.mean}"
       // Face-wide visibility (localized tools have low face-wide means BY DESIGN - their
-      // region assertions below carry the proof).
+      // region assertions below carry the proof). tone_even: the 2026-12-28 flood fix removed
+      // the chroma DOUBLING that produced the old faceMean 17.8 (the doubling WAS the reported
+      // solid-colour bug); the tool's honest even-tone effect on small-scale chroma deviations
+      // is subtle but present (pinned by the blemish-region assertion below).
       val faceFloor = when (tool.id) {
         "dark_circle" -> 0.10f
         "blemish", "acne", "wrinkle" -> 0.05f
+        "tone_even" -> 0.50f
         else -> 1.50f
       }
       val changedFloor = when (tool.id) {
         "dark_circle" -> 0.02f
         "blemish", "acne", "wrinkle" -> 0.03f
+        "tone_even" -> 0.03f
         else -> 0.08f
       }
       assertTrue("$msg faceMean < $faceFloor", fm.mean >= faceFloor)
@@ -245,9 +264,13 @@ class SkinRetouchReferenceTest {
           assertTrue("wrinkle region peak ${r.peak}", r.peak >= 10f)
         }
         "tone_even" -> {
-          val r = stats(rgba, out, toneRegion, 3)
-          assertTrue("tone_even blotch mean ${r.mean}", r.mean >= 4.0f)
-          assertTrue("tone_even blotch changed ${r.changed}", r.changed >= 0.50f)
+          // 2026-12-28 flood fix: the broad 22px blotch is LOW-frequency (its chroma lives in
+          // blurL, which even tone must never touch twice) - the old "blotch mean 17.8" was the
+          // chroma DOUBLING itself. The honest correction target is the HF-scale blemish
+          // chroma (small colour deviations below the LF radius).
+          val r = stats(rgba, out, blemRegion, 3)
+          assertTrue("tone_even small-scale chroma correction mean ${r.mean}", r.mean >= 1.0f)
+          assertTrue("tone_even small-scale chroma correction changed ${r.changed}", r.changed >= 0.10f)
         }
         "dark_circle" -> {
           val r = stats(rgba, out, strip, 3)
@@ -364,6 +387,114 @@ class SkinRetouchReferenceTest {
     var maxDiff = 0
     for (i in base.indices) maxDiff = maxOf(maxDiff, abs(base[i].toInt() - out[i].toInt()))
     assertEquals("look at intensity 0 must be a byte-exact pass-through", 0, maxDiff)
+  }
+
+  /** A flat, noise-free skin frame: the frequency deviation the HF layer carries is ZERO. */
+  private fun flatFixture(): ByteArray {
+    val px = ByteArray(W * H * 4)
+    var i = 0
+    for (y in 0 until H) for (x in 0 until W) {
+      val fx = x + 0.5f; val fy = y + 0.5f
+      val inFace = fx >= FX0 && fx <= FX1 && fy >= FY0 && fy <= FY1
+      // Solid warm skin (200,155,130) on a neutral background - NO noise, so hfRe == 0 and any
+      // chroma the even-tone term adds would be pure double-counted LF chroma (the flood).
+      val r = if (inFace) 200f else 72f
+      val g = if (inFace) 155f else 92f
+      val b = if (inFace) 130f else 120f
+      px[i++] = r.toInt().toByte(); px[i++] = g.toInt().toByte(); px[i++] = b.toInt().toByte()
+      px[i++] = 0xFF.toByte()
+    }
+    return px
+  }
+
+  /**
+   * BUG-A root cause #1 (2026-12-28, 20-agent audit): the even-tone term used to ADD the local
+   * skin chroma on top of the LF layer that already carries it - total chroma = (1+w) x local,
+   * a flat saturation flood over the whole mask interior, shipped by EVERY preset
+   * (tone_correction x1.45 at defaults). On a flat face the HF deviation is zero, so with the
+   * corrected term the even-tone path must be a near-no-op: no channel moves more than a
+   * rounding step, corners stay byte-identical, and the skin chroma ratio stays bounded.
+   */
+  @Test
+  fun flatFrameToneEvenCannotFloodSolidColor() {
+    val rgba = flatFixture()
+    val (skin, under) = masks()
+    val ref = SkinRetouchReference(W, H, rgba, FACE_W / W, FACE_W / W * W / H)
+    val base = rgba
+    val core = faceCorePixels(); val corners = cornerPixels()
+    // The gallery even-tone TOOL (toneEven 0.6) and the heaviest even-tone LOOK
+    // ("tone_correction", toneEven 0.72) - the two shipped paths that used to flood.
+    val plans = listOf(
+      "tool tone_even" to planOf("tone_even"),
+      "look tone_correction" to (
+        SkinRetouchEngine.buildForFace(
+          RetouchState().faceState(RetouchState.FACE_PRIMARY)
+            .copy(skinLook = "tone_correction"),
+          -1,
+        ) ?: error("look tone_correction produced no plan")
+      ),
+    )
+    for ((label, plan) in plans) {
+      val out = ref.apply(skin, under, null, plan, master = 1f, feather = 0.65f)
+      val faceDelta = stats(base, out, core, thr = 1)
+      val cornerDelta = stats(base, out, corners, thr = 1)
+      // The gallery tool must be a near-no-op on a flat face (no look grade, hf deviation 0).
+      // A LOOK preset legitimately grades tone by design (its own exposure/warmth recipe) -
+      // but bounded: the old chroma flood pushed flat-frame deltas to ~+19 levels (x1.53
+      // chroma), a real tone recipe moves ~3.
+      val peakBound = if (label.startsWith("tool")) 2 else 8
+      val cornerDeltaChanged = cornerDelta.changed
+      assertTrue(
+        "$label on a flat face must not repaint the skin as a solid colour (mean=%.2f peak=%.1f bound=$peakBound)".format(
+          faceDelta.mean, faceDelta.peak,
+        ),
+        faceDelta.peak <= peakBound,
+      )
+      assertEquals("$label: background must stay untouched", 0f, cornerDeltaChanged, 1e-6f)
+      // Chroma ratio (R - luma): the flood multiplied it by (1 + w). Bounded now.
+      fun chromaRatio(px: ByteArray): Float {
+        var sumChroma = 0.0
+        for (p in core) {
+          val o = p * 4
+          val r = (px[o].toInt() and 0xFF).toFloat()
+          val g = (px[o + 1].toInt() and 0xFF).toFloat()
+          val b = (px[o + 2].toInt() and 0xFF).toFloat()
+          sumChroma += r - 0.299f * r - 0.587f * g - 0.114f * b
+        }
+        return (sumChroma / core.size).toFloat()
+      }
+      val inRatio = chromaRatio(base); val outRatio = chromaRatio(out)
+      assertTrue(
+        "$label: skin chroma ratio must stay bounded (in=%.2f out=%.2f - the old math reached x1.45+)".format(
+          inRatio, outRatio,
+        ),
+        outRatio <= inRatio * 1.05f + 0.5f,
+      )
+    }
+  }
+
+  /**
+   * Guard against over-correction: even tone must still measurably correct HF-SCALE chroma
+   * deviations (small colour blemishes, below the 5.5%-face LF radius). The broad 22px test
+   * blotch is LOW-frequency - its chroma lives in the LF layer that even tone must never touch
+   * twice - so the honest correction target is the small-scale blemish chroma.
+   */
+  @Test
+  fun texturedToneEvenStillCorrectsSmallScaleColourDeviations() {
+    val rgba = fixture()
+    val (skin, under) = masks()
+    val ref = SkinRetouchReference(W, H, rgba, FACE_W / W, FACE_W / W * W / H)
+    val blemRegion = boxRegion(FX0 + FACE_W * 0.30f, FY0 + FACE_H * 0.55f, 7f, 7f) +
+      boxRegion(FACE_CX + FACE_W * 0.08f, FY0 + FACE_H * 0.68f, 6f, 6f)
+    val plan = planOf("tone_even")
+    val out = ref.apply(skin, under, null, plan, master = 1f, feather = 0.65f)
+    val blem = stats(rgba, out, blemRegion, thr = 2)
+    assertTrue(
+      "even tone must still correct small-scale colour deviations (mean=%.2f changed=%.2f)".format(
+        blem.mean, blem.changed,
+      ),
+      blem.changed > 0.10f,
+    )
   }
 
 }

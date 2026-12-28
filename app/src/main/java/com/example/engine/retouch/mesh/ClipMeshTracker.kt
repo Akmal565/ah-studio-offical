@@ -285,7 +285,7 @@ class ClipMeshTracker(
       )
     }
     val keys = identity.assign(clipId, centroids, sourceTimeUs)
-    return limited.mapIndexed { idx, m ->
+    val converted = limited.mapIndexed { idx, m ->
       val n = m.vertices.size
       val verts = FloatArray(n * 3)
       var l = 1f; var t = 1f; var r = 0f; var b = 0f
@@ -312,6 +312,18 @@ class ClipMeshTracker(
         isApproximate = false,
       )
     }
+    // Degraded-ML-Kit-output gate (2026-12-28, 20-agent audit - BUG-A #4): a real mesh whose
+    // EYE or MOUTH label set came back empty cannot have its feature carve-outs baked (the
+    // baker carves holes FROM those labels) - it would produce a hole-less skin mask and every
+    // skin preset would flood the whole face with colour. Such meshes are dropped HERE, at the
+    // real-detector boundary, so the honest ring-carrying box fallback engages instead.
+    val filtered = RetouchMeshSanitizer.usableForRealMlOutput(converted)
+    val dropped = converted.size - filtered.size
+    if (dropped > 0) {
+      Log.w(TAG, "Dropped $dropped degraded face mesh(es) with missing eye/mouth feature labels " +
+        "(clip $clipId @${sourceTimeUs}us) - the fallback mesh carries the feature rings instead")
+    }
+    return filtered
   }
 
   /**
@@ -433,7 +445,7 @@ class ClipMeshTracker(
    * keyed by their own time and remain valid; the next frame at the new position either hits a
    * cached bucket or kicks a fresh analysis (whose result is exact, never held).
    */
-  fun onSeek(clipId: String) {
+  override fun onSeek(clipId: String) {
     lastSeen.remove(clipId)
     pendingLiveUs[clipId]?.set(Long.MIN_VALUE)
     identity.reset(clipId)

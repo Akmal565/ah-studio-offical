@@ -42,7 +42,14 @@ class RetouchDetectionFallbackTest {
   private fun realMesh(): RetouchFaceMesh {
     val verts = floatArrayOf(0.3f, 0.3f, 0f, 0.6f, 0.3f, 0f, 0.3f, 0.6f, 0f, 0.6f, 0.6f, 0f)
     return RetouchFaceMesh(
-      "face_1", 1L, verts, IntArray(4), IntArray(0),
+      "face_1", 1L, verts,
+      // Real meshes carry eye+mouth feature labels (the degraded-label guard requires them -
+      // a label-less mesh is a degraded ML Kit output that must fall back, not mask).
+      intArrayOf(
+        RetouchFaceMesh.REGION_EYE, RetouchFaceMesh.REGION_MOUTH,
+        RetouchFaceMesh.REGION_EYE, RetouchFaceMesh.REGION_MOUTH,
+      ),
+      IntArray(0),
       floatArrayOf(0.3f, 0.3f, 0.6f, 0.6f), 1f, 0L, false,
     )
   }

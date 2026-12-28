@@ -89,4 +89,22 @@ class RetouchMeshSanitizerTest {
     val out = RetouchMeshSanitizer.usableOnly(listOf(bad, good, bad))
     assertEquals(listOf(good), out)
   }
+
+  @Test
+  fun `degraded feature labels are rejected at the real-ML boundary so the hole-less mask cannot flood colour`() {
+    // BUG-A root cause #4 (2026-12-28, 20-agent audit): a geometrically valid 468-point mesh
+    // whose EYE or MOUTH label sets came back EMPTY is a degraded ML Kit output - the mask
+    // baker carves eye/brow/lip holes FROM those labels, so this mesh would bake a hole-less
+    // skin mask and every skin preset would flood the whole face (eyes and lips included)
+    // with the preset colour.
+    val real = realMesh()
+    // Geometry-only usability ignores labels: a boundary-ring fixture is valid mask geometry.
+    assertTrue(RetouchMeshSanitizer.isUsable(mesh(real) { RetouchFaceMesh.REGION_FACE_BOUNDARY }))
+    // The REAL-detector gate drops label-degraded meshes so the ring-carrying fallback engages.
+    val noFeatures = mesh(real) { RetouchFaceMesh.REGION_FACE_BOUNDARY }
+    val eyesOnly = mesh(real) { RetouchFaceMesh.REGION_EYE }
+    val withFeatures = mesh(real) { idx -> if (idx == 0) RetouchFaceMesh.REGION_EYE else RetouchFaceMesh.REGION_MOUTH }
+    val out = RetouchMeshSanitizer.usableForRealMlOutput(listOf(noFeatures, eyesOnly, withFeatures))
+    assertEquals("only the feature-labelled mesh survives the real-ML gate", listOf(withFeatures), out)
+  }
 }

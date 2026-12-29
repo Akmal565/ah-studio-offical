@@ -11,4 +11,9 @@
          file - without this entry getUriForFile threw IllegalArgumentException and the share
          silently degraded into a success toast. -->
     <external-path name="gallery_movies" path="Movies/VideoStudio" />
+    <!-- 16-agent security audit: the legacy (API 24-28, storage-permission-denied) export
+         fallback writes to getExternalFilesDir(Movies)/VideoStudio - an external-FILES path.
+         Without this entry getUriForFile threw IllegalArgumentException and the Share handler
+         crashed on every such record. -->
+    <external-files-path name="app_movies_fallback" path="Movies/VideoStudio/" />
 </paths>

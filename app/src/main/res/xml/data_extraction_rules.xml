@@ -12,6 +12,8 @@
         <exclude domain="database" path="ah_video_studio.db-shm" />
         <exclude domain="database" path="ah_video_studio.db-journal" />
         <exclude domain="sharedpref" path="ah_local_auth.xml" />
+        <!-- 16-agent security audit: AI runtime token store never leaves the device. -->
+        <exclude domain="sharedpref" path="ah_ai_security_config.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="database" path="ah_video_studio.db" />
@@ -19,5 +21,7 @@
         <exclude domain="database" path="ah_video_studio.db-shm" />
         <exclude domain="database" path="ah_video_studio.db-journal" />
         <exclude domain="sharedpref" path="ah_local_auth.xml" />
+        <!-- 16-agent security audit: AI runtime token store never transfers device-to-device. -->
+        <exclude domain="sharedpref" path="ah_ai_security_config.xml" />
     </device-transfer>
 </data-extraction-rules>

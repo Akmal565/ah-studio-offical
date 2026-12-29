@@ -783,17 +783,38 @@ object TextLayerRenderer {
     height: Int,
     context: Context,
     overridePosY: Float? = null,
-    speedMultiplier: Float = 1.0f
+    speedMultiplier: Float = 1.0f,
+    previewText: String? = null,
+    previewFontSizeMultiplier: Float = 1.0f
   ) {
     if (width <= 0 || height <= 0 || clip.opacity <= 0f) return
     val scaledMs = (previewLoopMs * speedMultiplier).toLong()
     val totalLoopDur = 2400L
     val loopTime = (scaledMs % totalLoopDur).coerceAtLeast(0L)
-    val previewFontSp = previewFillFontSizeSp(width, height, clip)
-    val effectiveClip = if (overridePosY != null) {
-      clip.copy(posX = 0f, posY = overridePosY, fontSizeSp = previewFontSp)
+    // A thumbnail label is a rendering override only. Never write it back to the saved
+    // template clip: applying that clip must retain its original text behavior.
+    val previewClip = previewText?.takeIf { it.isNotEmpty() }?.let { clip.copy(text = it) } ?: clip
+    val requestedPreviewFontSp = previewFillFontSizeSp(
+      width = width,
+      height = height,
+      clip = previewClip,
+      fontSizeMultiplier = previewFontSizeMultiplier
+    )
+    val previewFontSp = if (previewText?.isNotEmpty() == true) {
+      fitPreviewTextToThumbnail(
+        width = width,
+        height = height,
+        clip = previewClip,
+        context = context,
+        requestedFontSp = requestedPreviewFontSp
+      )
     } else {
-      clip.copy(posX = 0f, posY = 0f, fontSizeSp = previewFontSp)
+      requestedPreviewFontSp
+    }
+    val effectiveClip = if (overridePosY != null) {
+      previewClip.copy(posX = 0f, posY = overridePosY, fontSizeSp = previewFontSp)
+    } else {
+      previewClip.copy(posX = 0f, posY = 0f, fontSizeSp = previewFontSp)
     }
     val state = evaluateAnimation(effectiveClip, loopTime)
     val loopFadeAlpha = if (loopTime > 2050L) {
@@ -806,9 +827,15 @@ object TextLayerRenderer {
   /**
    * Thumbnail cards are ~1/4 of the editor width. The canvas scaler is `width / 360`,
    * so a 28sp title becomes a few pixels tall. Size the preview glyph to fill the card
-   * so live-animate 2D/3D text stays readable.
+   * so live-animate 2D/3D text stays readable. [fontSizeMultiplier] is an optional
+   * thumbnail-only boost; the default preserves the original fitting behavior.
    */
-  fun previewFillFontSizeSp(width: Int, height: Int, clip: TextClip): Float {
+  fun previewFillFontSizeSp(
+    width: Int,
+    height: Int,
+    clip: TextClip,
+    fontSizeMultiplier: Float = 1.0f
+  ): Float {
     val w = width.coerceAtLeast(1).toFloat()
     val h = height.coerceAtLeast(1).toFloat()
     val pad = if (clip.is3D) 0.68f else 0.78f
@@ -821,7 +848,65 @@ object TextLayerRenderer {
     val heightPerEm = lineCount * 1.20f
     val targetPx = minOf(usableW / widthPerEm, usableH / heightPerEm)
     val scaleFactor = w / 360f
-    return (targetPx / scaleFactor.coerceAtLeast(0.05f)).coerceIn(52f, 240f)
+    val multiplier = fontSizeMultiplier.takeIf {
+      it > 0f && !it.isNaN() && !it.isInfinite()
+    } ?: 1.0f
+    return (targetPx * multiplier / scaleFactor.coerceAtLeast(0.05f)).coerceIn(52f, 240f)
+  }
+
+  /**
+   * Fits a thumbnail-only label using the same typeface and metrics as the real renderer.
+   * StaticLayout adds 16 px to the measured line width, so that space is reserved here too.
+   * This path is used only when a preview label is supplied; ordinary template previews
+   * keep the original [previewFillFontSizeSp] calculation unchanged.
+   */
+  internal fun fitPreviewTextToThumbnail(
+    width: Int,
+    height: Int,
+    clip: TextClip,
+    context: Context,
+    requestedFontSp: Float
+  ): Float {
+    val scaleFactor = width.coerceAtLeast(1) / 360f
+    // Use nearly the whole card, while the layout's own 16 px padding supplies the glyph
+    // margin. The height allowance leaves room for the existing shadow/glow passes.
+    val maxWidth = width * 0.96f
+    val maxHeight = height * 0.90f
+    val typeface = FontManager.loadTypeface(
+      context = context,
+      fontFamily = clip.fontFamily,
+      customFontPath = clip.customFontPath,
+      fontWeight = if (clip.subtitleStyle.equals("Bold", true)) 900 else clip.fontWeight,
+      isItalic = clip.isItalic
+    )
+    val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+      this.typeface = typeface
+      letterSpacing = clip.letterSpacing / 10f
+    }
+    val rawText = if (clip.isAllCaps) clip.text.uppercase() else clip.text
+    val lines = rawText.split('\n')
+    val availableGlyphWidth = (maxWidth - 16f).coerceAtLeast(1f)
+    var fittedSp = requestedFontSp.coerceAtLeast(1f)
+
+    // Two passes also handle letter spacing and the fixed layout padding without
+    // accumulating a second, unrelated text layout in the normal render path.
+    for (iteration in 0 until 2) {
+      paint.textSize = (fittedSp * scaleFactor).coerceAtLeast(1f)
+      val textWidth = lines.maxOf { paint.measureText(it) }.coerceAtLeast(1f)
+      val widthScale = if (textWidth > availableGlyphWidth) {
+        availableGlyphWidth / textWidth
+      } else {
+        1f
+      }
+      val metrics = paint.fontMetrics
+      val lineHeight = ((metrics.bottom - metrics.top) * clip.lineSpacing).coerceAtLeast(1f)
+      val textHeight = lineHeight * lines.size
+      val heightScale = if (textHeight > maxHeight) maxHeight / textHeight else 1f
+      val fitScale = minOf(1f, widthScale, heightScale).coerceAtLeast(0.01f)
+      if (fitScale >= 0.999f) break
+      fittedSp *= fitScale
+    }
+    return fittedSp.coerceIn(1f, 240f)
   }
 
   /**

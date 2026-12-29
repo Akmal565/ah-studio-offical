@@ -14,7 +14,11 @@ data class RegisteredTextTemplate(
   val templateClip: TextClip,
   val previewThumbnailUrl: String? = null,
   /** True when this template came from a remote/cloud source rather than a packaged asset. */
-  val isRemote: Boolean = false
+  val isRemote: Boolean = false,
+  /** Optional label used only by the thumbnail renderer; never applied to a text clip. */
+  val previewText: String? = null,
+  /** Thumbnail-only multiplier applied after fitting the preview text to the card. */
+  val previewFontSizeMultiplier: Float = 1f
 )
 
 /**

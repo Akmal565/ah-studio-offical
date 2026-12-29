@@ -288,7 +288,9 @@ private fun TextTemplateCard(
       AnimatedTextTemplateThumbnail(
         clip = template.templateClip,
         clockMs = clockMs,
-        modifier = Modifier.fillMaxSize()
+        modifier = Modifier.fillMaxSize(),
+        previewText = template.previewText,
+        previewFontSizeMultiplier = template.previewFontSizeMultiplier
       )
       // A cloud template may ship its own preview image; download and show it over the
       // live-rendered style preview (the renderer stays visible while it loads/fails).
@@ -339,7 +341,9 @@ private fun TextTemplateCard(
 fun AnimatedTextTemplateThumbnail(
   clip: TextClip,
   clockMs: Long,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  previewText: String? = null,
+  previewFontSizeMultiplier: Float = 1f
 ) {
   val context = LocalContext.current
   Canvas(modifier = modifier.testTag("text_template_thumb")) {
@@ -356,7 +360,9 @@ fun AnimatedTextTemplateThumbnail(
             previewLoopMs = clockMs,
             width = w,
             height = h,
-            context = context
+            context = context,
+            previewText = previewText,
+            previewFontSizeMultiplier = previewFontSizeMultiplier
           )
         }
       } finally {

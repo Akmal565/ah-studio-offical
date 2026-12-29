@@ -125,12 +125,30 @@ object TextTemplateCatalog {
     val preview = sequenceOf("preview", "previewThumbnailUrl", "thumbnailUrl")
       .map { json.optString(it).trim() }
       .firstOrNull { it.isNotEmpty() }
+    // Preview labels are metadata, not the saved clip's text. Keep the original clip text
+    // intact so both existing apply paths continue to use the user's text as before.
+    val previewText = sequenceOf(
+      clipObj?.let { stringValue(it, "previewText") },
+      stringValue(json, "previewText")
+    ).firstOrNull { !it.isNullOrBlank() }
+    val previewFontSizeMultiplier = sequenceOf(
+      clipObj?.opt("previewFontSizeMultiplier"),
+      json.opt("previewFontSizeMultiplier")
+    ).mapNotNull { value ->
+      when (value) {
+        is Number -> value.toFloat()
+        is String -> value.toFloatOrNull()
+        else -> null
+      }
+    }.firstOrNull { it > 0f && !it.isNaN() && !it.isInfinite() } ?: 1f
     return RegisteredTextTemplate(
       id = id,
       name = name,
       category = json.optString("category", "3D").ifBlank { "3D" },
       templateClip = clip,
-      previewThumbnailUrl = preview
+      previewThumbnailUrl = preview,
+      previewText = previewText,
+      previewFontSizeMultiplier = previewFontSizeMultiplier
     )
   }
 

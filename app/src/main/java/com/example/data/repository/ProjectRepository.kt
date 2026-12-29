@@ -45,23 +45,31 @@ class ProjectRepository(private val database: AppDatabase) {
     settings: ProjectSettings = ProjectSettings(),
     settingsJson: String = "{}"
   ) {
-    val projectPackage = TimelineSerializer.buildProjectPackage(
-      projectId = projectId,
-      projectName = projectName,
-      settings = settings,
-      timeline = timeline,
-      isDraft = true
-    )
-    val packageJson = TimelineSerializer.toPackageJson(projectPackage)
-    val entity = CrashRecoveryEntity(
-      id = "active_session",
-      projectId = projectId,
-      projectName = projectName,
-      timestamp = System.currentTimeMillis(),
-      timelineJson = packageJson,
-      settingsJson = if (settingsJson.isBlank() || settingsJson == "{}") TimelineSerializer.settingsToJson(settings) else settingsJson,
-      isDirty = true
-    )
+    // 16-agent memory/perf audit: this runs on a 1.2 s debounce after EVERY edit burst, and the
+    // collector launches on viewModelScope (Main). Serializing the FULL project JSON on the UI
+    // thread stalled the frame clock on every multi-track project (tens-hundreds of ms per
+    // snapshot). buildProjectPackage + toPackageJson are pure CPU: move them off Main. The
+    // timeline snapshot itself is still captured synchronously by the ViewModel caller, so the
+    // TL-01 atomicity contract is unchanged.
+    val entity = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+      val projectPackage = TimelineSerializer.buildProjectPackage(
+        projectId = projectId,
+        projectName = projectName,
+        settings = settings,
+        timeline = timeline,
+        isDraft = true
+      )
+      val packageJson = TimelineSerializer.toPackageJson(projectPackage)
+      CrashRecoveryEntity(
+        id = "active_session",
+        projectId = projectId,
+        projectName = projectName,
+        timestamp = System.currentTimeMillis(),
+        timelineJson = packageJson,
+        settingsJson = if (settingsJson.isBlank() || settingsJson == "{}") TimelineSerializer.settingsToJson(settings) else settingsJson,
+        isDirty = true
+      )
+    }
     crashRecoveryDao.saveSession(entity)
   }
 

@@ -778,7 +778,12 @@ class PreviewCompositor(
     open()?.use { BitmapFactory.decodeStream(it, null, bounds) }
     var sample = 1
     while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= MAX_IMAGE_EDGE) sample *= 2
-    open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+    val decoded = open()?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
+    // EXIF-upright decode (16-agent audit P1): the compositor previously drew the RAW coded
+    // pixels, so a portrait phone photo (EXIF 90°) rendered sideways here AND in the export,
+    // while the player path auto-rotated - applying any effect visibly rotated the image. Both
+    // GL consumers now decode upright, so preview == export == player.
+    decoded?.let { com.example.engine.media.ExifOrientation.toUpright(context, uri, it) }
   } catch (t: Throwable) {
     Log.w(TAG, "Image load failed for $uriString: ${t.message}")
     null

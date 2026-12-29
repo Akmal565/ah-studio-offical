@@ -313,21 +313,29 @@ abstract class ExportForegroundServiceTestContract {
   // ------------------------------------------------------------------
 
   @Test
-  fun `platform type rejection with no viable type stops cleanly and rethrows honestly`() {
+  fun `platform type rejection with no viable type stops cleanly and degrades honestly`() {
     org.junit.Assume.assumeTrue(Build.VERSION.SDK_INT >= 35)
     val controller = buildService().create()
     shadowOf(controller.get())
       .setThrowInStartForeground(
         android.app.InvalidForegroundServiceTypeException("Starting FGS with type none (simulated)")
       )
-    try {
-      controller.startCommand(0, 1)
-      fail("the real error must stay visible; silent suppression is forbidden")
-    } catch (expected: android.app.InvalidForegroundServiceTypeException) {
-      // The failure is rethrown to the caller AND the service stops itself so no notification
-      // or foreground obligation lingers after an unrecoverable promotion failure.
-      assertTrue(shadowOf(controller.get()).isStoppedBySelf())
-    }
+    // 16-agent audit: a rethrow from promoteToForeground travels out of onStartCommand and KILLS
+    // the process in the middle of the user's export. The honest-degradation contract is:
+    // (1) the failure stays fully visible (Log.e with the REAL exception, plus a crash-report
+    //     breadcrumb on the production path), (2) the service stops cleanly so no notification
+    //     or foreground obligation lingers, (3) onStartCommand returns normally so the export
+    //     continues UNANCHORED (the exact same policy start() applies when startForegroundService
+    //     itself fails). Silent suppression is still forbidden - hence the log assertion.
+    org.robolectric.shadows.ShadowLog.clear()
+    controller.startCommand(0, 1)
+    val shadow = shadowOf(controller.get())
+    assertTrue("the service must stop itself after an unrecoverable promotion failure", shadow.isStoppedBySelf())
+    val logged = org.robolectric.shadows.ShadowLog.getLogsForTag("ExportForegroundService")
+    assertTrue(
+      "the real error must stay visible in the log (no silent suppression)",
+      logged.any { it.type == android.util.Log.ERROR && it.msg.contains("FGS promotion failed") }
+    )
   }
 
   private companion object {

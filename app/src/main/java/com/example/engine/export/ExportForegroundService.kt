@@ -187,20 +187,39 @@ class ExportForegroundService : Service() {
             t
           )
         } catch (retryFailure: Throwable) {
-          // Neither type works: this device cannot host the service at all. Stop cleanly and
-          // rethrow so the REAL error stays visible (never silently continue unanchored).
+          // Neither type works: this device cannot host the service at all. The failure stays
+          // fully visible (Log.e + crash-report breadcrumb), the service stops cleanly, and the
+          // export continues UNANCHORED - the exact same policy start() already applies when
+          // startForegroundService itself fails ("without the service the export still works,
+          // just without background protection"). Throwing here would kill the process from
+          // onStartCommand in the middle of the user's export, which is strictly worse than
+          // continuing without the notification anchor.
           android.util.Log.e(
             "ExportForegroundService",
-            "FGS promotion failed with both mediaProcessing and dataSync types",
+            "FGS promotion failed with both mediaProcessing and dataSync types; export continues unanchored",
             retryFailure
+          )
+          com.example.diagnostics.CrashReport.breadcrumb(
+            "FGS promotion failed on both types: ${retryFailure.javaClass.simpleName}: ${retryFailure.message ?: ""}"
           )
           runningService = null
           stopForegroundCompat()
           stopSelf()
-          throw retryFailure
         }
       } else {
-        throw t
+        // Non-type-rejection promotion failure (notification/channel/OEM SecurityException).
+        // Same policy: report loudly, stop the service, keep the export alive unanchored.
+        android.util.Log.e(
+          "ExportForegroundService",
+          "FGS promotion failed; export continues unanchored",
+          t
+        )
+        com.example.diagnostics.CrashReport.breadcrumb(
+          "FGS promotion failed: ${t.javaClass.simpleName}: ${t.message ?: ""}"
+        )
+        runningService = null
+        stopForegroundCompat()
+        stopSelf()
       }
     }
   }

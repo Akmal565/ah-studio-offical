@@ -149,10 +149,13 @@ object RetouchDetection {
   /**
    * Seek invalidation (2026-12-28, BUG-B mask-drift fix): forwarded to the mesh source so a
    * scrub never serves the pre-seek held mesh (the mask used to sit at the OLD position for up
-   * to the hold window after a seek). Never throws.
+   * to the hold window after a seek). 2026-12-29 (16-agent audit): also invalidates the BOX
+   * face source (ClipFaceTracker) - the warp / beauty / AR stack reads it and used to render
+   * at the pre-seek face position for up to its 800 ms hold window. Never throws.
    */
   fun onSeek(clipId: String) {
     meshSource?.let { runCatching { it.onSeek(clipId) } }
+    (boxSource ?: FaceWarpRegistry.faceSource)?.let { runCatching { it.onSeek(clipId) } }
   }
 }
 
@@ -259,6 +262,22 @@ object RetouchSourceInstaller {
   }
 
   fun currentTracker(): ClipMeshTracker? = meshTracker
+
+  /**
+   * Session teardown (16-agent memory audit): the mesh tracker is a process-wide singleton whose
+   * per-clip caches, analyzer pools and per-clip MediaMetadataRetriever pools survived project
+   * close for the whole process lifetime. Shutting down + clearing the references here lets the
+   * next `ensure()` lazily rebuild a clean tracker (it is idempotent and crash-guarded), so a
+   * long multi-project session no longer accumulates every analyzed clip's native resources.
+   */
+  fun shutdown() {
+    synchronized(this) {
+      runCatching { meshTracker?.shutdown() }
+      meshTracker = null
+      RetouchDetection.meshSource = null
+      RetouchEngineHost.meshSource = null
+    }
+  }
 
   fun release(clipId: String) {
     meshTracker?.release(clipId)

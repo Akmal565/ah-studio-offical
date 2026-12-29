@@ -158,6 +158,13 @@ object TextLayerRenderer {
     val outWindow = inOutWindows.second
     val progress = (relTime.toFloat() / inOutWindows.first.coerceAtLeast(1L)).coerceIn(0f, 1f)
     var animBlurPx = 0f
+    // Preset path: animScale is a RELATIVE multiplier applied on top of clip.scale at the
+    // EvaluatedTextState construction below (scale = clip.scale * animScale). The keyframe
+    // branch above returned early, so resetting to 1f here is safe and fixes the scale^2 bug
+    // where entrance presets that never assign animScale (fade, slide, typewriter, reveal,
+    // wipe, mask reveal, word reveal, glitch, shake, cinematic, dissolving glitch...) made
+    // pinch-scaled text render at clip.scale^2 during the entrance and snap down at rest.
+    animScale = 1f
     if (!hasEntrance) {
       animAlpha = 1f
       animScale = 1f
@@ -238,7 +245,7 @@ object TextLayerRenderer {
           val charCount = maxOf(1, (totalChars * progress).toInt().coerceIn(0, totalChars))
           val cursor = if (clip.animationType.contains("hacker") || clip.animationType.contains("terminal")) "_" else "▌"
           visibleText = if (charCount < totalChars) {
-            clip.text.substring(0, charCount) + if ((relTime / 200) % 2 == 0L) cursor else ""
+            clip.text.take(charCount) + if ((relTime / 200) % 2 == 0L) cursor else ""
           } else {
             clip.text
           }
@@ -246,7 +253,7 @@ object TextLayerRenderer {
         "reveal", "letter reveal", "reveal in", "character reveal" -> {
           val totalChars = clip.text.length
           val charCount = maxOf(1, (totalChars * (1f - (1f - progress) * (1f - progress))).toInt().coerceIn(0, totalChars))
-          visibleText = clip.text.substring(0, charCount)
+          visibleText = clip.text.take(charCount)
           val easeOut = 1f - (1f - progress) * (1f - progress)
           animPosY = clip.posY + (1f - easeOut) * 0.08f
           animAlpha = (0.3f + 0.7f * progress).coerceIn(0f, 1f)
@@ -254,7 +261,7 @@ object TextLayerRenderer {
         "wipe", "wipe in", "wipe_in" -> {
           val totalChars = clip.text.length
           val charCount = maxOf(1, (totalChars * progress).toInt().coerceIn(0, totalChars))
-          visibleText = clip.text.substring(0, charCount)
+          visibleText = clip.text.take(charCount)
           animAlpha = (0.4f + 0.6f * progress).coerceIn(0f, 1f)
         }
         "glow", "glow pulse", "glow_pulse", "neon pulse", "soft glow", "golden glow", "white glow", "aurora text", "crystal glow" -> {
@@ -325,7 +332,7 @@ object TextLayerRenderer {
           val easeOut = 1f - (1f - progress) * (1f - progress)
           val totalChars = clip.text.length
           val charCount = maxOf(1, (totalChars * easeOut).toInt().coerceIn(0, totalChars))
-          visibleText = clip.text.substring(0, charCount)
+          visibleText = clip.text.take(charCount)
           animAlpha = (0.5f + 0.5f * easeOut).coerceIn(0f, 1f)
         }
         // --- Second-wave Animate gallery presets (Festive Galaxy .. Projection Slam). ---
@@ -346,7 +353,7 @@ object TextLayerRenderer {
           val totalChars = clip.text.length
           val charCount = maxOf(1, (totalChars * (1f - (1f - progress) * (1f - progress))).toInt().coerceIn(0, totalChars))
           visibleText = if (progress < 1f && charCount < totalChars) {
-            clip.text.substring(0, charCount) + if ((relTime / 130L) % 2 == 0L) "▍" else ""
+            clip.text.take(charCount) + if ((relTime / 130L) % 2 == 0L) "▍" else ""
           } else {
             clip.text
           }
@@ -390,7 +397,7 @@ object TextLayerRenderer {
           val easeOut = 1f - (1f - progress) * (1f - progress)
           val totalChars = clip.text.length
           val charCount = maxOf(1, (totalChars * easeOut).toInt().coerceIn(0, totalChars))
-          visibleText = clip.text.substring(0, charCount)
+          visibleText = clip.text.take(charCount)
           animAlpha = (0.55f + 0.45f * easeOut).coerceIn(0f, 1f)
           animScale = if (progress < 1f) 1f + 0.05f * sin(progress * PI.toFloat()) * (1f - progress) else 1f
         }
@@ -418,7 +425,7 @@ object TextLayerRenderer {
             val totalChars = clip.text.length
             val eased = 1f - (1f - progress) * (1f - progress)
             val charCount = maxOf(1, (totalChars * eased).toInt().coerceIn(0, totalChars))
-            visibleText = clip.text.substring(0, charCount)
+            visibleText = clip.text.take(charCount)
             val rem = 1f - progress
             val step = ((relTime / 60L) % 3L).toInt()
             if (step != 0) {

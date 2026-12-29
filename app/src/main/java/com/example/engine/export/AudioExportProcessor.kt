@@ -759,12 +759,18 @@ class AudioExportProcessor(
             effectSessions.remove(request.trackIndex)
             val whole = decodeTrackOrFail(track, maxOf(deadlineMs, 10 * 60_000L), isCancelled, onProgress)
                 ?: return null
+            // P0 (16-agent audit): the whole-clip bake starts at the clip's IN-POINT, i.e. its
+            // sample 0 IS source sample 0 - MixPcmWindow's contract is "originSample = the source
+            // sample index of samples[0]". Passing the mixer's chunk `origin` here made every
+            // chunk >= 2 read `buffer[srcIndex0 - origin]`, i.e. source content displaced by up
+            // to ~5 s with the clip tail never written (first chunk correct, rest shifted).
+            // originSample = 0 restores the contract; the bake itself is cached by pcmCache.
             return MixPcmWindow(
                 samples = whole.samples,
                 sampleRate = whole.sampleRate,
                 channels = whole.channels,
                 windowStartMs = request.startMs,
-                originSample = origin
+                originSample = 0
             )
         }
         if (result == null) {

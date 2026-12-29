@@ -53,19 +53,34 @@ class AudioEffectsAudioProcessor : BaseAudioProcessor() {
     val channels = inputAudioFormat.channelCount
     val bytesPerFrame = inputAudioFormat.bytesPerFrame
     val remaining = inputBuffer.remaining()
-    check(remaining % bytesPerFrame == 0) { "Audio Effects received an incomplete PCM frame: $remaining bytes" }
-    val effects = checkNotNull(live)
+    // A truncated (odd-byte) final PCM buffer from an OEM decoder must degrade to "process the
+    // whole frames, drop the sub-frame tail" instead of tripping a check() inside the audio sink
+    // (an ExoPlaybackException kills playback on every player this processor is attached to).
+    val wholeBytes = remaining - (remaining % bytesPerFrame)
+    if (wholeBytes <= 0) {
+      inputBuffer.position(inputBuffer.limit())
+      return
+    }
+    val effects = live ?: run {
+      // queueInput before the first onFlush (format NOT_SET): build the chain from the delivered
+      // format instead of crashing the sink.
+      LiveAudioEffectChain(inputAudioFormat.sampleRate, channels, requested).also {
+        live = it; liveRate = inputAudioFormat.sampleRate; liveChannels = channels
+      }
+    }
     effects.update(requested)
     val boostDb = requestedBoostDb
     if (boostDb != appliedBoostDb) applyBoost(boostDb)
-    val out = replaceOutputBuffer(remaining)
+    val out = replaceOutputBuffer(wholeBytes)
     if (effects.isBypass && legacyStream == null) {
-      out.put(inputBuffer)
+      // Copy only the whole frames; the tail is dropped by bounding the copy below.
+      val limit = inputBuffer.position() + wholeBytes
+      while (inputBuffer.position() < limit) out.put(inputBuffer.get())
       out.flip()
       return
     }
 
-    val frames = remaining / bytesPerFrame
+    val frames = wholeBytes / bytesPerFrame
     val samples = frames * channels
     if (floatScratch.size < samples) floatScratch = FloatArray(samples)
     val floatPcm = inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT

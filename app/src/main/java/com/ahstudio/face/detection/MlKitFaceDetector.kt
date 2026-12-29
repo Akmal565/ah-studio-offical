@@ -7,6 +7,8 @@ import com.google.mlkit.vision.face.FaceLandmark
 import com.ahstudio.face.core.FaceLandmarkType
 import com.ahstudio.face.core.FaceTrackingConfig
 import com.ahstudio.face.core.Vec2
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 
 /** The ONLY file allowed to import ML Kit types. */
@@ -25,8 +27,18 @@ class MlKitFaceDetector(private val cfg: FaceTrackingConfig) : FaceDetector {
 
     private val client by lazy { FaceDetection.getClient(options) }
 
+    /**
+     * ONE inference at a time per client instance (16-agent audit fix): ML Kit detector
+     * instances throw when `process()` is invoked while an earlier inference is still in flight
+     * on the SAME instance — the pool documents that contract, but `FaceTrackingEngine`'s 4
+     * parallel detect workers all called this one client concurrently, producing intermittent
+     * empty detections (filter flicker, "no face" bursts). Serializing here fixes the race at
+     * the root without reworking every caller.
+     */
+    private val inferenceMutex = kotlinx.coroutines.sync.Mutex()
+
     /** Failure telemetry: a persistent detector failure must not be indistinguishable from "no face".
-     *  Atomic because parallel detect workers share this one client. */
+     *  Atomic because detect() callers may still be on different threads (serialized per inference). */
     private val consecutiveFailures = java.util.concurrent.atomic.AtomicLong()
 
     override suspend fun detect(frame: DetectionFrame, maxFaces: Int): List<RawFaceDetection> {
@@ -35,7 +47,9 @@ class MlKitFaceDetector(private val cfg: FaceTrackingConfig) : FaceDetector {
             is DetectionFrame.YuvImageFrame -> InputImage.fromMediaImage(frame.image, frame.rotationDegrees)
         }
         return try {
-            val faces = client.process(image).await().take(maxFaces).map { f ->
+            val faces = inferenceMutex.withLock {
+                client.process(image).await()
+            }.take(maxFaces).map { f ->
                 val r = f.boundingBox
                 RawFaceDetection(
                     boundsPx = BoundsPx(r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat()),

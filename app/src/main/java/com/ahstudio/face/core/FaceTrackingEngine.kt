@@ -261,6 +261,10 @@ class FaceTrackingEngine(
         detectDispatcher.close()
         applyDispatcher.close()
         frames.close()
+        // The ML Kit client was never closed here - every session leaked one native detector
+        // (MlKitFaceDetector.close() existed but had no caller). Guarded: shutdown may race a
+        // lazy client init.
+        runCatching { detector.close() }
     }
 
     companion object {

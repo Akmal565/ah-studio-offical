@@ -47,7 +47,12 @@ import kotlin.math.sin
 class ArOverlayStage {
   private val pass = FaceOverlayRenderPass()
   private val fbo = GlFramebuffer()
-  private var disabled = false
+  // Quarantine, not a session latch (the 16-agent audit finding): the other stages
+  // (FaceWarpStage / FaceBeautyStage / BodyWarpStage / RetouchStage) skip a failed frame for a
+  // short cooldown and RETRY, so one transient GL/OOM hiccup cannot silently remove the AR
+  // filter from the preview for the rest of the GL context while the panel still shows it
+  // applied. Same pattern ported here.
+  private var cooldownUntilElapsedMs = 0L
   private val loggedDrawError = java.util.concurrent.atomic.AtomicBoolean(false)
 
   /** Baked filter art. [heightRatio] = texture half-height / face-box half-height. */
@@ -65,7 +70,7 @@ class ArOverlayStage {
     /** The matrix-exact placement the compositor used for this frame's main clip (preferred). */
     placementOverride: FaceWarpMapper.Placement? = null
   ): Int {
-    if (disabled || clip == null || width <= 0 || height <= 0) return 0
+    if (System.currentTimeMillis() < cooldownUntilElapsedMs || clip == null || width <= 0 || height <= 0) return 0
     val params = ArOverlayRegistry.paramsFor(clip.id) ?: return 0
     val filter = ArFilterCatalog.filters.firstOrNull { it.id == params.filterId } ?: return 0
     val source = FaceWarpRegistry.faceSource ?: return 0
@@ -159,9 +164,9 @@ class ArOverlayStage {
         fbo.getTextureId()
       }
     } catch (t: Throwable) {
-      Log.e(TAG, "AR overlay failed; drawing nothing", t)
+      Log.e(TAG, "AR overlay failed; skipping frames for a short cooldown", t)
       if (blocking) throw t
-      disabled = true
+      cooldownUntilElapsedMs = System.currentTimeMillis() + RETRY_COOLDOWN_MS
       0
     } finally {
       if (oneShotTextures.isNotEmpty()) {
@@ -271,7 +276,7 @@ class ArOverlayStage {
     artCache.clear()
     pass.reset()
     fbo.release()
-    disabled = false
+    cooldownUntilElapsedMs = 0L
   }
 
   fun release() {
@@ -283,6 +288,8 @@ class ArOverlayStage {
 
   private companion object {
     const val TAG = "ArOverlayStage"
+    /** Skip this many ms after a failed frame before trying again (preview only). */
+    const val RETRY_COOLDOWN_MS = 250L
     /** Texture half-width / face-box half-width: the widest art (visor, HUD ring) reaches ~1.15x. */
     const val ART_HALF_WIDTH_RATIO = 1.3f
     const val STEP = 8f

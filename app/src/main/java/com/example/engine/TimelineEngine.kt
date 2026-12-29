@@ -1357,7 +1357,11 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val next = TimelineClipEdits.trimLeft(current, clipId, requested) ?: return
     recordHistory(TimelineActionType.TRIM_LEFT, "Trim Start", setOf(clipId))
     _timeline.value = withClampedAudioFades(next, clipId)
-    if (isFirstMainClip) enforceZeroPointLock()
+    // Re-pack the main lane after EVERY main-track left trim (symmetric with trimClipRight).
+    // Left-extending a middle clip used to overlap the previous clip (double audio) and
+    // left-shortening used to leave a permanent hole in the packed track; packMainTrack
+    // resolves both, keeping the TL-05 back-to-back invariant.
+    if (view.trackType == TrackType.MAIN_VIDEO) enforceMainTrackContinuity()
   }
 
   fun trimClipRight(clipId: String, newDurationMs: Long, snap: Boolean = true) = withStateLock {
@@ -1777,26 +1781,36 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     if (!isTrackLocked(TrackType.MAIN_VIDEO)) {
       _timeline.value.videoClips.filter { it.id in targets }.forEach { clip ->
         val newId = UUID.randomUUID().toString()
-        val copy = clip.copy(
-          id = newId,
-          timelineStartMs = clip.timelineStartMs + clip.durationMs,
-          cutoutClip = duplicatedCutoutRecord(clip, newId),
-        )
         // TL-05: the main video track is PACKED back-to-back - the duplicate's start is exactly
         // where the next packed clip begins. RIPPLE-insert policy: shift every downstream main
         // clip by the copy's duration so the new copy never overlaps existing media.
-        val insertAt = copy.timelineStartMs
-        newVideo.clear()
-        newVideo.addAll(
-          _timeline.value.videoClips.map {
-            if (it.id != clip.id && it.timelineStartMs >= insertAt) {
-              it.copy(timelineStartMs = it.timelineStartMs + clip.durationMs)
-            } else it
-          }
+        // Accumulate on the WORKING list: rebuilding from the still-uncommitted original here
+        // erased the previous iteration's copy + ripple, silently dropping all but the last
+        // duplicate when several main clips were duplicated in one multi-select operation. The
+        // host's CURRENT (working-list) start is what matters: an earlier duplicate of the same
+        // operation already rippled it, and a stale pre-edit start would tear the packing.
+        val hostStartMs = newVideo.firstOrNull { it.id == clip.id }?.timelineStartMs
+          ?: clip.timelineStartMs
+        val copy = clip.copy(
+          id = newId,
+          timelineStartMs = hostStartMs + clip.durationMs,
+          cutoutClip = duplicatedCutoutRecord(clip, newId),
         )
+        val insertAt = copy.timelineStartMs
+        for (i in newVideo.indices) {
+          val it = newVideo[i]
+          if (it.id != clip.id && it.timelineStartMs >= insertAt) {
+            newVideo[i] = it.copy(timelineStartMs = it.timelineStartMs + clip.durationMs)
+          }
+        }
         newVideo.add(copy)
         newSelected.add(copy.id)
-        duplicatedMedia[clip.id] = newId to clip.durationMs
+        // The effect-carry shift must be the duplicate's TRUE offset from the original host
+        // start. Storing just `durationMs` is wrong for hosts that an earlier duplicate of this
+        // same operation already rippled: the carried effect row would land beside the
+        // duplicate's OLD position (for BODY effects, which use their own window, that means a
+        // silent no-op on the duplicate).
+        duplicatedMedia[clip.id] = newId to (copy.timelineStartMs - clip.timelineStartMs)
       }
     }
     if (!isTrackLocked(TrackType.OVERLAY)) {
@@ -1924,6 +1938,15 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         val clip = _timeline.value.videoClips.find { it.id == selected.clipId } ?: return false
         val copy = clip.copy(id = UUID.randomUUID().toString(), timelineStartMs = clip.timelineStartMs + clip.durationMs)
         val list = _timeline.value.videoClips.toMutableList()
+        // TL-05 ripple-insert, same rule as duplicateClips: shift every downstream main clip so
+        // the duplicate never overlaps the packed track. Without this, the single-selection
+        // duplicate overlapped the next clip (double audio + nondeterministic mainVideoClipAt).
+        for (i in list.indices) {
+          val existing = list[i]
+          if (existing.id != clip.id && existing.timelineStartMs >= copy.timelineStartMs) {
+            list[i] = existing.copy(timelineStartMs = existing.timelineStartMs + clip.durationMs)
+          }
+        }
         list.add(copy)
         // Carry the host's effect clips onto the duplicate (same rule as duplicateClips), so a
         // single-clip duplicate keeps its committed Video/Photo effects too.
@@ -2060,19 +2083,28 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     items.forEach { item ->
       when (item) {
         is VideoClip -> {
-          if (!isTrackLocked(TrackType.MAIN_VIDEO)) {
+          if (item.trackIndex > 0) {
+            // An overlay/PIP clip must return to its overlay lane. Pasting it onto the packed
+            // main track rippled and corrupted the main track and destroyed the layering
+            // (duplicate paths already route overlays back to their own lane).
+            if (!isTrackLocked(TrackType.OVERLAY)) {
+              val copy = item.copy(id = UUID.randomUUID().toString(), timelineStartMs = playhead)
+              newOverlay.add(copy)
+              newSelected.add(copy.id)
+            }
+          } else if (!isTrackLocked(TrackType.MAIN_VIDEO)) {
             val copy = item.copy(id = UUID.randomUUID().toString(), timelineStartMs = playhead)
             // TL-05: RIPPLE-insert policy on the packed main track - make room for the pasted
             // clip by shifting downstream main clips instead of overlapping them (which made
-            // mainVideoClipAt nondeterministic and double-mixed the audio).
-            newVideo.clear()
-            newVideo.addAll(
-              _timeline.value.videoClips.map {
-                if (it.timelineStartMs >= playhead) {
-                  it.copy(timelineStartMs = it.timelineStartMs + item.durationMs)
-                } else it
+            // mainVideoClipAt nondeterministic and double-mixed the audio). Accumulate on the
+            // WORKING list: rebuilding from the uncommitted original erased the previous
+            // iteration's shift + copy, dropping all but the last pasted main clip.
+            for (i in newVideo.indices) {
+              val it = newVideo[i]
+              if (it.timelineStartMs >= playhead) {
+                newVideo[i] = it.copy(timelineStartMs = it.timelineStartMs + item.durationMs)
               }
-            )
+            }
             newVideo.add(copy)
             newSelected.add(copy.id)
           }
@@ -4508,7 +4540,11 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     val targetClipId = targetVideoClip?.id
 
     val existing = if (targetClipId != null) {
-      _timeline.value.effectClips.find { it.targetClipId == targetClipId || (it.timelineStartMs == startMs && it.durationMs == durationMs) }
+      // STRICT targeting: an effect row binds to its host by targetClipId only. The old fallback
+      // "same window" clause let applying an effect RETARGET an unrelated row (e.g. an effect
+      // committed on an overlay that happened to span the same window), silently stripping that
+      // overlay's effect. Everywhere else (delete, duplicate, evaluator) rows bind by host id.
+      _timeline.value.effectClips.find { it.targetClipId == targetClipId }
     } else {
       (sel as? SelectedTrackElement.Effect)?.let { effSel ->
         _timeline.value.effectClips.find { it.id == effSel.clipId }
@@ -4558,11 +4594,13 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       }
       val targetClipId = targetClip?.id
 
+      // STRICT targeting: remove the rows bound to this host (or the explicitly selected row).
+      // The old window-equality and playhead-overlap clauses deleted UNRELATED rows - e.g.
+      // "remove effect" while the CTI sat inside any effect row's window erased that row even
+      // though it targeted a different clip.
       val toRemove = _timeline.value.effectClips.filter {
         (targetClipId != null && it.targetClipId == targetClipId) ||
-        (sel is SelectedTrackElement.Effect && it.id == sel.clipId) ||
-        (targetClip != null && it.timelineStartMs == targetClip.timelineStartMs && it.durationMs == targetClip.durationMs) ||
-        (_currentPositionMs.value >= it.timelineStartMs && _currentPositionMs.value < it.timelineStartMs + it.durationMs)
+        (sel is SelectedTrackElement.Effect && it.id == sel.clipId)
       }
 
       if (toRemove.isNotEmpty()) {
@@ -6175,7 +6213,10 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       sourceEndMs = sourceEnd,
       sourceTotalDurationMs = clip.sourceTotalDurationMs,
       volume = clip.volume,
-      isMuted = clip.isMuted,
+      // The extracted clip must be AUDIBLE: inheriting the source clip's isMuted made the
+      // detach flow produce a silent clip whenever the source was muted (the source clip gets
+      // hasAudio=false + isMuted=true below, so muting it again adds nothing).
+      isMuted = false,
       speed = clip.speed,
       fadeInMs = 0L,
       fadeOutMs = 0L,
@@ -6240,6 +6281,10 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
    */
   fun updateAudioVolumeKeyframe(clipId: String, keyframeId: String, newTimeMs: Long, newVolume: Float) {
     withStateLock {
+      // Coalesced history: the envelope editor drags an existing keyframe through many pointer
+      // events; without this the move was not undoable and silently swept into the NEXT
+      // recorded edit's undo snapshot (add/delete keyframes already record).
+      recordHistoryCoalesced("audio_kf:$clipId")
       val list = _timeline.value.audioClips.map { clip ->
         if (clip.id == clipId) {
           val clampedTime = newTimeMs.coerceIn(0L, clip.durationMs)

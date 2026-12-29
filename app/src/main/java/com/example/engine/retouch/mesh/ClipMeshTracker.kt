@@ -462,6 +462,10 @@ class ClipMeshTracker(
     caches.clear()
     lastSeen.clear()
     latestRequestedUs.clear()
+    // The per-clip MediaMetadataRetriever pools (up to 4 retrievers per analyzed clip) were
+    // never released - shutdown() listed every map except `frames`. Native fds + retriever
+    // memory accumulated across projects for the whole process lifetime.
+    runCatching { frames.close() }
   }
 
   companion object {

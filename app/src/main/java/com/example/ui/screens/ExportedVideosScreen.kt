@@ -145,15 +145,28 @@ fun ExportedVideosScreen(
               Row {
                 IconButton(
                   onClick = {
-                    val file = File(video.filePath)
-                    if (file.exists()) {
-                      val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "video/mp4"
-                        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-                        putExtra(Intent.EXTRA_STREAM, uri)
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    // 16-agent security audit: getUriForFile throws IllegalArgumentException for
+                    // a path the FileProvider does not map (e.g. legacy external-files fallback
+                    // records) - the unguarded throw crashed the app on tap. Fail honestly with
+                    // a toast instead (FloatingExportProgress already follows this pattern).
+                    runCatching {
+                      val file = File(video.filePath)
+                      if (file.exists()) {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                          type = "video/mp4"
+                          val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+                          putExtra(Intent.EXTRA_STREAM, uri)
+                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(Intent.createChooser(shareIntent, "Share Video"))
                       }
-                      context.startActivity(Intent.createChooser(shareIntent, "Share Video"))
+                    }.onFailure { t ->
+                      android.util.Log.w("ExportedVideos", "Share failed for ${video.filePath}", t)
+                      android.widget.Toast.makeText(
+                        context,
+                        "This recording can no longer be shared from its saved location.",
+                        android.widget.Toast.LENGTH_LONG
+                      ).show()
                     }
                   }
                 ) {

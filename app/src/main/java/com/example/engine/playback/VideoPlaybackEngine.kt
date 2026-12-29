@@ -94,6 +94,8 @@ class VideoPlaybackEngine(
     private const val TAG = "VideoPlaybackEngine"
     private const val UI_TICK_MS = 16L
     private const val PAUSED_SEEK_EPSILON_MS = 30L
+    /** Minimum gap between paused secondary-player seeks while a scrub drag is in progress. */
+    private const val SCRUB_SECONDARY_SYNC_INTERVAL_MS = 60L
     /**
      * Minimum gap between two repaints of the held (paused) frame. Slider drags emit far
      * faster than this, so the trailing repaint in [requestPausedFrameRefresh] guarantees
@@ -2126,9 +2128,21 @@ class VideoPlaybackEngine(
     _currentPositionMs.value = bounded
     _activeClip.value = findClipAt(bounded)
     engineController.scrubTo(bounded)
-    syncOverlayPlayers(bounded)
-    syncAudioTrackPlayers(bounded)
+    // 16-agent playback audit: during a drag this issued an EXACT seek on EVERY secondary
+    // player per pointer tick - each one flushes its decoder/sink, the documented "audio
+    // tuk-tuk" seek storm the main-player path already coalesces (PlaybackController
+    // SCRUB_SEEK_COALESCE_MS = 30). Throttle the paused secondary syncs; the final exact
+    // position is always locked by stopScrubbing below.
+    val now = android.os.SystemClock.elapsedRealtime()
+    if (now - lastScrubSecondarySyncElapsedMs >= SCRUB_SECONDARY_SYNC_INTERVAL_MS) {
+      lastScrubSecondarySyncElapsedMs = now
+      syncOverlayPlayers(bounded)
+      syncAudioTrackPlayers(bounded)
+    }
   }
+
+  /** Last time scrubTo synced the secondary players (elapsedRealtime ms). */
+  private var lastScrubSecondarySyncElapsedMs = 0L
 
   fun stopScrubbing(finalPosMs: Long? = null) {
     val target = finalPosMs ?: currentPosMs

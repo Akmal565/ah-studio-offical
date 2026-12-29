@@ -187,7 +187,11 @@ object TimelineTrackRules {
       audioClips = timeline.audioClips.shift(TrackType.AUDIO, audioLens),
       textClips = timeline.textClips.shift(TrackType.TEXT, textLens),
       stickerClips = timeline.stickerClips.shift(TrackType.STICKER, stickerLens),
-      effectClips = timeline.effectClips.shift(TrackType.EFFECT, effectLens)
+      effectClips = timeline.effectClips.shift(TrackType.EFFECT, effectLens),
+      // Shapes must shift with everything else (TL-06 includes them in rippleFrom and
+      // clampToMainTrackEnd): omitting them here tore shape clips away from the rest of the
+      // layout on "move all tracks" / whole-timeline drags.
+      shapeClips = timeline.shapeClips.shift(TrackType.SHAPE, shapeLens)
     )
   }
 

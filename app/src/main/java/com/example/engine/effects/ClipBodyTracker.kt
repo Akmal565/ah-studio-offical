@@ -230,6 +230,11 @@ class ClipBodyTracker(
     }
 
   private fun detect(clipId: String, sourceTimeUs: Long): BodyPose? {
+    // The pool's documented gate for EVERY detector entry point: a detection started while the
+    // panel's warm-up pass is still holding the pose detector would collide on the SAME ML Kit
+    // client (inference-in-flight throws) - the "panel opens, body tracking silently dead" bug
+    // class. MotionTrackerEngine already awaits; this path bypassed it. Cheap no-op once warm.
+    runCatching { kotlinx.coroutines.runBlocking { MlKitDetectorPool.awaitWarmUp() } }
     // Per-clip lock: parallel prewarm workers (4 threads in ExportTrackingPrewarm) can run
     // detection for different clips at once, but the per-clip MediaMetadataRetriever is not
     // thread-safe so two threads must never enter `detect` for the same clip simultaneously.

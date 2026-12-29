@@ -112,6 +112,10 @@ object SmartMediaAnalysis {
           ?: return@withContext null
         val sourceAspect = first.width.toFloat() / first.height.toFloat()
         if (!AutoReframePlanner.needsReframe(sourceAspect, canvasAspect)) return@withContext null
+        // Pool warm-up gate (same contract ClipBodyTracker now follows): face/object detection
+        // racing the panel warm-up on the SAME detector instance throws inference-in-flight,
+        // which used to surface as "Auto Reframe found no subject" with the panel freshly opened.
+        runCatching { kotlinx.coroutines.runBlocking { MlKitDetectorPool.awaitWarmUp() } }
 
         val step = max(REFRAME_SAMPLE_MS, clip.durationMs / MAX_REFRAME_SAMPLES)
         val samples = ArrayList<SubjectSample>()

@@ -45,6 +45,11 @@ class FaceBeautyStage {
       emptyList()
     }
     val face = faces.maxByOrNull { it.bounds.width * it.bounds.height } ?: return srcTex
+    // BUG-B serve-decay (face-stack twin of the retouch mask decay): fade the beauty strengths
+    // when the served face is a stale hold so smoothing/whitening never renders at FULL strength
+    // from a position up to 800 ms old.
+    val serveScale = source.servedFaceAgeUs(clip.id)
+      ?.let { com.example.engine.retouch.video.RetouchServePolicy.strengthScale(it) } ?: 1f
     val b = face.bounds
     val placement = placementOverride ?: faceClipPlacement(clip, timelinePosMs, width, height, transform)
     fun uvOf(p: com.ahstudio.face.core.Vec2): Pair<Float, Float> {
@@ -81,8 +86,8 @@ class FaceBeautyStage {
       GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uFaceRadius"), faceRx, faceRy)
       GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uMouthCenter"), mouthUv.first, mouthUv.second)
       GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uMouthRadius"), faceRx * 0.38f, faceRy * 0.16f)
-      GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uSkin"), params.skinSmooth)
-      GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uTeeth"), params.teethWhiten)
+      GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uSkin"), params.skinSmooth * serveScale)
+      GLES20.glUniform1f(GLES20.glGetUniformLocation(program, "uTeeth"), params.teethWhiten * serveScale)
       GLES20.glUniform2f(GLES20.glGetUniformLocation(program, "uTexel"), 1f / width, 1f / height)
       val aPos = GLES20.glGetAttribLocation(program, "aPos")
       // Drain errors left behind by earlier stages so the post-draw check is attributable here.

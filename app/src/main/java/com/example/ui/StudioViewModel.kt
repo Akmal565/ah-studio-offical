@@ -2473,6 +2473,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     timelineEngine.setAspectRatio(template.aspectRatio)
     timelineEngine.setCanvasBackgroundColor(0xFF000000)
     timelineEngine.loadTimeline(generatedTimeline)
+    // TL-01: a template creates a NEW project - drop the previous project's undo history so
+    // Undo can never restore the prior project's timeline over the template (cross-project
+    // data loss). createNewProject / loadProject / restoreCrashRecoverySession all do this.
+    timelineEngine.clearHistory()
     _isCanvasConfiguredByMedia.value = true
     saveCurrentProject()
     navigateTo(AppScreen.EDITOR)
@@ -4810,7 +4814,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     if (retouchPillJob?.isActive == true) return
     retouchPillJob = viewModelScope.launch {
       // viewModelScope cancellation ends this loop (delay is a cancellation checkpoint).
+      // 16-agent battery audit: the poll previously ran for the REST OF THE SESSION once the
+      // Retouch tab had been opened (2.5 wake-ups/s forever). The pill is only visible while
+      // the RETOUCH tab is up - park the loop while any other tab is active.
       while (true) {
+        if (_activeToolbarTab.value != EditorToolbarTab.RETOUCH) {
+          kotlinx.coroutines.delay(800)
+          continue
+        }
         val clip = getSelectedRetouchClip()
         val state = clip?.let { retouchStateOf(it.id) }
         val active = state != null && !state.isIdentity()
@@ -6750,6 +6761,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     clipFaceTracker = null
     runCatching { clipBodyTracker?.shutdown() }
     clipBodyTracker = null
+    // The mesh tracker is a process-wide singleton: without this teardown its per-clip caches,
+    // analyzer pools and MediaMetadataRetriever pools survived every project close. The next
+    // retouch session lazily rebuilds it (RetouchSourceInstaller.ensure is idempotent).
+    runCatching { com.example.engine.retouch.detection.RetouchSourceInstaller.shutdown() }
     playbackEngine.release()
     audioEngine.release()
     videoExporter.release()

@@ -56,7 +56,18 @@ class FaceWarpStage {
     // Clip-local time drives the time-based warp channels (Wink); preview and export both pass the
     // timeline position, so the same frame always warps identically.
     val clipTimeMs = (timelinePosMs - clip.timelineStartMs).coerceAtLeast(0L)
-    val ops = FaceWarpMapper.toTextureSpace(faces.flatMap { WarpOps.forFace(it, params, clipTimeMs) }, placement)
+    // BUG-B serve-decay (face-stack twin of the retouch mask decay): when the served face is a
+    // stale hold (playback outran detection / post-seek hold), fade the warp op strengths by the
+    // same RetouchServePolicy curve the retouch mask stack uses instead of warping at FULL
+    // strength from a face position that may be up to 800 ms old.
+    val serveScale = source.servedFaceAgeUs(clip.id)
+      ?.let { com.example.engine.retouch.video.RetouchServePolicy.strengthScale(it) } ?: 1f
+    val ops = FaceWarpMapper.toTextureSpace(
+      faces.flatMap { WarpOps.forFace(it, params, clipTimeMs) }.map { op ->
+        if (serveScale < 0.999f) op.copy(strength = op.strength * serveScale) else op
+      },
+      placement
+    )
     if (ops.isEmpty()) return srcTex
 
     val prevFbo = IntArray(1); GLES20.glGetIntegerv(GLES20.GL_FRAMEBUFFER_BINDING, prevFbo, 0)

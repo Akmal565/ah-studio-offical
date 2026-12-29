@@ -133,6 +133,12 @@ object CaptionRenderSyncPolicy {
     mix(clip.text.hashCode())
     mixLong(clip.timelineStartMs)
     mixLong(clip.durationMs)
+    // Style toggles that change the Typeface/paint but were NOT hashed: italic swaps the loaded
+    // font style and underline changes the paint - without these terms the GPU text texture
+    // cache served the pre-toggle style forever ("it updates only when I drag the text").
+    mix(if (clip.isItalic) 1 else 0)
+    mix(if (clip.isUnderline) 1 else 0)
+    mixLong(clip.animDurationMs)
     mix(clip.words.hashCode())
     mixLong(clip.textColor)
     mix(clip.fontSizeSp.toRawBits())

@@ -229,57 +229,12 @@ class GpuCompositionRenderer(private val context: Context) {
       else -> -1
     }
 
-    fun isPostProcessShaderEffect(type: EffectType): Boolean {
-      return when (type) {
-        EffectType.BLUR, EffectType.SOFT_FOCUS, EffectType.SHARPEN,
-        EffectType.MOSAIC,
-        EffectType.VFX_BLUR_1, EffectType.VFX_BLUR_3, EffectType.VFX_BLUR_8,
-        EffectType.VFX_BLUR_9, EffectType.VFX_BLUR_10, EffectType.VFX_BLUR_11,
-        EffectType.VFX_BLUR_12, EffectType.VFX_BLUR_13, EffectType.VFX_BLUR_15,
-        EffectType.MOTION_BLUR, EffectType.VFX_VIRAL_1, EffectType.VFX_VIRAL_14,
-        EffectType.VFX_BLUR_2, EffectType.VFX_BLUR_4, EffectType.VFX_BLUR_5,
-        EffectType.VFX_BLUR_6, EffectType.VFX_BLUR_7, EffectType.VFX_BLUR_14,
-        EffectType.GLOW, EffectType.HALO_GLOW,
-        EffectType.VFX_LIGHT_4, EffectType.VFX_LIGHT_7, EffectType.VFX_LIGHT_14,
-        EffectType.VFX_LIGHT_18, EffectType.VFX_LIGHT_19, EffectType.VFX_VIRAL_21,
-        EffectType.VFX_VIRAL_22,
-        EffectType.SHAKE, EffectType.CAMERA_MOVEMENT, EffectType.PARTY_CONFUSED,
-        EffectType.VFX_VIRAL_6, EffectType.VFX_VIRAL_15, EffectType.VFX_GLITCH_14,
-        EffectType.VFX_GLITCH_16, EffectType.VFX_GLITCH_19,
-        EffectType.ZOOM, EffectType.SKATER_ZOOM, EffectType.VERTIGO_DOLLY, EffectType.WARP_SPEED,
-        EffectType.VFX_VIRAL_12, EffectType.VFX_VIRAL_16, EffectType.VFX_VIRAL_17,
-        EffectType.VFX_VIRAL_35, EffectType.VFX_3D_9,
-        EffectType.SPIN, EffectType.VFX_VIRAL_20, EffectType.VFX_3D_8, EffectType.VFX_3D_15,
-        EffectType.FLASH, EffectType.VFX_VIRAL_11, EffectType.VFX_VIRAL_36,
-        EffectType.VFX_LIGHT_16, EffectType.VFX_VIRAL_23,
-        EffectType.STROBE,
-        EffectType.GLITCH, EffectType.CRT_TV, EffectType.VHS_VINTAGE, EffectType.AI_GLITCH_REALITY,
-        EffectType.VFX_GLITCH_1, EffectType.VFX_GLITCH_2, EffectType.VFX_GLITCH_3,
-        EffectType.VFX_GLITCH_6, EffectType.VFX_GLITCH_7, EffectType.VFX_GLITCH_8,
-        EffectType.VFX_GLITCH_9, EffectType.VFX_GLITCH_10, EffectType.VFX_GLITCH_11,
-        EffectType.VFX_GLITCH_13, EffectType.VFX_GLITCH_17, EffectType.VFX_GLITCH_18,
-        EffectType.VFX_GLITCH_20, EffectType.VFX_RETRO_1, EffectType.VFX_RETRO_10,
-        EffectType.VFX_VIRAL_4, EffectType.VFX_VIRAL_30, EffectType.VFX_VIRAL_31,
-        EffectType.RGB_SPLIT, EffectType.VFX_VIRAL_5, EffectType.VFX_VIRAL_29,
-        EffectType.VFX_GLITCH_12,
-        EffectType.DISTORTION, EffectType.WAVE, EffectType.RIPPLE, EffectType.FISHEYE,
-        EffectType.ACID_TRIP, EffectType.FUNNY_ALIEN_WARP, EffectType.VFX_GLITCH_4,
-        EffectType.VFX_GLITCH_5, EffectType.VFX_GLITCH_15, EffectType.VFX_VIRAL_8,
-        EffectType.VFX_VIRAL_9, EffectType.VFX_3D_2,
-        EffectType.LENS_FLARE, EffectType.SOLAR_FLARE, EffectType.VFX_LIGHT_2,
-        EffectType.LIGHT_LEAK, EffectType.GOLDEN_HOUR, EffectType.BOKEH, EffectType.PARTY_PRISM,
-        EffectType.VFX_LIGHT_1, EffectType.VFX_LIGHT_3, EffectType.VFX_LIGHT_5,
-        EffectType.VFX_LIGHT_10, EffectType.VFX_LIGHT_17, EffectType.VFX_RETRO_7,
-        EffectType.VFX_VIRAL_24,
-        EffectType.VIGNETTE, EffectType.NOISE, EffectType.THERMAL_CAMERA,
-        EffectType.BLUEPRINT_CAD, EffectType.POP_ART_POSTER, EffectType.SEPIA_VINTAGE,
-        EffectType.POLAROID_VINTAGE, EffectType.OIL_PAINTING, EffectType.HALFTONE_DOT,
-        EffectType.COMIC_SKETCH, EffectType.MIRROR -> true
-        else -> type.name.startsWith("VFX_BLUR_") || type.name.startsWith("VFX_GLITCH_") ||
-                type.name.startsWith("VFX_LIGHT_") || type.name.startsWith("VFX_RETRO_") ||
-                type.name.startsWith("VFX_DISTORT_") || type.name.startsWith("VFX_COLOR_")
-      }
-    }
+    fun isPostProcessShaderEffect(type: EffectType): Boolean =
+      // Single source of truth in VideoEffectRenderer: the same set also EXCLUDES those types
+      // from the legacy ColorMatrix / MVP motion on this GPU path, so every effect is applied
+      // exactly once (by its shader) instead of twice (matrix/MVP + shader).
+      VideoEffectRenderer.hasGpuPostProcessShader(type)
+
     private const val FLOAT_SIZE_BYTES = 4
     private const val TRIANGLE_VERTICES_DATA_STRIDE_BYTES = 4 * FLOAT_SIZE_BYTES
     private const val POSITION_DATA_OFFSET = 0
@@ -288,6 +243,8 @@ class GpuCompositionRenderer(private val context: Context) {
     private const val STAB_MESH_ROWS = 32
     private const val STAB_MESH_VERTEX_COUNT = STAB_MESH_COLS * STAB_MESH_ROWS * 6
     private const val MAX_UNTOUCHED_CACHE_FRAMES = 60
+    /** Decode cap for chroma/background image bitmaps (matches PreviewCompositor.MAX_IMAGE_EDGE). */
+    private const val MAX_IMAGE_EDGE = 1920
     /** Per-overlay full-viewport RGBA FBOs kept alive between frames (one per overlay clip id). */
     private const val MAX_OVERLAY_FBO_POOL = 24
     /** Above the base clip (z 0), below PIP overlays (z 100+). */
@@ -783,7 +740,10 @@ class GpuCompositionRenderer(private val context: Context) {
     // recolor a PIP, and keyframed intensity (not the clip's static slider) is what is drawn.
     val fxColorMatrix = VideoEffectRenderer.calculateEffectColorMatrix(
       effectClipsFor(frame, frame.activeClip?.id),
-      frame.timelinePosMs
+      frame.timelinePosMs,
+      // GPU path: shader-backed effects run as real post-process passes below - including their
+      // canvas-approximation matrix here applied every colour preset twice (~2x strength).
+      excludeGpuShaderEffects = true
     )
 
     // 1. Process Main Base Video Clip
@@ -1056,7 +1016,8 @@ class GpuCompositionRenderer(private val context: Context) {
           chromaKey = ChromaKeyResolver.settingsFor(overlay.clip, chromaKey),
           effectColorMatrix = VideoEffectRenderer.calculateEffectColorMatrix(
             effectClipsFor(frame, overlay.clip.id),
-            frame.timelinePosMs
+            frame.timelinePosMs,
+            excludeGpuShaderEffects = true
           ),
           timelinePosMs = frame.timelinePosMs,
           fallbackAdjustments = timelineAdjustments,
@@ -1109,7 +1070,8 @@ class GpuCompositionRenderer(private val context: Context) {
           frame.activeEffects
             .filter { it.clip.targetClipId == overlay.clip.id }
             .map { it.clip },
-          frame.timelinePosMs
+          frame.timelinePosMs,
+          excludeGpuShaderEffects = true
         )
         val ovDraw = overlayDrawMatrix(
           overlay, isOvOes, viewportWidth, viewportHeight, includeCropDrafts, ovMotion
@@ -1685,16 +1647,36 @@ class GpuCompositionRenderer(private val context: Context) {
         null, "" -> java.io.File(uri).inputStream()
         else -> context.contentResolver.openInputStream(parsed) ?: return null
       }
-      stream.use { java.io.BufferedInputStream(it) }.use { android.graphics.BitmapFactory.decodeStream(it) }
+      // Bound the decode (16-agent memory audit): this ran a FULL-resolution
+      // BitmapFactory.decodeStream on the GL thread - a 12 MP photo was a 48 MB Java bitmap +
+      // a 48 MB GPU texture, twice per distinct background, decoded ON THE RENDER THREAD. Cap
+      // the edge like the preview image loader (MAX_IMAGE_EDGE) and decode EXIF-upright so a
+      // portrait background photo matches what the player path shows.
+      val boundsOpts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+      val boundsStream = when (parsed.scheme?.lowercase()) {
+        "file" -> java.io.File(parsed.path ?: return null).inputStream()
+        "content", "android.resource" -> context.contentResolver.openInputStream(parsed) ?: return null
+        null, "" -> java.io.File(uri).inputStream()
+        else -> context.contentResolver.openInputStream(parsed) ?: return null
+      }
+      boundsStream.use { android.graphics.BitmapFactory.decodeStream(it, null, boundsOpts) }
+      var sample = 1
+      while (maxOf(boundsOpts.outWidth, boundsOpts.outHeight) / (sample * 2) >= MAX_IMAGE_EDGE) sample *= 2
+      val decodeOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
+      stream.use { java.io.BufferedInputStream(it) }
+        .use { android.graphics.BitmapFactory.decodeStream(it, null, decodeOpts) }
     } catch (t: Throwable) {
       Log.w(TAG, "Chroma background image could not be decoded: $uri", t)
       null
     } ?: return null
-    val w = bitmap.width
-    val h = bitmap.height
-    val generation = bitmap.generationId
-    val texId = uploadImageTexture("chroma_bg:$uri", bitmap)
-    bitmap.recycle()
+    val upright = runCatching {
+      com.example.engine.media.ExifOrientation.toUpright(context, android.net.Uri.parse(uri), bitmap)
+    }.getOrDefault(bitmap)
+    val w = upright.width
+    val h = upright.height
+    val generation = upright.generationId
+    val texId = uploadImageTexture("chroma_bg:$uri", upright)
+    upright.recycle()
     if (texId <= 0) return null
     val entry = CachedTexture(texId, w, h, generation, currentFrameCounter)
     chromaBackgroundBitmaps[uri] = entry
@@ -2288,7 +2270,7 @@ class GpuCompositionRenderer(private val context: Context) {
     }
 
     if (frame.activeEffects.isNotEmpty()) {
-      val motion = VideoEffectRenderer.calculateMotionTransform(effectClipsFor(frame, clip?.id), frame.timelinePosMs)
+      val motion = VideoEffectRenderer.calculateMotionTransform(effectClipsFor(frame, clip?.id), frame.timelinePosMs, excludeGpuShaderEffects = true)
       Matrix.scaleM(mvpMatrix, 0, motion.scaleX, motion.scaleY, 1f)
       Matrix.rotateM(mvpMatrix, 0, -motion.rotation, 0f, 0f, 1f)
       Matrix.translateM(mvpMatrix, 0, motion.translationX * 2f, -motion.translationY * 2f, 0f)

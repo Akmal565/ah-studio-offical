@@ -3219,12 +3219,17 @@ class AsyncFramePipelineEngine(private val context: Context) {
         inSampleSize = sampleSize
         inPreferredConfig = Bitmap.Config.ARGB_8888
       }
-      val rawBmp = if (uri.scheme == "content") {
+      val rawBmp0 = if (uri.scheme == "content") {
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, decodeOpts) }
       } else {
         val path = if (uri.scheme == "file") uri.path ?: uriString else uriString
         BitmapFactory.decodeFile(path, decodeOpts)
       } ?: return null
+      // EXIF-upright decode (16-agent audit P1): export previously wrote the RAW coded pixels,
+      // so portrait phone photos (EXIF 90°) exported sideways while the player-path preview
+      // showed them upright. Rotating here keeps the export identical to the compositor preview
+      // (which applies the same helper) and to the player path.
+      val rawBmp = com.example.engine.media.ExifOrientation.toUpright(context, uri, rawBmp0)
 
       // Scale to strictly fit within timeline export resolution if still larger
       if (rawBmp.width > maxW || rawBmp.height > maxH) {

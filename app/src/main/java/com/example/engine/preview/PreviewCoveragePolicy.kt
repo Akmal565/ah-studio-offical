@@ -57,6 +57,13 @@ object PreviewCoveragePolicy {
     // renderer whose presentation chain is verifiable (generation bump -> decode -> draw ->
     // swapBuffers), and it grades every layer with the export shaders.
     if (hasActiveLook(timeline)) return true
+    // Keyframed legacy colour (brightness / contrast / saturation): only the compositor evaluates
+    // clip keyframes over time (GpuCompositionRenderer folds them into the base adjustments at
+    // render time). The player path resolves its look from STATIC adjustments only, so a clip
+    // whose colour animates through keyframes previewed frozen while the export animated - the
+    // same preview/export parity break the look term above guards. Main-track clips only: the
+    // compositor applies colour keyframes in its main base pass.
+    if (timeline.videoClips.any { hasColourKeyframes(it) }) return true
     // Tracked blur / mosaic regions are compositor-only.
     if (timeline.effectClips.isNotEmpty()) return true
     // Mask & Blend are compositor-only features: the shape mask is a fragment-shader uniform
@@ -77,6 +84,10 @@ object PreviewCoveragePolicy {
     val json = clip.faceReshape ?: return false
     return runCatching { DeformationCodec.decode(json).isFaceDeformActive() }.getOrDefault(false)
   }
+
+  /** True when the clip carries legacy colour keyframes that actually change the picture. */
+  private fun hasColourKeyframes(clip: VideoClip): Boolean =
+    clip.keyframes.any { it.brightness != 0f || it.contrast != 1f || it.saturation != 1f }
 
   /**
    * True when any clip in the timeline has retouch the compositor must render.

@@ -226,10 +226,19 @@ object MediaMetadataHelper {
         BitmapFactory.decodeStream(stream, null, options)
       }
       if (options.outWidth <= 0 || options.outHeight <= 0) return null
+      // EXIF-upright metadata (16-agent audit P1): phone photos store the RAW coded bounds and
+      // carry the upright orientation in EXIF. Reporting the raw dims made the project canvas
+      // auto-configure with a sideways aspect while the player path showed the upright picture.
+      // Report the EXIF-upright dimensions; rotationDegrees stays 0 because every decode path
+      // (compositor / export, via ExifOrientation.toUpright) bakes the rotation into the pixels.
+      val exifDegrees = ExifOrientation.rotationDegrees(context, uri)
+      val swap = ExifOrientation.swapsDimensions(exifDegrees)
+      val width = if (swap) options.outHeight else options.outWidth
+      val height = if (swap) options.outWidth else options.outHeight
       RealMediaMetadata(
         durationMs = defaultImageDurationMs,
-        width = options.outWidth,
-        height = options.outHeight,
+        width = width,
+        height = height,
         rotationDegrees = 0,
         frameRate = 30f,
         mimeType = MediaKindClassifier.imageMimeFor(uriString)

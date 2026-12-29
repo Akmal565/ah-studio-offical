@@ -153,6 +153,19 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
           IllegalArgumentException("Body effects apply to video clips — this target is a photo")
         )
       }
+      // POSE-ON-OVERLAY GUARD: the pose-canvas stage renders draws for the MAIN clip only
+      // (GpuCompositionRenderer.buildBodyPoseDraws consumes frame.activeClip; mask FX do work on
+      // overlays via overlayBodyMaskFxStage, the pose family does not). Committing a pose preset
+      // on an overlay video used to report "applied" and then render NOTHING — silently — in
+      // preview AND export. Until the renderer gains per-overlay pose placement, refuse the
+      // commit honestly instead of producing a no-op.
+      if (targetClip != null && targetClip.trackIndex > 0 && definition.poseOverlay != null) {
+        return Result.failure(
+          IllegalArgumentException(
+            "Pose effects currently apply to the main video track — select a main-track clip"
+          )
+        )
+      }
     }
 
     return runCatching {

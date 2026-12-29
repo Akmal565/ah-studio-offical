@@ -32,6 +32,23 @@ interface FaceWarpFaceSource {
      * the default is a no-op for sources without async capacity.
      */
     fun requestAhead(clipId: String, timesUs: List<Long>) = Unit
+
+    /**
+     * Seek invalidation: drop held / queued results for [clipId] so a scrub never serves the
+     * pre-seek face (the warp/beauty/AR stack used to render at the OLD position for up to the
+     * hold window after a seek - the same BUG-B class the retouch mesh source fixed). Default
+     * no-op so custom sources keep working unchanged. Must never throw.
+     */
+    fun onSeek(clipId: String) = Unit
+
+    /**
+     * Age (microseconds) of the face result the LAST [facesAt] call served for [clipId], or
+     * null when the source does not track it. Stages feed this into
+     * `RetouchServePolicy.strengthScale(ageUs)` and fade the served strengths when detection is
+     * stale (preview hold window), exactly like the retouch mask stack - a stale face must not
+     * render at full strength.
+     */
+    fun servedFaceAgeUs(clipId: String): Long? = null
 }
 
 /**

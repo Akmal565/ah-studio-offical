@@ -39,11 +39,78 @@ object VideoEffectRenderer {
   )
 
   /**
+   * True when the GPU compositor renders [type] with its own real post-process shader
+   * (GpuCompositionRenderer delegates its isPostProcessShaderEffect check here).
+   *
+   * SINGLE-SOURCED EXCLUSIVITY RULE: effects in this set must be applied EXACTLY ONCE on the
+   * GPU path - by the shader. The legacy canvas-approximation ColorMatrix and the geometry MVP
+   * motion transform were the pre-shader fallback; the GPU path used to apply BOTH, so 16
+   * colour presets (THERMAL_CAMERA, SEPIA_VINTAGE, ...) rendered ~2x strength (Sepia@0.8 was
+   * near-solid) and 13 motion presets (SHAKE, ZOOM, SPIN, ...) were shaken/zoomed by the MVP
+   * AND again by the shader. The canvas fallback has no shader stage and keeps both.
+   */
+  fun hasGpuPostProcessShader(type: EffectType): Boolean = when (type) {
+    EffectType.BLUR, EffectType.SOFT_FOCUS, EffectType.SHARPEN,
+    EffectType.MOSAIC,
+    EffectType.VFX_BLUR_1, EffectType.VFX_BLUR_3, EffectType.VFX_BLUR_8,
+    EffectType.VFX_BLUR_9, EffectType.VFX_BLUR_10, EffectType.VFX_BLUR_11,
+    EffectType.VFX_BLUR_12, EffectType.VFX_BLUR_13, EffectType.VFX_BLUR_15,
+    EffectType.MOTION_BLUR, EffectType.VFX_VIRAL_1, EffectType.VFX_VIRAL_14,
+    EffectType.VFX_BLUR_2, EffectType.VFX_BLUR_4, EffectType.VFX_BLUR_5,
+    EffectType.VFX_BLUR_6, EffectType.VFX_BLUR_7, EffectType.VFX_BLUR_14,
+    EffectType.GLOW, EffectType.HALO_GLOW,
+    EffectType.VFX_LIGHT_4, EffectType.VFX_LIGHT_7, EffectType.VFX_LIGHT_14,
+    EffectType.VFX_LIGHT_18, EffectType.VFX_LIGHT_19, EffectType.VFX_VIRAL_21,
+    EffectType.VFX_VIRAL_22,
+    EffectType.SHAKE, EffectType.CAMERA_MOVEMENT, EffectType.PARTY_CONFUSED,
+    EffectType.VFX_VIRAL_6, EffectType.VFX_VIRAL_15, EffectType.VFX_GLITCH_14,
+    EffectType.VFX_GLITCH_16, EffectType.VFX_GLITCH_19,
+    EffectType.ZOOM, EffectType.SKATER_ZOOM, EffectType.VERTIGO_DOLLY, EffectType.WARP_SPEED,
+    EffectType.VFX_VIRAL_12, EffectType.VFX_VIRAL_16, EffectType.VFX_VIRAL_17,
+    EffectType.VFX_VIRAL_35, EffectType.VFX_3D_9,
+    EffectType.SPIN, EffectType.VFX_VIRAL_20, EffectType.VFX_3D_8, EffectType.VFX_3D_15,
+    EffectType.FLASH, EffectType.VFX_VIRAL_11, EffectType.VFX_VIRAL_36,
+    EffectType.VFX_LIGHT_16, EffectType.VFX_VIRAL_23,
+    EffectType.STROBE,
+    EffectType.GLITCH, EffectType.CRT_TV, EffectType.VHS_VINTAGE, EffectType.AI_GLITCH_REALITY,
+    EffectType.VFX_GLITCH_1, EffectType.VFX_GLITCH_2, EffectType.VFX_GLITCH_3,
+    EffectType.VFX_GLITCH_6, EffectType.VFX_GLITCH_7, EffectType.VFX_GLITCH_8,
+    EffectType.VFX_GLITCH_9, EffectType.VFX_GLITCH_10, EffectType.VFX_GLITCH_11,
+    EffectType.VFX_GLITCH_13, EffectType.VFX_GLITCH_17, EffectType.VFX_GLITCH_18,
+    EffectType.VFX_GLITCH_20, EffectType.VFX_RETRO_1, EffectType.VFX_RETRO_10,
+    EffectType.VFX_VIRAL_4, EffectType.VFX_VIRAL_30, EffectType.VFX_VIRAL_31,
+    EffectType.RGB_SPLIT, EffectType.VFX_VIRAL_5, EffectType.VFX_VIRAL_29,
+    EffectType.VFX_GLITCH_12,
+    EffectType.DISTORTION, EffectType.WAVE, EffectType.RIPPLE, EffectType.FISHEYE,
+    EffectType.ACID_TRIP, EffectType.FUNNY_ALIEN_WARP, EffectType.VFX_GLITCH_4,
+    EffectType.VFX_GLITCH_5, EffectType.VFX_GLITCH_15, EffectType.VFX_VIRAL_8,
+    EffectType.VFX_VIRAL_9, EffectType.VFX_3D_2,
+    EffectType.LENS_FLARE, EffectType.SOLAR_FLARE, EffectType.VFX_LIGHT_2,
+    EffectType.LIGHT_LEAK, EffectType.GOLDEN_HOUR, EffectType.BOKEH, EffectType.PARTY_PRISM,
+    EffectType.VFX_LIGHT_1, EffectType.VFX_LIGHT_3, EffectType.VFX_LIGHT_5,
+    EffectType.VFX_LIGHT_10, EffectType.VFX_LIGHT_17, EffectType.VFX_RETRO_7,
+    EffectType.VFX_VIRAL_24,
+    EffectType.VIGNETTE, EffectType.NOISE, EffectType.THERMAL_CAMERA,
+    EffectType.BLUEPRINT_CAD, EffectType.POP_ART_POSTER, EffectType.SEPIA_VINTAGE,
+    EffectType.POLAROID_VINTAGE, EffectType.OIL_PAINTING, EffectType.HALFTONE_DOT,
+    EffectType.COMIC_SKETCH, EffectType.MIRROR -> true
+    else -> type.name.startsWith("VFX_BLUR_") || type.name.startsWith("VFX_GLITCH_") ||
+            type.name.startsWith("VFX_LIGHT_") || type.name.startsWith("VFX_RETRO_") ||
+            type.name.startsWith("VFX_DISTORT_") || type.name.startsWith("VFX_COLOR_")
+  }
+
+  /**
    * Calculates the combined motion/transform properties from all active motion effects.
+   *
+   * @param excludeGpuShaderEffects set TRUE only on the GPU compositor path, where the effect
+   *        already runs as a real post-process shader; including it here would apply the same
+   *        motion twice (geometry AND shader). The canvas/player paths keep the matrix because
+   *        they have no shader stage.
    */
   fun calculateMotionTransform(
     activeEffects: List<EffectClip>,
-    currentPosMs: Long
+    currentPosMs: Long,
+    excludeGpuShaderEffects: Boolean = false
   ): EffectMotionTransform {
     var sX = 1f
     var sY = 1f
@@ -56,6 +123,7 @@ object VideoEffectRenderer {
       val relTime = (currentPosMs - effect.timelineStartMs).coerceAtLeast(0L)
       val intensity = effect.intensity.coerceIn(0f, 1f)
       if (intensity <= 0.01f) continue
+      if (excludeGpuShaderEffects && effect.effectType != null && hasGpuPostProcessShader(effect.effectType)) continue
 
       when (effect.effectType) {
         EffectType.SHAKE -> {
@@ -155,10 +223,16 @@ object VideoEffectRenderer {
 
   /**
    * Calculates the combined ColorMatrix from all active color-altering effects.
+   *
+   * @param excludeGpuShaderEffects set TRUE only on the GPU compositor path: those effects run
+   *        as real post-process shaders there, so baking their canvas-approximation matrix into
+   *        the base pass as well applied every colour preset ~twice. Canvas/player paths keep
+   *        the matrix (no shader stage).
    */
   fun calculateEffectColorMatrix(
     activeEffects: List<EffectClip>,
-    currentPosMs: Long
+    currentPosMs: Long,
+    excludeGpuShaderEffects: Boolean = false
   ): ColorMatrix? {
     var combinedMatrix: ColorMatrix? = null
 
@@ -166,6 +240,7 @@ object VideoEffectRenderer {
       val relTime = (currentPosMs - effect.timelineStartMs).coerceAtLeast(0L)
       val intensity = effect.intensity.coerceIn(0f, 1f)
       if (intensity <= 0.01f) continue
+      if (excludeGpuShaderEffects && effect.effectType != null && hasGpuPostProcessShader(effect.effectType)) continue
 
       val mat: ColorMatrix? = when (effect.effectType) {
         EffectType.THERMAL_CAMERA -> {

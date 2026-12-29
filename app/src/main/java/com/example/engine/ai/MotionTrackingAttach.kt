@@ -238,6 +238,19 @@ class MotionFaceFallbackSource(
         runCatching { primary.requestAhead(clipId, timesUs) }
     }
 
+    /**
+     * Seek invalidation + serve-age MUST be forwarded to the primary (16-agent QA finding): the
+     * registry is installed with THIS wrapper, so the interface defaults would make the
+     * warp/beauty/AR serve-decay and the seek reset dead code in the live stack. The
+     * motion-tracking fallback itself is a pure state lookup with its own lifetime, so forwarding
+     * the primary's answers is exactly right.
+     */
+    override fun onSeek(clipId: String) {
+        runCatching { primary.onSeek(clipId) }
+    }
+
+    override fun servedFaceAgeUs(clipId: String): Long? = primary.servedFaceAgeUs(clipId)
+
     private fun logFallbackFailure(clipId: String, sourceTimeUs: Long, failure: Throwable) {
         com.example.engine.export.TrackingHealth.record(
             clipId, sourceTimeUs,

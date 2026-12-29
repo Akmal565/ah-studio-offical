@@ -12,9 +12,25 @@ beforeSettings { settings ->
   def drm = settings.dependencyResolutionManagement
   def existingDeps = new ArrayList(drm.repositories)
   drm.repositories.clear()
+  // Pre-seeded local m2 first (scripts/seed-local-m2.sh): artifacts Maven Central 429s on are
+  // fetched once from reachable mirrors into /home/z/local-m2 and served from disk.
+  drm.repositories.maven { url = uri('file:///home/z/local-m2') }
   drm.repositories.maven { url = uri('https://maven.aliyun.com/repository/public') }
   drm.repositories.maven { url = uri('https://mirrors.cloud.tencent.com/nexus/repository/maven-public') }
+  drm.repositories.maven { url = uri('https://repo.huaweicloud.com/repository/maven') }
   existingDeps.each { drm.repositories.add(it) }
+  // Plugin resolution must go through the mirrors too: the sandbox network rate-limits
+  // services.gradle.org and Maven Central (429), so the foojay-resolver-convention plugin
+  // (settings line 15) and KSP fail before any build starts. Aliyun mirrors the Gradle
+  // Plugin Portal; the local m2 carries the KSP artifacts seeded by seed-local-m2.sh.
+  def pm = settings.pluginManagement
+  def existingPlugins = new ArrayList(pm.repositories)
+  pm.repositories.clear()
+  pm.repositories.maven { url = uri('file:///home/z/local-m2') }
+  pm.repositories.maven { url = uri('https://maven.aliyun.com/repository/gradle-plugin') }
+  pm.repositories.maven { url = uri('https://maven.aliyun.com/repository/public') }
+  pm.repositories.maven { url = uri('https://repo.huaweicloud.com/repository/maven') }
+  existingPlugins.each { pm.repositories.add(it) }
 }
 
 projectsLoaded { gradle ->

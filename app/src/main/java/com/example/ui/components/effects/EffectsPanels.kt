@@ -2,6 +2,7 @@ package com.example.ui.components.effects
 
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -77,6 +78,7 @@ import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material.icons.filled.Whatshot
 import androidx.compose.material.icons.filled.ZoomIn
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
@@ -85,6 +87,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -100,12 +103,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -271,6 +277,7 @@ private fun CategoryNavItem(entry: CategoryEntry, onClick: () -> Unit) {
  * the draft and closes. A failed commit leaves the previously committed state untouched and
  * reports the reason.
  */
+@OptIn(ExperimentalMaterial3Api::class) // the Strength slider's custom track lambda (SliderState)
 @Composable
 fun EffectsLibraryPanel(
   viewModel: StudioViewModel,
@@ -395,7 +402,12 @@ fun EffectsLibraryPanel(
         textStyle = MaterialTheme.typography.bodySmall,
         modifier = Modifier
           .weight(1f)
-          .height(52.dp)
+          // Compact search bar (Body Effects panel UI fix): 40dp instead of 52dp (-23%). The
+          // Material3 field vertically centres the leading icon + placeholder at any fixed
+          // height, the 20dp-radius pill shape and the border/colour scheme are untouched, and
+          // the header Row keeps centre-aligning the X / checkmark beside it.
+          .height(40.dp)
+          .testTag("effects_search_field")
       )
       Spacer(Modifier.width(10.dp))
       val commitEnabled = dirty && clipId != null && !photoTargetIsVideo
@@ -611,6 +623,19 @@ fun EffectsLibraryPanel(
           colors = androidx.compose.material3.SliderDefaults.colors(
             thumbColor = EffectsBlue, activeTrackColor = EffectsGreen, inactiveTrackColor = EffectsBorder
           ),
+          // Thin visual track (Body Effects panel UI fix): a rounded ~3.5dp line replaces the
+          // thick Material3 default track. VISUALS ONLY — the Slider keeps its default circular
+          // thumb, its full interactive touch area (the tap/drag layer is independent of the
+          // track's drawn height) and its value mechanics, so the strength adjustment behaves
+          // exactly as before.
+          track = { sliderState ->
+            ThinEffectSliderTrack(
+              sliderState = sliderState,
+              activeColor = EffectsGreen,
+              inactiveColor = EffectsBorder,
+              modifier = Modifier.testTag("effects_strength_track")
+            )
+          },
           modifier = Modifier
             .weight(1f)
             .padding(horizontal = 10.dp)
@@ -669,6 +694,54 @@ fun EffectsLibraryPanel(
 }
 
 /**
+ * The Strength slider's custom thin track (Body Effects panel UI fix): one rounded ~3.5dp line
+ * — the inactive colour under the full width with the active [EffectsGreen] accent overdrawn on
+ * top up to the slider's current fraction — replacing the thick Material3 default track.
+ *
+ * Pure visuals: the Slider's DEFAULT thumb (small circular draggable handle), its interactive
+ * touch area and its value mechanics are untouched, and the fill always follows
+ * [SliderState.value] so the drawn state can never disagree with the applied strength.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+internal fun thinSliderFillFraction(sliderState: SliderState): Float {
+  val range = sliderState.valueRange
+  if (range.endInclusive <= range.start) return 0f
+  return ((sliderState.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+}
+
+/** Track thickness of the thin Strength slider line (dp) — kept as a constant for the UI test. */
+internal const val THIN_SLIDER_TRACK_DP = 3.5f
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ThinEffectSliderTrack(
+  sliderState: SliderState,
+  activeColor: Color,
+  inactiveColor: Color,
+  modifier: Modifier = Modifier
+) {
+  val fraction = thinSliderFillFraction(sliderState)
+  Canvas(modifier.fillMaxWidth().height(THIN_SLIDER_TRACK_DP.dp)) {
+    // Rounded caps extend by half the stroke width beyond the endpoints; inset both ends so
+    // the drawn line exactly spans this track composable's bounds.
+    val radius = size.height / 2f
+    val startY = radius
+    val start = Offset(radius, startY)
+    val end = Offset(size.width - radius, startY)
+    drawLine(inactiveColor, start, end, strokeWidth = size.height, cap = StrokeCap.Round)
+    if (fraction > 0f) {
+      drawLine(
+        activeColor,
+        start,
+        Offset(start.x + (end.x - start.x) * fraction, startY),
+        strokeWidth = size.height,
+        cap = StrokeCap.Round
+      )
+    }
+  }
+}
+
+/**
  * Honest per-category status, kept MINIMAL and contextual: the panel must read like a video
  * editor, not a debugging screen.
  *
@@ -720,34 +793,13 @@ private fun CategoryStatusBlock(
       )
     }
     MasterEffectCategory.BODY -> {
-      // Constant-height honesty: the 3-second committed window is the ONE thing a body preset
-      // does that the user must know up front — scrubbing past it renders the clip without the
-      // effect BY DESIGN, and without this line that read exactly like "track added, nothing
-      // shows". Safe inline: it never toggles while the panel is open.
-      // The RESOLVED TARGET is the second honesty line: BODY silently falls back to the first
-      // video clip when the selection is not a video, so with overlays/photo clips selected the
-      // effect could land on an unrelated clip and read as "nothing happened". Naming the
-      // target makes the fallback visible.
-      Column(modifier = modifier) {
-        Text(
-          "Body effects render on the first 3 seconds of the selected clip.",
-          fontSize = 10.sp,
-          color = TextSecondary
-        )
-        // SAME resolution the tap-preview/commit path uses (selected → overlay → main video),
-        // so the honesty line can never disagree with where the effect actually lands — the
-        // screenshot's "no video clip on the timeline" line while a person video played as an
-        // overlay was exactly this resolver mismatch.
-        val bodyTarget = viewModel.targetClipForEffects()?.takeIf { it.isVideo }
-          ?: viewModel.timelineEngine.timeline.value.let { tl ->
-            (tl.videoClips + tl.overlayClips).firstOrNull { it.isVideo }
-          }
-        Text(
-          "Applies to: ${bodyTarget?.name ?: "no video clip on the timeline"}",
-          fontSize = 10.sp,
-          color = TextSecondary
-        )
-      }
+      // Both informational lines ("Body effects render on the first 3 seconds of the selected
+      // clip." and "Applies to: <clip>") were removed by the Body Effects panel UI fix: nothing
+      // informational is rendered between the search header and the preset gallery. This branch
+      // emits ZERO layout nodes, so the vertical space the two lines occupied disappears with
+      // them (the gallery moves up into it). Rendering behaviour is untouched: the 3-second
+      // committed window still governs where body effects render, and the problem-driven
+      // no-person / person-mask messages still float over the grid via CategoryStatusOverlay.
     }
   }
 }

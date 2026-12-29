@@ -149,6 +149,98 @@ class TextTemplateCatalogTest {
   }
 
   @Test
+  fun ahStudioPreviewLabelsAreThumbnailOnly() {
+    val templates = TextAssetRegistry.getTemplates().filter { it.category == "AH Studio" }
+    val expectedLabels = listOf(
+      "Pak", "China", "Egypt", "Africa", "USA", "Canada", "Dubai", "Iran", "Turkey",
+      "Russia", "India", "Malta", "Saudia", "Qatar", "Oman", "Hungry", "Dhaka"
+    )
+
+    assertEquals(20, templates.size)
+    assertEquals(expectedLabels, templates.take(17).map { it.previewText })
+    assertEquals(listOf(null, null, null), templates.drop(17).map { it.previewText })
+    templates.forEach { template ->
+      // The label is metadata only; the saved clip still has its original sample text.
+      assertEquals("AH Studio", template.templateClip.text)
+    }
+    templates.take(17).forEach { template ->
+      assertTrue("${template.id} must enlarge its thumbnail", template.previewFontSizeMultiplier > 1f)
+    }
+    templates.drop(17).forEach { template ->
+      assertEquals(1f, template.previewFontSizeMultiplier, 0.001f)
+    }
+  }
+
+  @Test
+  fun ahStudioPreviewFontGrowsWithoutChangingApplyBehavior() {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val templates = TextAssetRegistry.getTemplates()
+      .filter { it.category == "AH Studio" }
+      .take(17)
+
+    templates.forEach { template ->
+      val previewClip = template.templateClip.copy(text = checkNotNull(template.previewText))
+      val originalSize = TextLayerRenderer.previewFillFontSizeSp(80, 80, template.templateClip)
+      val requestedSize = TextLayerRenderer.previewFillFontSizeSp(
+        80, 80, previewClip, template.previewFontSizeMultiplier
+      )
+      val previewSize = TextLayerRenderer.fitPreviewTextToThumbnail(
+        80, 80, previewClip, context, requestedSize
+      )
+      assertTrue(
+        "${template.id} preview text must be larger than the original thumbnail",
+        previewSize > originalSize
+      )
+
+      val userClip = TextClip(id = "user-${template.id}", text = "My Title", fontSizeSp = 18f)
+      val applied = TextTemplateCatalog.applyStyle(userClip, template.templateClip, keepText = true)
+      assertEquals("My Title", applied.text)
+      assertEquals(template.templateClip.fontFamily, applied.fontFamily)
+      assertEquals(template.templateClip.animationIn, applied.animationIn)
+      assertEquals(template.templateClip.animationType, applied.animationType)
+      assertEquals(template.templateClip.effectStyle, applied.effectStyle)
+    }
+  }
+
+  @Test
+  fun allAhStudioPreviewLabelsRenderThroughThumbnailPipeline() {
+    val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+    val templates = TextAssetRegistry.getTemplates()
+      .filter { it.category == "AH Studio" }
+      .take(17)
+
+    templates.forEach { template ->
+      val bitmap = android.graphics.Bitmap.createBitmap(
+        96, 92, android.graphics.Bitmap.Config.ARGB_8888
+      )
+      val canvas = android.graphics.Canvas(bitmap)
+      TextLayerRenderer.drawTemplatePreview(
+        canvas = canvas,
+        clip = template.templateClip,
+        previewLoopMs = 1800L,
+        width = 96,
+        height = 92,
+        context = context,
+        previewText = template.previewText,
+        previewFontSizeMultiplier = template.previewFontSizeMultiplier
+      )
+      var hasVisiblePixels = false
+      for (y in 0 until bitmap.height) {
+        for (x in 0 until bitmap.width) {
+          if (android.graphics.Color.alpha(bitmap.getPixel(x, y)) != 0) {
+            hasVisiblePixels = true
+            break
+          }
+        }
+        if (hasVisiblePixels) break
+      }
+      assertTrue("${template.id} (${template.previewText}) must render a thumbnail", hasVisiblePixels)
+      assertEquals("AH Studio", template.templateClip.text)
+      bitmap.recycle()
+    }
+  }
+
+  @Test
   fun uteParserReadsThreeDBlock() {
     val engine = TemplateEngine(ApplicationProvider.getApplicationContext())
     val parsed = engine.parse(

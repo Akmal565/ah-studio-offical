@@ -22,6 +22,15 @@ object MlKitDetectorPool {
     private val lock = Any()
 
     /**
+     * Runs the documented manual ML Kit component-registry repair before any getClient() call
+     * (see [MlKitBootstrap] for the bare-NullPointerException root cause). Idempotent; the
+     * returned verdict is logged by the caller only when construction actually failed.
+     */
+    private fun ensureMlKitInitialized() {
+        com.example.engine.ai.MlKitBootstrap.ensureInitialized()
+    }
+
+    /**
      * Serializes the one-time model warm-up against every detector call. ML Kit detector
      * instances throw when process() is invoked while an earlier inference is still in
      * flight on the SAME instance — so a warm-up pass running concurrently with the live
@@ -45,6 +54,7 @@ object MlKitDetectorPool {
     @Volatile private var objectLive: ObjectDetector? = null
 
     fun faceLockDetector(): FaceDetector = synchronized(lock) {
+        ensureMlKitInitialized()
         faceLock ?: FaceDetection.getClient(
             FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
@@ -57,6 +67,7 @@ object MlKitDetectorPool {
     }
 
     fun faceLandmarkDetector(): FaceDetector = synchronized(lock) {
+        ensureMlKitInitialized()
         faceLandmarks ?: FaceDetection.getClient(
             FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
@@ -69,6 +80,7 @@ object MlKitDetectorPool {
     }
 
     fun faceLiveDetector(): FaceDetector = synchronized(lock) {
+        ensureMlKitInitialized()
         faceLive ?: FaceDetection.getClient(
             FaceDetectorOptions.Builder()
                 .setPerformanceMode(FaceDetectorOptions.PERFORMANCE_MODE_FAST)
@@ -81,6 +93,7 @@ object MlKitDetectorPool {
     }
 
     fun poseDetector(): PoseDetector = synchronized(lock) {
+        ensureMlKitInitialized()
         poseAccurate ?: PoseDetection.getClient(
             AccuratePoseDetectorOptions.Builder()
                 .setDetectorMode(AccuratePoseDetectorOptions.SINGLE_IMAGE_MODE)
@@ -89,6 +102,7 @@ object MlKitDetectorPool {
     }
 
     fun poseLiveDetector(): PoseDetector = synchronized(lock) {
+        ensureMlKitInitialized()
         poseLive ?: PoseDetection.getClient(
             PoseDetectorOptions.Builder()
                 .setDetectorMode(PoseDetectorOptions.STREAM_MODE)
@@ -97,6 +111,7 @@ object MlKitDetectorPool {
     }
 
     fun objectDetector(): ObjectDetector = synchronized(lock) {
+        ensureMlKitInitialized()
         objectSingle ?: ObjectDetection.getClient(
             ObjectDetectorOptions.Builder()
                 .setDetectorMode(ObjectDetectorOptions.SINGLE_IMAGE_MODE)
@@ -107,6 +122,7 @@ object MlKitDetectorPool {
     }
 
     fun objectLiveDetector(): ObjectDetector = synchronized(lock) {
+        ensureMlKitInitialized()
         objectLive ?: ObjectDetection.getClient(
             ObjectDetectorOptions.Builder()
                 .setDetectorMode(ObjectDetectorOptions.STREAM_MODE)

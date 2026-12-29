@@ -111,8 +111,17 @@ class HardwareDecoderPool(private val decoderManager: DecoderManager) {
         decoderManager.createDecoder(mimeType, preferHardware = false)
       } catch (e: Throwable) {
         Log.e(TAG, "Software decoder creation error: ${e.message}")
-        // Ultimate emergency fallback
-        Pair(MediaCodec.createDecoderByType(mimeType), false)
+        // Ultimate emergency fallback. It used to be a bare MediaCodec.createDecoderByType that
+        // threw straight out of acquireDecoder on a broken codec service - the exact crash class
+        // this pool's whole ladder exists to prevent. Rethrown as one honest IllegalStateException.
+        try {
+          Pair(MediaCodec.createDecoderByType(mimeType), false)
+        } catch (fatal: Throwable) {
+          throw IllegalStateException(
+            "All decoder ladders failed for $mimeType (${fatal.javaClass.simpleName}: " +
+              "${fatal.message ?: "no message"})", fatal
+          )
+        }
       }
       codec = swCodec
       createdHw = isHw
@@ -381,11 +390,33 @@ class DecoderManager {
       }
     }
 
-    val fallbackCodec = MediaCodec.createEncoderByType(mimeType)
-    val isHw = !isSoftwareCodec(fallbackCodec)
-    Log.i(TAG, "Created fallback video encoder: ${fallbackCodec.name} (hardwareAccelerated=$isHw)")
-    return Pair(fallbackCodec, isHw)
+    // Final fallback. createEncoderByType is itself a codec-service call: when the codec service
+    // is wedged it throws MediaCodec.CodecException directly (including the "name is not set"
+    // fatal class), so the fallback is wrapped and rethrown with the FULL ladder history instead
+    // of letting a raw framework exception escape uncaught.
+    try {
+      val fallbackCodec = MediaCodec.createEncoderByType(mimeType)
+      val isHw = !isSoftwareCodec(fallbackCodec)
+      Log.i(TAG, "Created fallback video encoder: ${safeCodecIdentity(fallbackCodec)} (hardwareAccelerated=$isHw)")
+      return Pair(fallbackCodec, isHw)
+    } catch (e: Exception) {
+      Log.e(TAG, "Fallback encoder creation also failed for $mimeType after ${candidates.size} candidate(s)", e)
+      throw IllegalStateException(
+        "No video encoder could be created for $mimeType: the platform default encoder refused " +
+          "(${e.javaClass.simpleName}: ${e.message ?: "no message"})", e
+      )
+    }
   }
+
+  /**
+   * Printable identity for a freshly created codec, safe on half-initialized instances. The old
+   * `${codec.name}` in the fallback log threw CodecException("name is not set") exactly on the
+   * broken-device path this log exists to describe.
+   */
+  private fun safeCodecIdentity(codec: MediaCodec): String =
+    try { codec.name } catch (t: Throwable) {
+      "unresolved-codec (${t.javaClass.simpleName}: ${t.message ?: "no message"})"
+    }
 
   data class EncoderCandidate(val name: String, val mime: String, val hardware: Boolean)
 
@@ -470,9 +501,20 @@ class DecoderManager {
       }
     }
 
-    // Default fallback
-    val codec = MediaCodec.createDecoderByType(mimeType)
-    return Pair(codec, false)
+    // Default fallback. Same codec-service exposure as the encoder path: when the platform has
+    // no codec left at all, createDecoderByType throws CodecException directly - wrap it so the
+    // caller (HardwareDecoderPool) sees one honest IllegalStateException with the ladder history
+    // instead of an uncaught framework exception.
+    try {
+      val codec = MediaCodec.createDecoderByType(mimeType)
+      return Pair(codec, false)
+    } catch (e: Exception) {
+      Log.e(TAG, "Default decoder creation also failed for $mimeType", e)
+      throw IllegalStateException(
+        "No decoder could be created for $mimeType: hardware and software candidates both " +
+          "refused (${e.javaClass.simpleName}: ${e.message ?: "no message"})", e
+      )
+    }
   }
 
   private fun isSoftwareCodec(codec: MediaCodec): Boolean {
@@ -484,6 +526,9 @@ class DecoderManager {
           name.contains("software") ||
           name.contains("ffmpeg")
     } catch (_: Exception) {
+      // getName() throws on a codec that failed before being named ("name is not set"): the
+      // classification must degrade honestly (treated as hardware) instead of crashing the
+      // caller that is already inside a fallback path.
       false
     }
   }

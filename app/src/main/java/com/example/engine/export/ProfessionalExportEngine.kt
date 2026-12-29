@@ -412,7 +412,12 @@ class ProfessionalExportEngine(private val context: Context) {
     private set
   // Class-level re-entrancy guard: every export() call used to build a brand-new pipeline, so the
   // pipeline's own "already running" CAS never fired for a second concurrent startExport.
-  private val exportActive = java.util.concurrent.atomic.AtomicBoolean(false)
+  // Extracted into [ExportSessionGuard] so the single-session contract is unit-tested on its own.
+  // internal: the session-regression test pre-occupies it to simulate a concurrent second export.
+  internal val exportSession = ExportSessionGuard()
+
+  /** Test/diagnostics visibility of the running session's cancel flag (regression-tested order). */
+  internal val isCancelledForTest: Boolean get() = cancelled
 
   fun cancel() {
     cancelled = true
@@ -433,14 +438,18 @@ class ProfessionalExportEngine(private val context: Context) {
     shouldCancel: () -> Boolean = { false },
     isPaused: () -> Boolean = { false }
   ): Result<File> = withContext(Dispatchers.IO) {
-    cancelled = false
-    activePipeline = null
-    if (!exportActive.compareAndSet(false, true)) {
+    // Single-session CAS FIRST. The session state below is reset only AFTER this call owns the
+    // session: the old order (reset before the CAS) let a duplicate startExport CLEAR the running
+    // session's cancel flag, so the active export became uncancellable and ran to completion
+    // against a cancelled UI.
+    if (!exportSession.tryBegin()) {
       return@withContext Result.failure(
         IllegalStateException("An export is already running. Wait for it to finish or cancel it first.")
       )
     }
     try {
+      cancelled = false
+      activePipeline = null
       ExportThermalGate.attach(context)
       _progress.value = ProfessionalExportProgress(message = "Checking device encoder capabilities")
       val dimensions = ExportDimensionResolver.resolve(config.resolution, timeline.aspectRatio)
@@ -640,7 +649,8 @@ class ProfessionalExportEngine(private val context: Context) {
       Result.failure(t)
     } finally {
       activePipeline = null
-      exportActive.set(false)
+      // EX-01/Session guard: ownership is released exactly once, no matter how the attempt ended.
+      exportSession.finish()
       ExportThermalGate.detach()
     }
   }

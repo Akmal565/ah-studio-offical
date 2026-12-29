@@ -67,3 +67,20 @@ Every file modified by this mission, what changed, and why. Bug IDs refer to
 - **UI design**: untouched (hard rule). All fixes are engine/state/data-layer changes; the only
   UI-adjacent edits are the share-error toast and the (already-designed) panel behaviour via
   engine guards.
+
+
+---
+
+## Crash investigation (2026-12-29, post-audit follow-up)
+
+Missions from the user's crash report; every fix is production code with regression tests.
+
+| # | Crash | Root cause (one line) | Fix |
+|---|---|---|---|
+| CI-1 | `MediaCodec$CodecException: Fatal error: name is not set` | Live `getName()` on half-initialized codecs inside error/teardown paths; reaper logs threw before `release()` (codec-slot leak) | `MediaCodecGuard` (identity tracking + null-safe diagnostics + idempotent release); applied at all 6 generator sites |
+| CI-2 | `FACE_MESH failed to initialize (NullPointerException)` | ML Kit component registry missing (manifest provider silently no-ops) + failure-latching `by lazy` detector | `MlKitBootstrap.ensureInitialized()` repair + `DetectorRetryGate` throttled retry in `AdvancedHumanAnalysis` and `MlKitDetectorPool` |
+| CI-3 | Export uncancellable after a duplicate start | Session state reset BEFORE the single-session CAS | CAS-first ordering via `ExportSessionGuard`; contract unit-tested |
+
+New files: `engine/export/MediaCodecGuard.kt`, `engine/export/ExportSessionGuard.kt`,
+`engine/ai/MlKitBootstrap.kt`, plus tests `MediaCodecGuardTest`, `FaceMeshDetectorRecoveryTest`,
+`ExportSessionGuardTest` (18 tests total). Report: `docs/AH_CRASH_INVESTIGATION.md`.

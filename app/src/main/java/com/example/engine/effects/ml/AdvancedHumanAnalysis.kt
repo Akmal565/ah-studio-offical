@@ -3,6 +3,7 @@ package com.example.engine.effects.ml
 import android.graphics.Bitmap
 import android.graphics.RectF
 import com.google.mlkit.vision.common.InputImage
+import com.example.engine.ai.DetectorRetryGate
 import com.google.mlkit.vision.facemesh.FaceMesh
 import com.google.mlkit.vision.facemesh.FaceMeshPoint
 import com.google.mlkit.vision.facemesh.FaceMeshDetection
@@ -97,25 +98,78 @@ class AdvancedHumanAnalysis : AutoCloseable {
   }
 
   /**
+   * Re-arms the once-per-instance failure log when a RETRY attempt also fails, so a log reader can
+   * tell "one transient blip" from "every construction attempt on this device failed". Never hides
+   * a failure; only prevents one line per frame.
+   */
+  private fun logRetryFailure(what: String, t: Throwable, attempt: Int) {
+    android.util.Log.e(TAG, "FACE_DETECTOR_UNAVAILABLE $what - construction attempt #$attempt failed, " +
+      "next automatic attempt after ${DETECTOR_RETRY_INTERVAL_MS}ms, reason:", t)
+    com.example.diagnostics.CrashReport.breadcrumb(
+      "retouch: $what construction attempt #$attempt failed (${t.javaClass.simpleName}: ${t.message ?: "no message"})"
+    )
+  }
+
+  /**
    * The FACE_MESH use case is PINNED explicitly (468 points + triangles). The library default
    * has drifted across the face-mesh betas and BOUNDING_BOX_ONLY builds return FaceMesh objects
    * with EMPTY allPoints - mapFaces then fabricated 468 zero vertices and the retouch masks
    * baked empty ("face detected, nothing changes"). Requesting the mesh use case removes the
    * ambiguity; on the (never observed) builder failure the no-options constructor is the
    * documented fallback.
+   *
+   * INITIALIZATION REPAIR (device report "FACE_MESH failed to initialize (NullPointerException)"):
+   * the old `by lazy` had two fatal flaws. (1) It never ran the documented manual
+   * MlKitContext.initializeIfNeeded repair, so on a process whose manifest provider silently
+   * discovered nothing, getClient() dereferenced the missing component registry and threw a bare
+   * NullPointerException. (2) lazy LATCHED the failure forever - the detector stayed null for the
+   * whole process, so Retouch/AR face analysis never recovered without an app restart. The
+   * detector is now constructed through a THROTTLED RETRY gate ([DetectorRetryGate]): the manual
+   * repair runs before every attempt, a failure is logged honestly (breadcrumb + log, never
+   * swallowed), and the next analyze() call retries after a cooldown instead of never.
    */
-  private val faceMeshDetector by lazy {
-    runCatching {
-      FaceMeshDetection.getClient(
-        FaceMeshDetectorOptions.Builder()
-          .setUseCase(FaceMeshDetectorOptions.FACE_MESH)
-          .build()
-      )
-    }.getOrElse { t ->
-      logDetectorFailure("face-mesh detector (explicit FACE_MESH)", t)
-      runCatching { FaceMeshDetection.getClient() }.onFailure { t2 ->
-        logDetectorFailure("face-mesh detector (no-options fallback)", t2)
-      }.getOrNull()
+  @Volatile private var faceMeshDetectorInstance: com.google.mlkit.vision.facemesh.FaceMeshDetector? = null
+  private val faceMeshRetryGate = DetectorRetryGate(DETECTOR_RETRY_INTERVAL_MS)
+  private val faceMeshCreationLock = Any()
+
+  private fun faceMeshDetectorOrNull(): com.google.mlkit.vision.facemesh.FaceMeshDetector? {
+    faceMeshDetectorInstance?.let { return it }
+    synchronized(faceMeshCreationLock) {
+      faceMeshDetectorInstance?.let { return it }
+      val nowMs = android.os.SystemClock.elapsedRealtime()
+      if (!faceMeshRetryGate.shouldAttempt(nowMs)) return null
+      val attempt = faceMeshRetryGate.failureCount + 1
+      val initOk = com.example.engine.ai.MlKitBootstrap.ensureInitialized()
+      if (!initOk) {
+        val reason = com.example.engine.ai.MlKitBootstrap.lastFailureReason ?: "initialization returned no reason"
+        val synthetic = IllegalStateException("ML Kit component registry not initialized: $reason")
+        if (attempt == 1) logDetectorFailure("face-mesh detector (MlKitContext repair)", synthetic)
+        else logRetryFailure("face-mesh detector (MlKitContext repair)", synthetic, attempt)
+        faceMeshRetryGate.recordFailure(nowMs, reason)
+        return null
+      }
+      val built = runCatching {
+        FaceMeshDetection.getClient(
+          FaceMeshDetectorOptions.Builder()
+            .setUseCase(FaceMeshDetectorOptions.FACE_MESH)
+            .build()
+        )
+      }.recoverCatching { t ->
+        if (attempt == 1) logDetectorFailure("face-mesh detector (explicit FACE_MESH)", t)
+        else logRetryFailure("face-mesh detector (explicit FACE_MESH)", t, attempt)
+        runCatching { FaceMeshDetection.getClient() }.getOrElse { t2 ->
+          logRetryFailure("face-mesh detector (no-options fallback)", t2, attempt)
+          throw t2
+        }
+      }
+      return built.getOrNull().also { detector ->
+        if (detector != null) {
+          faceMeshRetryGate.recordSuccess()
+          android.util.Log.i(TAG, "Face mesh detector constructed on attempt #$attempt")
+        } else {
+          faceMeshRetryGate.recordFailure(nowMs, "both getClient attempts threw")
+        }
+      }
     }
   }
 
@@ -180,8 +234,9 @@ class AdvancedHumanAnalysis : AutoCloseable {
 
     // Plan the detectors FIRST (plain locals, no in-flight mutation): the completion count
     // must be fixed before any callback thread can run, otherwise a fast callback could
-    // observe a half-initialized counter.
-    val fDetector = faceMeshDetector
+    // observe a half-initialized counter. The face-mesh accessor runs the throttled retry
+    // gate, so a transient construction failure no longer latches for the process lifetime.
+    val fDetector = faceMeshDetectorOrNull()
     val pDetector = if (mode == Mode.FULL) poseDetector else null
     val sDetector = if (mode == Mode.FULL) segmenter else null
     val planned = listOfNotNull(fDetector, pDetector, sDetector).size
@@ -474,7 +529,12 @@ class AdvancedHumanAnalysis : AutoCloseable {
   }
 
   override fun close() {
-    runCatching { faceMeshDetector?.close() }
+    // Close only what was ACTUALLY constructed. The old `faceMeshDetector?.close()` evaluated
+    // the lazy delegate, which CONSTRUCTED a detector (a full native model load) just to close
+    // it - on a device where construction fails it also fired the failure path during teardown.
+    val mesh = faceMeshDetectorInstance
+    faceMeshDetectorInstance = null
+    if (mesh != null) runCatching { mesh.close() }
     runCatching { poseDetector?.close() }
     runCatching { segmenter?.close() }
   }
@@ -488,5 +548,12 @@ class AdvancedHumanAnalysis : AutoCloseable {
      * (100) keeps honestly partial detections usable while rejecting degenerate ones.
      */
     const val MIN_REAL_MESH_POINTS = 100
+
+    /**
+     * Cooldown between detector construction attempts after a failure (see [DetectorRetryGate]).
+     * Chosen so a transient registry failure recovers within a few preview frames' worth of
+     * analysis while a permanently broken device does not pay a native model load per frame.
+     */
+    const val DETECTOR_RETRY_INTERVAL_MS = 4_000L
   }
 }

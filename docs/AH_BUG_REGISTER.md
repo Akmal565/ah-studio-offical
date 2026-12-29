@@ -16,6 +16,50 @@ Status word set used everywhere in these reports: `FIXED AND VERIFIED`,
 
 ---
 
+## P0 — Critical (Crash Investigation 2026-12-29, later same day)
+
+### CI-1 `MediaCodec$CodecException: Fatal error: name is not set` (export + abandoned-stage reapers)
+- **Severity**: P0 (process crash on real devices; codec-slot leak escalation)
+- **Files**: `engine/export/AsyncFramePipelineEngine.kt`, `engine/export/MediaCodecGuard.kt` (new),
+  `engine/composition/gpu/HardwareVideoTextureSource.kt`, `engine/controller/DecoderManager.kt`
+- **Root cause**: error/teardown paths called live `MediaCodec.getName()` on codecs that never
+  completed native initialization (failed configure, wedged codec service, cross-thread reaper);
+  the name is only assigned after successful init, so the diagnostic read itself threw a second
+  CodecException ("name is not set"). Reaper logs threw BEFORE `release()`, so abandoned codecs
+  were never released (slot leak -> "restart the editor" fail-fast) and the configure error path
+  killed the relaxed-retry ladder.
+- **Fix**: `MediaCodecGuard` — selection-time identity tracking, null-safe diagnostics
+  (`safeName`/`describe`), idempotent never-throwing `release`; applied at all generator sites;
+  unguarded `createByType` fallbacks wrapped with honest ladder-history rethrows.
+- **Verification**: FIXED AND VERIFIED — `MediaCodecGuardTest` (7 tests); full 12-chunk regression
+  2,741 tests / 0 failures; assembleRelease + verify_release_apk.py pass.
+
+### CI-2 `FACE_MESH failed to initialize (NullPointerException)` (Retouch/AR face analysis)
+- **Severity**: P0 (face analysis permanently dead for the process after one transient failure)
+- **Files**: `engine/effects/ml/AdvancedHumanAnalysis.kt`, `engine/ai/MlKitBootstrap.kt` (new),
+  `engine/ai/MlKitDetectorPool.kt`
+- **Root cause**: ML Kit `getClient()` dereferences the process-wide component registry built by
+  the manifest `MlKitInitProvider`; when the provider silently discovers nothing, getClient()
+  throws a bare NullPointerException. The face-mesh detector was a failure-latching `by lazy`
+  that never ran the documented manual repair (`MlKitContext.initializeIfNeeded`) and never
+  retried — one failure disabled face detection until app restart.
+- **Fix**: manual registry repair before every construction attempt + `DetectorRetryGate`
+  throttled retry (4 s cooldown, failure counting, success reset); honest per-attempt logging
+  (log + breadcrumb) preserved; `close()` no longer constructs detectors during teardown; same
+  repair applied to all seven `MlKitDetectorPool` accessors. Face Mesh is NOT disabled.
+- **Verification**: FIXED AND VERIFIED — `FaceMeshDetectorRecoveryTest` (8 tests); full regression
+  green; device-level behaviour gated by CI device suite (no emulator in sandbox — recorded honestly).
+
+### CI-3 Duplicate export start cleared the RUNNING session's cancel flag (export engine)
+- **Severity**: P0 (active export became uncancellable; ran forever against a cancelled UI)
+- **Files**: `engine/export/ProfessionalExportEngine.kt`, `engine/export/ExportSessionGuard.kt` (new)
+- **Root cause**: `export()` reset `cancelled=false`/`activePipeline=null` BEFORE the single-session
+  CAS; a duplicate startExport therefore mutated the winner's session state.
+- **Fix**: CAS-first ordering via `ExportSessionGuard` (tested contract); session state reset only
+  after ownership; released exactly once in `finally`.
+- **Verification**: FIXED AND VERIFIED — `ExportSessionGuardTest` (5) +
+  `ExportSingleSessionRegressionTest` (3, incl. the cancel-flag regression); full regression green.
+
 ## P0 — Critical
 
 ### AH-01 · Exported audio displaced / truncated for non-48 kHz-stereo clips carrying an Audio Effects preset

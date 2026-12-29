@@ -96,3 +96,18 @@ NOT RUN in this sandbox (no emulator/device). CI is the device verdict:
 - Emulator export runs (VP9 naming, audio-only policy, FBO memory at 4K) — documented as
   recommendations/limitations.
 - `lintDebug` result for this exact diff — runs on push in CI.
+
+
+---
+
+## Crash investigation re-run (2026-12-29, post-audit follow-up)
+
+- Targeted: MediaCodecGuardTest (7), FaceMeshDetectorRecoveryTest (8), ExportSessionGuardTest (5),
+  ExportSingleSessionRegressionTest (3), plus affected engine/export/retouch classes — 88 tests, 0 failures.
+- Full JVM regression (12-chunk runner, 315 executed classes): **2,741 tests, 0 failures, 11 skipped**
+  (same 11 pre-existing environment-gated skips as the 2,737 baseline; +18 new regression tests).
+- Release: `assembleRelease` BUILD SUCCESSFUL; `verify_release_apk.py` Verifies (v2 scheme);
+  app-release.apk 84,927,501 bytes, SHA-256 `850ab1353407440c0ef8fbeb0ccfbb32b85da6a846e695e0f0b4cfe2fd279531`.
+- Not verified on device (no emulator in sandbox): live codec failure injection and ML Kit
+  registry failure on real hardware — the decision logic, lifecycle guards and session contract
+  are unit-tested; CI device suite remains the gate. (Report: `docs/AH_CRASH_INVESTIGATION.md`.)

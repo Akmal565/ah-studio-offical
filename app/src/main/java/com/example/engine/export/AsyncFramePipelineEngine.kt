@@ -889,6 +889,12 @@ class AsyncFramePipelineEngine(private val context: Context) {
 
   private data class OpenedEncoder(
     val codec: MediaCodec,
+    /**
+     * Selection-time codec identity (MediaCodecGuard-tracked). Logs and progress UI read this
+     * instead of calling `codec.getName()` live - a codec that fatally failed right after open
+     * has no name assigned and getName() would throw the "name is not set" CodecException.
+     */
+    val codecName: String,
     val inputSurface: Surface,
     val format: MediaFormat,
     val hardware: Boolean
@@ -917,6 +923,10 @@ class AsyncFramePipelineEngine(private val context: Context) {
         } else {
           MediaCodec.createEncoderByType(plan.mime)
         }
+        // Identity is tracked at selection time: every later log/diagnostic reads this recorded
+        // name and never calls getName() on a codec that may have failed before being named
+        // (the "Fatal error: name is not set" crash class).
+        MediaCodecGuard.track(codec, candidate.name.ifBlank { null })
         onCodecCreated?.invoke(codec)
         val hardware = !candidate.name.lowercase().let {
           it.contains("google") || it.contains("android") || it.contains("software") || it.startsWith("c2.android.")
@@ -929,22 +939,25 @@ class AsyncFramePipelineEngine(private val context: Context) {
           try {
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val surface = codec.createInputSurface()
-            return OpenedEncoder(codec, surface, format, hardware || candidate.hardware)
+            return OpenedEncoder(codec, MediaCodecGuard.safeName(codec), surface, format, hardware || candidate.hardware)
           } catch (cfg: Exception) {
             lastError = cfg
             Log.e(tag, "Video configure/createInputSurface failed relaxed=$relaxed format=$format thread=${Thread.currentThread().name}", cfg)
-            ExportDiagnostics.configureError(codec.name, plan.mime, plan.width, plan.height, cfg)
+            // ROOT-CAUSE FIX ("name is not set"): a codec whose configure() failed fatally has no
+            // native name yet - the old `codec.name` here threw a SECOND CodecException that broke
+            // out of this catch, killing the relaxed retry and mis-attributing the diagnostics.
+            ExportDiagnostics.configureError(MediaCodecGuard.safeName(codec), plan.mime, plan.width, plan.height, cfg)
             try { codec.reset() } catch (reset: Exception) {
               Log.w(tag, "Encoder reset failed; skipping relaxed reuse", reset)
               throw cfg
             }
           }
         }
-        try { codec.release() } catch (_: Exception) {}
+        MediaCodecGuard.release(codec, "video encoder candidate cleanup (no format accepted)", tag)
       } catch (t: Throwable) {
         lastError = t
         ExportDiagnostics.configureError(candidate.name.ifBlank { plan.mime }, plan.mime, plan.width, plan.height, t)
-        try { codec?.release() } catch (_: Exception) {}
+        MediaCodecGuard.release(codec, "video encoder candidate cleanup (creation/config threw)", tag)
       }
     }
     throw ExportPipelineException(
@@ -1377,8 +1390,11 @@ class AsyncFramePipelineEngine(private val context: Context) {
           if (codec == null) {
             false
           } else {
-            Log.w(tag, "Releasing the video codec an abandoned encoder-open worker left behind (${codec.name})")
-            val released = runCatching { codec.release() }.isSuccess
+            // MediaCodecGuard resolves the identity safely (a wedged codec may have no name at
+            // all) and guarantees the release actually runs - the old `${codec.name}` inside the
+            // log threw "name is not set" BEFORE release() and the abandoned codec leaked its
+            // codec-service slot until process exit.
+            val released = MediaCodecGuard.release(codec, "the video codec an abandoned encoder-open worker left behind", tag)
             abandonedVideoCodec = null
             released
           }
@@ -1391,14 +1407,16 @@ class AsyncFramePipelineEngine(private val context: Context) {
       val configuredFormat = opened.format
       // Publish the REAL encoding path for the progress UI (spec: never label a software-fallback
       // export as GPU/hardware accelerated). Read by ProfessionalExportEngine's progress job.
-      activeEncoderName = videoEncoder.name
+      // The identity comes from the guard (selection-time), not a live getName(): an encoder that
+      // fatal-errored between open and this line would otherwise crash the export thread.
+      activeEncoderName = opened.codecName
       activeEncoderHardware = opened.hardware
-      Log.i(tag, "Video Encoder initialized: ${videoEncoder.name} (hardwareAccelerated=${opened.hardware}, surface=true, ${exportWidth}x${exportHeight})")
+      Log.i(tag, "Video Encoder initialized: ${opened.codecName} (hardwareAccelerated=${opened.hardware}, surface=true, ${exportWidth}x${exportHeight})")
       ExportDiagnostics.session(
         requestedWidth = plan.requestedWidth,
         requestedHeight = plan.requestedHeight,
         plan = plan,
-        codecName = videoEncoder.name,
+        codecName = opened.codecName,
         mime = plan.mime,
         profile = ExportCodecFormat.profileOf(configuredFormat),
         level = ExportCodecFormat.levelOf(configuredFormat),
@@ -1519,12 +1537,12 @@ class AsyncFramePipelineEngine(private val context: Context) {
               // EX-08: audioEncoderRef is published inside the block the moment the codec exists, so
               // the abandonment is always recoverable - release it here (which also unblocks the
               // wedged configure/start call) and let the attempt teardown skip the released codec.
+              // Guard-resolved identity + guaranteed release (see the video-encoder reaper note).
               val codec = audioEncoderRef
               if (codec == null) {
                 false
               } else {
-                Log.w(tag, "Releasing the audio codec an abandoned encoder-open worker left behind (${codec.name})")
-                val released = runCatching { codec.release() }.isSuccess
+                val released = MediaCodecGuard.release(codec, "the audio codec an abandoned encoder-open worker left behind", tag)
                 if (released) audioEncoderRef = null
                 released
               }
@@ -1537,7 +1555,9 @@ class AsyncFramePipelineEngine(private val context: Context) {
             }
           }
         } catch (e: Exception) {
-          ExportDiagnostics.configureError(audioEncoderRef?.name, audioMime, 0, 0, e)
+          // Safe identity: `audioEncoderRef?.name` here used to throw CodecException("name is not
+          // set") on an encoder that failed before being named, masking the real configure error.
+          ExportDiagnostics.configureError(MediaCodecGuard.safeName(audioEncoderRef), audioMime, 0, 0, e)
           val codecLabel = if (isWebM) "Opus" else "AAC"
           throw ExportPipelineException(
             "The $codecLabel audio encoder could not be started (${e.message}); the project has audio, so export was stopped instead of dropping it. " +
@@ -1598,12 +1618,12 @@ class AsyncFramePipelineEngine(private val context: Context) {
           // encoder service. release() from this reaper thread is what unblocks the call and frees
           // the slot; the attempt teardown then skips the codec (ref nulled) but still releases its
           // input surface. No consumer exists yet - the drain thread is created after this stage.
+          // Guard-resolved identity + guaranteed release (see the video-encoder reaper note).
           val codec = videoEncoderRef
           if (codec == null) {
             false
           } else {
-            Log.w(tag, "Releasing the video codec an abandoned encoder-start worker left behind (${codec.name})")
-            val released = runCatching { codec.release() }.isSuccess
+            val released = MediaCodecGuard.release(codec, "the video codec an abandoned encoder-start worker left behind", tag)
             if (released) videoEncoderRef = null
             released
           }

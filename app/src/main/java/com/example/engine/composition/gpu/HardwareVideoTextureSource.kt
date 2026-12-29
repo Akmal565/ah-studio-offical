@@ -334,7 +334,15 @@ class HardwareVideoTextureSource : SurfaceTexture.OnFrameAvailableListener {
           opened = dec
           // The resolved name decides, not the ladder step: on a device whose platform default is a
           // software codec, counting it as hardware would spend the instance budget on it.
-          openedIsHardware = candidate.hardware && !CodecAllocationPolicy.looksSoftware(dec.name)
+          // MediaCodecGuard resolves the identity from the selection-time tracked name (or a
+          // protected live read) - a bare `dec.name` here threw CodecException("name is not set")
+          // when a codec died between start() and the diagnostic read, and the old catch then tore
+          // down a WORKING decoder and failed the whole clip.
+          openedIsHardware = candidate.hardware &&
+            !CodecAllocationPolicy.looksSoftware(
+              com.example.engine.export.MediaCodecGuard.safeName(dec)
+            )
+          com.example.engine.export.MediaCodecGuard.track(dec, candidate.name)
           break
         } catch (e: Exception) {
           attempts.add("${candidate.label}: ${describeFailure(e)}")

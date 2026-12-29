@@ -429,29 +429,70 @@
       font-weight: 600;
     }
 
+    /* Thin, elegant adjustment sliders — a single slim line with a teal accent */
     input[type="range"] {
-      width: 100%;
-      height: 4px;
-      background: #334155;
-      border-radius: 2px;
+      --accent-teal: #2dd4bf;
+      --track-h: 3px;
+      -webkit-appearance: none;
       appearance: none;
+      width: 100%;
+      height: var(--track-h);
+      border-radius: 999px;
+      background: linear-gradient(
+        to right,
+        var(--accent-teal) 0%,
+        var(--accent-teal) var(--fill, 50%),
+        rgba(148, 163, 184, 0.20) var(--fill, 50%),
+        rgba(148, 163, 184, 0.20) 100%
+      );
       outline: none;
       cursor: pointer;
+      margin: 9px 0;
+    }
+
+    input[type="range"]::-webkit-slider-runnable-track {
+      height: var(--track-h);
+      border-radius: 999px;
+      background: transparent;
     }
 
     input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
       appearance: none;
-      width: 14px;
-      height: 14px;
+      width: 13px;
+      height: 13px;
+      margin-top: calc((var(--track-h) - 13px) / 2);
       border-radius: 50%;
-      background: var(--primary);
+      background: var(--accent-teal);
+      border: 2px solid #0b1220;
       cursor: pointer;
-      box-shadow: 0 0 8px rgba(99, 102, 241, 0.5);
-      transition: transform 0.1s ease;
+      box-shadow: 0 0 0 1px var(--accent-teal), 0 0 8px rgba(45, 212, 191, 0.45);
+      transition: transform 0.12s ease, box-shadow 0.12s ease;
     }
 
-    input[type="range"]::-webkit-slider-thumb:hover {
-      transform: scale(1.2);
+    input[type="range"]:hover::-webkit-slider-thumb {
+      transform: scale(1.18);
+    }
+
+    input[type="range"]:active::-webkit-slider-thumb {
+      transform: scale(1.05);
+      box-shadow: 0 0 0 1px var(--accent-teal), 0 0 14px rgba(45, 212, 191, 0.7);
+    }
+
+    input[type="range"]::-moz-range-track {
+      height: var(--track-h);
+      border-radius: 999px;
+      background: transparent;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: var(--accent-teal);
+      border: 2px solid #0b1220;
+      cursor: pointer;
+      box-shadow: 0 0 0 1px var(--accent-teal), 0 0 8px rgba(45, 212, 191, 0.45);
     }
 
     /* Sticker / Elements Grid */
@@ -1335,6 +1376,27 @@
       });
     }
 
+    // Thin-line slider fill — keeps the elegant teal progress line in sync with
+    // every adjustment control. Purely cosmetic: no adjustment logic is touched.
+    function syncSliderFill(slider) {
+      if (!slider || slider.type !== 'range') return;
+      const min = parseFloat(slider.min);
+      const max = parseFloat(slider.max);
+      const val = parseFloat(slider.value);
+      const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+      slider.style.setProperty('--fill', pct + '%');
+    }
+
+    function syncAllSliderFills() {
+      document.querySelectorAll('input[type="range"]').forEach(syncSliderFill);
+    }
+
+    document.addEventListener('input', (e) => {
+      if (e.target && e.target.matches('input[type="range"]')) {
+        syncSliderFill(e.target);
+      }
+    });
+
     // Switch Inspector Tab
     function switchTab(tabId, btn) {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
@@ -1403,6 +1465,7 @@
       document.getElementById('paramTint').value = 0; updateAdj('tint', 0);
       document.getElementById('paramVignette').value = 30; updateAdj('vignette', 30);
       document.getElementById('paramGrain').value = 15; updateAdj('grain', 15);
+      syncAllSliderFills();
       showToast('Color adjustments reset');
     }
 
@@ -1726,6 +1789,7 @@
     // Initialize Default View
     window.addEventListener('DOMContentLoaded', () => {
       filterElements('animals');
+      syncAllSliderFills();
       requestAnimationFrame(render);
     });
   </script>

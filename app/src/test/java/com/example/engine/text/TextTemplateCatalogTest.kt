@@ -16,9 +16,20 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
+/**
+ * The thumbnail-pipeline test rasterizes real text pixels and asserts they are visible.
+ * Robolectric's default (legacy) graphics mode never rasterizes StaticLayout text into the
+ * bitmap - every draw is a recorded shadow call - so pixel assertions there always see 0
+ * visible pixels and the test fails on every machine (first CI exposure: run #70). The
+ * other pixel-asserting text render tests (TextEffectsGalleryTest, BrushTextTemplatesTest,
+ * TextSelectionBoundsRegressionTest, OverlayCropCanvasRenderTest) already opt into
+ * NATIVE mode for exactly this reason; this class needs the same opt-in.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class TextTemplateCatalogTest {
 
   @Before

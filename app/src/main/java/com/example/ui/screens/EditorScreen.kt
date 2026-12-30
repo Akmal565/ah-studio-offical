@@ -1176,6 +1176,14 @@ fun EditorScreen(
             .wrapContentHeight()
             .heightIn(max = maxToolPanelHeight)
             .navigationBarsPadding()
+            // IME insets (Body Effects panel UI fix, rev 2): the app is edge-to-edge
+            // (enableEdgeToEdge), so the window does not resize for the keyboard, and the
+            // tool sheet must consume the IME insets itself or the keyboard simply covers it.
+            // imePadding lifts the sheet above the keyboard with the animated inset, keeps
+            // the search field visible while typing, and is a no-op for every panel while
+            // the keyboard is closed. Nav-bar insets are consumed first, so the two paddings
+            // never double-count.
+            .imePadding()
         ) {
           Box(
             modifier = Modifier

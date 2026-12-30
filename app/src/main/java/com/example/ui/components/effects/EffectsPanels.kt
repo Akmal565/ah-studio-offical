@@ -82,15 +82,19 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LocalMinimumInteractiveComponentEnforcement
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -103,7 +107,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -111,10 +118,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -370,10 +380,21 @@ fun EffectsLibraryPanel(
       .border(1.dp, EffectsBorder, RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
   ) {
     // ---- Header: X | search | checkmark -----------------------------------------------------
+    // Compact search pill (Body Effects panel UI fix, rev 2). The Material3 OutlinedTextField
+    // used before enforced a 56dp-minimum internal content area; squeezing it into a fixed
+    // 40dp box clipped the typed text and mis-positioned the caret, worse at larger font
+    // scales. A plain BasicTextField has NO internal minimum: the pill wraps its content from
+    // a 36dp floor and grows with the font scale, the placeholder and the typed text sit on
+    // one genuinely centred line (includeFontPadding has no extra top/bottom inset here), the
+    // caret is the field's own inline cursor, and normal typing / deleting / selection all
+    // work through the production editor. The typed text is never hidden or replaced.
+    var searchFocused by remember { mutableStateOf(false) }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
     Row(
       modifier = Modifier
         .fillMaxWidth()
-        .padding(horizontal = 10.dp, vertical = 8.dp),
+        .padding(horizontal = 10.dp, vertical = 4.dp),
       verticalAlignment = Alignment.CenterVertically
     ) {
       Icon(
@@ -385,29 +406,62 @@ fun EffectsLibraryPanel(
           .clickable { closePanel() }
       )
       Spacer(Modifier.width(10.dp))
-      OutlinedTextField(
+      val searchFieldBorder = if (searchFocused) EffectsBlue.copy(alpha = 0.6f) else EffectsBorder
+      BasicTextField(
         value = searchQuery,
         onValueChange = { searchQuery = it },
-        placeholder = { Text("Search effects", fontSize = 12.sp, color = TextSecondary) },
-        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp)) },
         singleLine = true,
-        shape = RoundedCornerShape(20.dp),
-        colors = OutlinedTextFieldDefaults.colors(
-          focusedTextColor = TextPrimary,
-          unfocusedTextColor = TextPrimary,
-          cursorColor = EffectsBlue,
-          focusedBorderColor = EffectsBlue.copy(alpha = 0.6f),
-          unfocusedBorderColor = EffectsBorder
-        ),
-        textStyle = MaterialTheme.typography.bodySmall,
+        textStyle = MaterialTheme.typography.bodySmall.copy(color = TextPrimary),
+        cursorBrush = SolidColor(EffectsBlue),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = {
+          keyboard?.hide()
+          focusManager.clearFocus()
+        }),
         modifier = Modifier
           .weight(1f)
-          // Compact search bar (Body Effects panel UI fix): 40dp instead of 52dp (-23%). The
-          // Material3 field vertically centres the leading icon + placeholder at any fixed
-          // height, the 20dp-radius pill shape and the border/colour scheme are untouched, and
-          // the header Row keeps centre-aligning the X / checkmark beside it.
-          .height(40.dp)
+          .heightIn(min = SEARCH_FIELD_MIN_DP.dp)
           .testTag("effects_search_field")
+          .onFocusChanged { searchFocused = it.isFocused },
+        decorationBox = { innerTextField ->
+          // The pill IS the field's own decoration box: identical rounded shape and colours as
+          // before, and the same heightIn floor as the field so the icon, placeholder, typed
+          // text and caret all centre on one line at every font scale (the Row wraps content
+          // when a larger line needs more room — nothing can clip).
+          Row(
+            modifier = Modifier
+              .heightIn(min = SEARCH_FIELD_MIN_DP.dp)
+              .border(1.dp, searchFieldBorder, RoundedCornerShape(20.dp))
+              .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+          ) {
+            Icon(
+              Icons.Default.Search,
+              contentDescription = null,
+              tint = TextSecondary,
+              modifier = Modifier.size(16.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            // Tagged so the regression test can prove the typed line itself (this box wraps
+            // the editor's text line with no padding of its own) sits fully inside the pill.
+            Box(
+              Modifier
+                .weight(1f)
+                .testTag("effects_search_text_host")
+            ) {
+              if (searchQuery.isEmpty()) {
+                Text(
+                  "Search effects",
+                  fontSize = 12.sp,
+                  color = TextSecondary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis
+                )
+              }
+              innerTextField()
+            }
+          }
+        }
       )
       Spacer(Modifier.width(10.dp))
       val commitEnabled = dirty && clipId != null && !photoTargetIsVideo
@@ -515,8 +569,12 @@ fun EffectsLibraryPanel(
       LazyVerticalGrid(
         columns = GridCells.Fixed(4),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 12.dp),
+        // Tighter row gap + smaller top/bottom content padding (Body Effects panel UI fix,
+        // rev 2): every row of preset cards gains 4dp and the grid gains the space freed by
+        // the compact header and the floating strength row, so more cards are visible. Card
+        // geometry (thumbnail size, label size, selection ring) is untouched.
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
         modifier = Modifier
           .fillMaxSize()
       ) {
@@ -595,53 +653,74 @@ fun EffectsLibraryPanel(
     // The AI cutout has no tunable strength. Body strength is sent to the same real
     // draft processor as the preset tap, without restarting the automatic preview on every tick.
     if (draft != null && category != MasterEffectCategory.AI) {
-      Row(
-        modifier = Modifier
-          .fillMaxWidth()
-          .padding(horizontal = 14.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-      ) {
-        Text("Strength", fontSize = 11.sp, color = TextSecondary)
-        Slider(
-          value = draftIntensity,
-          onValueChange = { value ->
-            draftIntensity = value.coerceIn(0f, 1f)
-            when (category) {
-              MasterEffectCategory.BODY ->
-                draft?.let { viewModel.previewBodyDraft(it, draftIntensity, draftColor, clipId) }
-              MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO ->
-                // Live re-preview for Video/Photo drafts too (the audit's delayed-preview
-                // finding): the paused preview used to keep the tap-time intensity while the
-                // slider moved — the commit then applied a DIFFERENT strength than the user
-                // saw. The draft registry replaces the draft in place; cheap per tick.
-                if (draft?.effectType != null) {
-                  viewModel.previewVideoEffectDraft(draft!!, draftIntensity, draftColor, clipId)
-                }
-              else -> Unit
-            }
-          },
-          colors = androidx.compose.material3.SliderDefaults.colors(
-            thumbColor = EffectsBlue, activeTrackColor = EffectsGreen, inactiveTrackColor = EffectsBorder
-          ),
-          // Thin visual track (Body Effects panel UI fix): a rounded ~3.5dp line replaces the
-          // thick Material3 default track. VISUALS ONLY — the Slider keeps its default circular
-          // thumb, its full interactive touch area (the tap/drag layer is independent of the
-          // track's drawn height) and its value mechanics, so the strength adjustment behaves
-          // exactly as before.
-          track = { sliderState ->
-            ThinEffectSliderTrack(
-              sliderState = sliderState,
-              activeColor = EffectsGreen,
-              inactiveColor = EffectsBorder,
-              modifier = Modifier.testTag("effects_strength_track")
-            )
-          },
+      // Compact floating strength row (Body Effects panel UI fix, rev 2): one lightweight
+      // row — label left, thin 2.5dp line, small floating cyan thumb, live percentage right
+      // — replacing the tall Material3 slider block. The M3 minimum-interactive-size box is
+      // switched off only to remove the 48dp vertical block; the Slider keeps its full
+      // 30dp-tall drag strip and its whole-width hit area, so dragging and tapping stay
+      // accurate. VISUALS ONLY: the production onValueChange (real-time draft preview per
+      // tick), the value mechanics and the percentage readout are untouched.
+      CompositionLocalProvider(LocalMinimumInteractiveComponentEnforcement provides false) {
+        Row(
           modifier = Modifier
-            .weight(1f)
-            .padding(horizontal = 10.dp)
-            .semantics { contentDescription = "Effect strength" }
-        )
-        Text("${(draftIntensity * 100).toInt()}%", fontSize = 11.sp, color = TextPrimary)
+            .fillMaxWidth()
+            .testTag("effects_strength_row")
+            .padding(horizontal = 14.dp),
+          verticalAlignment = Alignment.CenterVertically
+        ) {
+          Text("Strength", fontSize = 11.sp, color = TextSecondary)
+          Slider(
+            value = draftIntensity,
+            onValueChange = { value ->
+              draftIntensity = value.coerceIn(0f, 1f)
+              when (category) {
+                MasterEffectCategory.BODY ->
+                  draft?.let { viewModel.previewBodyDraft(it, draftIntensity, draftColor, clipId) }
+                MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO ->
+                  // Live re-preview for Video/Photo drafts too (the audit's delayed-preview
+                  // finding): the paused preview used to keep the tap-time intensity while the
+                  // slider moved — the commit then applied a DIFFERENT strength than the user
+                  // saw. The draft registry replaces the draft in place; cheap per tick.
+                  if (draft?.effectType != null) {
+                    viewModel.previewVideoEffectDraft(draft!!, draftIntensity, draftColor, clipId)
+                  }
+                else -> Unit
+              }
+            },
+            colors = androidx.compose.material3.SliderDefaults.colors(
+              thumbColor = EffectsBlue, activeTrackColor = EffectsGreen, inactiveTrackColor = EffectsBorder
+            ),
+            // Thin visual track (Body Effects panel UI fix): a rounded 2.5dp line replaces the
+            // thick Material3 default track. The fill always follows [SliderState.value], so
+            // the drawn state can never disagree with the applied strength.
+            track = { sliderState ->
+              ThinEffectSliderTrack(
+                sliderState = sliderState,
+                activeColor = EffectsGreen,
+                inactiveColor = EffectsBorder,
+                modifier = Modifier.testTag("effects_strength_track")
+              )
+            },
+            // Small floating thumb: a 12dp cyan disc lifted off the line with a subtle shadow.
+            thumb = {
+              Box(
+                modifier = Modifier
+                  .size(STRENGTH_THUMB_DP.dp)
+                  .shadow(2.dp, CircleShape)
+                  .clip(CircleShape)
+                  .background(EffectsBlue)
+                  .border(1.dp, Color.Black.copy(alpha = 0.35f), CircleShape)
+                  .semantics { contentDescription = "Strength thumb" }
+              )
+            },
+            modifier = Modifier
+              .weight(1f)
+              .padding(horizontal = 8.dp)
+              .height(30.dp)
+              .semantics { contentDescription = "Effect strength" }
+          )
+          Text("${(draftIntensity * 100).toInt()}%", fontSize = 11.sp, color = TextPrimary)
+        }
       }
     }
 
@@ -694,13 +773,13 @@ fun EffectsLibraryPanel(
 }
 
 /**
- * The Strength slider's custom thin track (Body Effects panel UI fix): one rounded ~3.5dp line
+ * The Strength slider's custom thin track (Body Effects panel UI fix): one rounded 2.5dp line
  * — the inactive colour under the full width with the active [EffectsGreen] accent overdrawn on
  * top up to the slider's current fraction — replacing the thick Material3 default track.
  *
- * Pure visuals: the Slider's DEFAULT thumb (small circular draggable handle), its interactive
- * touch area and its value mechanics are untouched, and the fill always follows
- * [SliderState.value] so the drawn state can never disagree with the applied strength.
+ * Pure visuals: the small floating cyan thumb, the interactive touch area and the value
+ * mechanics are untouched, and the fill always follows [SliderState.value] so the drawn state
+ * can never disagree with the applied strength.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 internal fun thinSliderFillFraction(sliderState: SliderState): Float {
@@ -710,7 +789,13 @@ internal fun thinSliderFillFraction(sliderState: SliderState): Float {
 }
 
 /** Track thickness of the thin Strength slider line (dp) — kept as a constant for the UI test. */
-internal const val THIN_SLIDER_TRACK_DP = 3.5f
+internal const val THIN_SLIDER_TRACK_DP = 2.5f
+
+/** Minimum height of the compact search pill (dp) — grows with the font scale, never clips. */
+internal const val SEARCH_FIELD_MIN_DP = 36
+
+/** Diameter of the small floating Strength thumb disc (dp). */
+internal const val STRENGTH_THUMB_DP = 12
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

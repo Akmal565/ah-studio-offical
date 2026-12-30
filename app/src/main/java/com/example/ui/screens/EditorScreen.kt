@@ -92,7 +92,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.zIndex
 import com.example.ui.StudioViewModel
-import com.example.ui.components.KeyframeAnimationPanel
 import com.example.ui.components.animation.AnimationsToolPanel
 import com.example.ui.components.animation.AdvancedAnimationPanel
 import com.example.ui.components.TransitionsPanel
@@ -1366,7 +1365,6 @@ fun EditorScreen(
               )
               activeTab == EditorToolbarTab.CHROMA -> ChromaKeyPanel(viewModel)
               activeTab == EditorToolbarTab.CANVAS -> CanvasPanel(viewModel)
-              activeTab == EditorToolbarTab.KEYFRAME -> KeyframeAnimationPanel(viewModel)
               activeTab == EditorToolbarTab.VIDEO_QUALITY -> {
                 com.example.ui.components.filter.FilterToolsPanel(
                   viewModel = viewModel,

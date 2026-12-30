@@ -54,7 +54,6 @@ enum class EditorToolbarTab {
   CHROMA,
   AI,
   CANVAS,
-  KEYFRAME,
   BACKGROUND,
   VIDEO_QUALITY,
   ANIMATIONS,

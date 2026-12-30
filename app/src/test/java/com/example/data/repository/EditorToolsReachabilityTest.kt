@@ -82,7 +82,7 @@ class EditorToolsReachabilityTest {
   fun everyEditorTabWithAPanelHasAToolMapping() {
     val actionKeys = listOf(
       "TOOL_COLOR_GRADE", "TOOL_AR_EFFECTS", "TOOL_ADVANCED_ANIMATION", "TOOL_FACE_EFFECTS",
-      "TOOL_BACKGROUND", "TOOL_AI_EFFECTS", "TOOL_OVERLAYS", "TOOL_KEYFRAME", "TOOL_CHROMA",
+      "TOOL_BACKGROUND", "TOOL_AI_EFFECTS", "TOOL_OVERLAYS", "TOOL_CHROMA",
       "TOOL_AUDIO_MUSIC", "TOOL_STICKERS", "TOOL_SHAPES", "TOOL_TRANSITIONS", "TOOL_MASKS"
     )
     for (key in actionKeys) {
@@ -105,7 +105,7 @@ class EditorToolsReachabilityTest {
       "TOOL_MEDIA", "TOOL_OVERLAYS", "TOOL_EDIT", "TOOL_TRIM", "TOOL_AUDIO_MUSIC", "TOOL_VOLUME", "TOOL_TEXT",
       "TOOL_SHAPES", "TOOL_STICKERS", "TOOL_FILTERS", "TOOL_TRANSITIONS", "TOOL_ADJUST",
       "TOOL_SPEED", "TOOL_COLOR_GRADE", "TOOL_CHROMA", "TOOL_AI_TOOLS", "TOOL_CANVAS",
-      "TOOL_KEYFRAME", "TOOL_BACKGROUND", "TOOL_VIDEO_QUALITY", "TOOL_ANIMATIONS", "TOOL_MASKS",
+      "TOOL_BACKGROUND", "TOOL_VIDEO_QUALITY", "TOOL_ANIMATIONS", "TOOL_MASKS",
       "TOOL_AI_EFFECTS", "TOOL_TRENDING_PACKS", "TOOL_MOTION_TRACKING", "TOOL_ADVANCED_ANIMATION",
       "TOOL_AR_EFFECTS", "TOOL_SMART",
       // Master Effects: navigation + the four category panels.
@@ -121,6 +121,25 @@ class EditorToolsReachabilityTest {
     )
     val reached = keys.mapNotNull { tool(it).mappedTab }.toSet()
     assertEquals(EditorToolbarTab.values().toSet(), reached)
+  }
+
+  @Test
+  fun standaloneKeyframesPanelIsFullyRemoved() {
+    // The standalone bottom-navigation Keyframes panel was removed end to end: no KEYFRAME
+    // toolbar tab, no default tool row and no TOOL_KEYFRAME mapping remains. The ONLY keyframes
+    // interface is Animation Tools (Pro Motion) → Advanced Animation → Keyframes.
+    assertTrue(EditorToolbarTab.values().none { it.name == "KEYFRAME" })
+    val defaultTools = repo.getDefaultEditorTools()
+    assertTrue(defaultTools.none { it.actionKey == "TOOL_KEYFRAME" || it.actionKey == "TOOL_KEYFRAME_PRESETS" })
+    assertTrue(defaultTools.none { it.name.equals("Keyframes", ignoreCase = true) })
+    // Even a remote (Firestore) tool row carrying TOOL_KEYFRAME can never resurface the dead panel.
+    assertTrue(tool("TOOL_KEYFRAME", "Keyframes").isHiddenFromNavigation)
+    assertTrue(tool("TOOL_KEYFRAME_PRESETS", "Keyframes").isHiddenFromNavigation)
+    assertTrue(tool("X", "x", id = "tool_keyframe").isHiddenFromNavigation)
+    assertTrue(tool("X", "Keyframes").isHiddenFromNavigation)
+    // Advanced Animation stays reachable as the official keyframes interface.
+    assertTrue(EditorToolbarTab.ADVANCED_ANIMATION in defaultTools.mapNotNull { it.mappedTab }.toSet())
+    assertTrue(!defaultTools.first { it.actionKey == "TOOL_ADVANCED_ANIMATION" }.isHiddenFromNavigation)
   }
 
   @Test

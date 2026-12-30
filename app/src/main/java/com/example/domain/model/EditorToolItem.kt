@@ -49,7 +49,6 @@ data class EditorToolItem(
       "TOOL_REVERSE" -> EditorToolbarTab.REVERSE
       "TOOL_COLOR_PRESETS", "TOOL_ADJUST" -> EditorToolbarTab.ADJUST
       "TOOL_VIDEO_QUALITY" -> EditorToolbarTab.VIDEO_QUALITY
-      "TOOL_KEYFRAME_PRESETS", "TOOL_KEYFRAME" -> EditorToolbarTab.KEYFRAME
       "TOOL_SPEED" -> EditorToolbarTab.SPEED
       "TOOL_CROP" -> EditorToolbarTab.CROP
       "TOOL_TRIM" -> EditorToolbarTab.TRIM
@@ -115,7 +114,6 @@ data class EditorToolItem(
       "TOOL_AI_TOOLS" -> Icons.Default.AutoAwesome
       "TOOL_BEAUTY_RETOUCH" -> Icons.Default.FaceRetouchingNatural
       "TOOL_MOTION_PRESETS" -> Icons.Default.SlowMotionVideo
-      "TOOL_KEYFRAME_PRESETS", "TOOL_KEYFRAME" -> Icons.Default.Diamond
       "TOOL_COLOR_PRESETS" -> Icons.Default.Tune
       "TOOL_EXPORT_PRESETS" -> Icons.Default.FileDownload
       "TOOL_TRENDING_PACKS" -> Icons.Default.LocalFireDepartment
@@ -215,16 +213,34 @@ private val removedEffectToolNames: Set<String> = setOf(
   "aieffects"
 )
 
+/**
+ * The standalone bottom-navigation Keyframes panel was removed end to end: the ONLY keyframes
+ * interface is Animation Tools (Pro Motion) → Advanced Animation → Keyframes. The toolbar tab,
+ * the action-key mapping and the default tool row are gone; these pins stop a legacy remote
+ * (Firestore) "Keyframes" row from resurfacing the dead panel as a broken button.
+ */
+private val removedKeyframeToolActionKeys: Set<String> = setOf(
+  "TOOL_KEYFRAME",
+  "TOOL_KEYFRAME_PRESETS"
+)
+
+private val removedKeyframeToolNames: Set<String> = setOf(
+  "keyframes",
+  "keyframepresets"
+)
+
 private fun normalizedToolName(name: String): String =
   name.trim().lowercase().filter { it.isLetterOrDigit() }
 
 val EditorToolItem.isHiddenFromNavigation: Boolean
   get() = id == "tool_asset_packs" || id == "tool_ai_tools" || id == "tool_emojis" || id == "tool_captions" ||
+    id == "tool_keyframe" ||
     actionKey.trim().uppercase().let {
       it == "TOOL_ASSET_PACKS" || it == "TOOL_AI_TOOLS" || it == "TOOL_EMOJIS" || it == "TOOL_CAPTIONS" ||
-        it in removedEffectToolActionKeys
+        it in removedEffectToolActionKeys || it in removedKeyframeToolActionKeys
     } ||
     normalizedToolName(name) in removedEffectToolNames ||
+    normalizedToolName(name) in removedKeyframeToolNames ||
     name.contains("Asset Pack", ignoreCase = true) ||
     name.contains("Assets Pack", ignoreCase = true) ||
     name.trim().equals("AI Tools", ignoreCase = true) ||

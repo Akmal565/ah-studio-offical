@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -22,7 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -296,6 +301,9 @@ private fun AdvKeyframesTabContent(
     val activeKf = keyframes.find { abs(it.timeMs - relTimeMs) <= 120L } ?: ClipKeyframe(timeMs = relTimeMs)
     val hasKfAtPlayhead = keyframes.any { abs(it.timeMs - relTimeMs) <= 120L }
     val editPreviewMode = AnimationPanelBridge.keyframeEditMode.value
+    // Migrated from the removed standalone Keyframes panel: optional uniform-scale link.
+    // Defaults to Independent so the panel's existing per-axis slider behaviour is unchanged.
+    var linkScaleXY by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -433,6 +441,69 @@ private fun AdvKeyframesTabContent(
             }
         }
 
+        // Keyframe chips with multi-selection (migrated from the removed standalone Keyframes
+        // panel): each chip toggles that keyframe's selection, so Copy / Paste / Duplicate can
+        // act on several keyframes at once; All / Clear round out the workflow.
+        val selectedKfIds by viewModel.timelineEngine.selectedKeyframeIds.collectAsState()
+        if (keyframes.isNotEmpty()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                keyframes.forEachIndexed { index, kf ->
+                    val isSelected = kf.id in selectedKfIds
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (isSelected) AccentCyan else AdvControlSectionBg,
+                        border = BorderStroke(0.5.dp, if (isSelected) AccentCyan else AdvPanelBorder),
+                        modifier = Modifier.clickable {
+                            viewModel.timelineEngine.toggleKeyframeSelection(kf.id)
+                        }
+                    ) {
+                        Text(
+                            text = "#${index + 1} ${String.format("%.2fs", kf.timeMs / 1000f)}",
+                            fontSize = 9.sp,
+                            color = if (isSelected) Color.Black else TextSecondary,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = AdvControlSectionBg,
+                    border = BorderStroke(0.5.dp, AdvPanelBorder),
+                    modifier = Modifier.clickable { viewModel.timelineEngine.selectAllKeyframesInSelectedClip() }
+                ) {
+                    Text(
+                        text = "All",
+                        fontSize = 9.sp,
+                        color = AccentCyan,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                    )
+                }
+                if (selectedKfIds.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = AdvControlSectionBg,
+                        border = BorderStroke(0.5.dp, AdvPanelBorder),
+                        modifier = Modifier.clickable { viewModel.timelineEngine.clearKeyframeSelection() }
+                    ) {
+                        Text(
+                            text = "Clear",
+                            fontSize = 9.sp,
+                            color = TextSecondary,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+        }
+
         // DIRECT PREVIEW KEYFRAME EDITING: drag the object on the video preview; every drag
         // records/updates a keyframe at the playhead without reopening the panel.
         Surface(
@@ -507,12 +578,38 @@ private fun AdvKeyframesTabContent(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(modifier = Modifier.weight(1f)) {
                         AdvKfSlider("Scale X", activeKf.scaleX, 0.1f, 3f, "%.2fx") {
-                            viewModel.timelineEngine.addKeyframeToSelectedClip(activeKf.copy(timeMs = relTimeMs, scaleX = it))
+                            viewModel.timelineEngine.addKeyframeToSelectedClip(
+                                if (linkScaleXY) activeKf.copy(timeMs = relTimeMs, scaleX = it, scaleY = it)
+                                else activeKf.copy(timeMs = relTimeMs, scaleX = it)
+                            )
                         }
                     }
                     Box(modifier = Modifier.weight(1f)) {
                         AdvKfSlider("Scale Y", activeKf.scaleY, 0.1f, 3f, "%.2fx") {
-                            viewModel.timelineEngine.addKeyframeToSelectedClip(activeKf.copy(timeMs = relTimeMs, scaleY = it))
+                            viewModel.timelineEngine.addKeyframeToSelectedClip(
+                                if (linkScaleXY) activeKf.copy(timeMs = relTimeMs, scaleY = it, scaleX = it)
+                                else activeKf.copy(timeMs = relTimeMs, scaleY = it)
+                            )
+                        }
+                    }
+                }
+
+                // Scale link + one-tap scale presets (migrated from the removed standalone
+                // Keyframes panel): Linked keeps X and Y uniform while either scale slider is
+                // dragged; Independent preserves the per-axis behaviour this panel always had.
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AdvQuickChip(label = "Linked", isSelected = linkScaleXY) { linkScaleXY = true }
+                    AdvQuickChip(label = "Independent", isSelected = !linkScaleXY) { linkScaleXY = false }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    listOf(0.5f, 1f, 1.25f, 1.5f, 2f).forEach { presetScale ->
+                        AdvQuickChip(label = "${presetScale}x", isSelected = abs(activeKf.scaleX - presetScale) < 0.05f) {
+                            applyKeyframeEdit(viewModel, activeKf, relTimeMs) {
+                                it.copy(scaleX = presetScale, scaleY = presetScale)
+                            }
                         }
                     }
                 }
@@ -525,6 +622,29 @@ private fun AdvKeyframesTabContent(
                     Box(modifier = Modifier.weight(1f)) {
                         AdvKfSlider("Opacity", activeKf.opacity, 0f, 1f, "%.0f%%", displayScale = 100f) {
                             viewModel.timelineEngine.addKeyframeToSelectedClip(activeKf.copy(timeMs = relTimeMs, opacity = it))
+                        }
+                    }
+                }
+
+                // One-tap rotation / opacity presets (migrated from the removed standalone
+                // Keyframes panel).
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(-90f, 0f, 90f, 180f, 360f).forEach { angle ->
+                        AdvQuickChip(label = "${angle.toInt()}°", isSelected = abs(activeKf.rotation - angle) < 1f) {
+                            applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(rotation = angle) }
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    listOf(0f, 0.25f, 0.5f, 0.75f, 1f).forEach { op ->
+                        AdvQuickChip(label = "${(op * 100).toInt()}%", isSelected = abs(activeKf.opacity - op) < 0.05f) {
+                            applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(opacity = op) }
                         }
                     }
                 }
@@ -563,6 +683,245 @@ private fun AdvKeyframesTabContent(
                             )
                         }
                     }
+                }
+
+                // Custom cubic-bezier curve handles (migrated from the removed standalone
+                // Keyframes panel): the engine evaluates customCurvePoints through
+                // computeFactor → solveCubicBezier, so these handles shape the REAL easing
+                // between this keyframe and the next one.
+                if (activeKf.interpolation == KeyframeInterpolation.CUBIC_BEZIER ||
+                    activeKf.interpolation == KeyframeInterpolation.CUSTOM_CURVE
+                ) {
+                    val pts = activeKf.customCurvePoints
+                    var p1x by remember(activeKf.id, pts) { mutableFloatStateOf(pts.getOrNull(0) ?: 0.42f) }
+                    var p1y by remember(activeKf.id, pts) { mutableFloatStateOf(pts.getOrNull(1) ?: 0.0f) }
+                    var p2x by remember(activeKf.id, pts) { mutableFloatStateOf(pts.getOrNull(2) ?: 0.58f) }
+                    var p2y by remember(activeKf.id, pts) { mutableFloatStateOf(pts.getOrNull(3) ?: 1.0f) }
+
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(56.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(AdvControlSectionBg)
+                            .border(0.5.dp, AdvPanelBorder, RoundedCornerShape(6.dp))
+                    ) {
+                        val w = size.width
+                        val h = size.height
+                        drawLine(AdvPanelBorder, Offset(0f, h), Offset(w, h), strokeWidth = 1f)
+                        drawLine(AdvPanelBorder, Offset(0f, 0f), Offset(w, 0f), strokeWidth = 1f)
+                        val path = Path()
+                        path.moveTo(0f, h)
+                        val steps = 40
+                        for (i in 1..steps) {
+                            val t = i.toFloat() / steps
+                            val factor = KeyframeInterpolator.solveCubicBezier(p1x, p1y, p2x, p2y, t)
+                            path.lineTo(t * w, h - factor.coerceIn(0f, 1f) * h)
+                        }
+                        drawPath(path, color = AccentCyan, style = Stroke(width = 2.dp.toPx()))
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf(
+                            listOf(0.42f, 0.0f, 0.58f, 1.0f) to "S-Curve",
+                            listOf(0.6f, -0.28f, 0.735f, 0.045f) to "Anticipate",
+                            listOf(0.175f, 0.885f, 0.32f, 1.275f) to "Overshoot"
+                        ).forEach { (curvePts, label) ->
+                            AdvQuickChip(label = label, isSelected = pts == curvePts) {
+                                p1x = curvePts[0]; p1y = curvePts[1]; p2x = curvePts[2]; p2y = curvePts[3]
+                                applyKeyframeEdit(viewModel, activeKf, relTimeMs) {
+                                    it.copy(customCurvePoints = curvePts)
+                                }
+                            }
+                        }
+                    }
+
+                    AdvKfSlider("Handle 1 Curve Y", p1y, -0.5f, 1.5f, "%.2f") { newVal ->
+                        p1y = newVal
+                        applyKeyframeEdit(viewModel, activeKf, relTimeMs) {
+                            it.copy(customCurvePoints = listOf(p1x, p1y, p2x, p2y))
+                        }
+                    }
+                    AdvKfSlider("Handle 2 Curve Y", p2y, -0.5f, 1.5f, "%.2f") { newVal ->
+                        p2y = newVal
+                        applyKeyframeEdit(viewModel, activeKf, relTimeMs) {
+                            it.copy(customCurvePoints = listOf(p1x, p1y, p2x, p2y))
+                        }
+                    }
+                }
+            }
+        }
+
+        // POSITION PAD (migrated from the removed standalone Keyframes panel): drag the thumb
+        // to set the keyframe's X/Y on a two-axis pad, or snap to the centre / screen edges.
+        // Writes go through the same playhead keyframe as every other control here.
+        Surface(
+            color = AdvCardBg,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(0.5.dp, AdvPanelBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Position Pad", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 110.dp, height = 75.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(AdvControlSectionBg)
+                            .border(0.5.dp, AdvPanelBorder, RoundedCornerShape(8.dp))
+                            .pointerInput(activeKf.id) {
+                                // Local accumulation keeps the drag smooth even while each event
+                                // rewrites the keyframe (the gesture survives recompositions).
+                                var accX = activeKf.posX
+                                var accY = activeKf.posY
+                                detectDragGestures { change, dragAmount ->
+                                    change.consume()
+                                    accX = (accX + dragAmount.x / (size.width / 2f)).coerceIn(-1f, 1f)
+                                    accY = (accY + dragAmount.y / (size.height / 2f)).coerceIn(-1f, 1f)
+                                    applyKeyframeEdit(viewModel, activeKf, relTimeMs) {
+                                        it.copy(posX = accX, posY = accY)
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val w = size.width
+                            val h = size.height
+                            val cx = w / 2f
+                            val cy = h / 2f
+                            drawLine(AdvPanelBorder, Offset(cx, 0f), Offset(cx, h), strokeWidth = 1f)
+                            drawLine(AdvPanelBorder, Offset(0f, cy), Offset(w, cy), strokeWidth = 1f)
+                            val thumbX = cx + (activeKf.posX * (cx - 8f))
+                            val thumbY = cy + (activeKf.posY * (cy - 8f))
+                            drawCircle(color = AccentCyan.copy(alpha = 0.3f), radius = 10f, center = Offset(thumbX, thumbY))
+                            drawCircle(color = AccentCyan, radius = 5f, center = Offset(thumbX, thumbY))
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        AdvQuickChip(label = "Center (0,0)", isSelected = abs(activeKf.posX) < 0.01f && abs(activeKf.posY) < 0.01f) {
+                            applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(posX = 0f, posY = 0f) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            AdvQuickChip(label = "Top", isSelected = false) {
+                                applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(posY = -0.4f) }
+                            }
+                            AdvQuickChip(label = "Bottom", isSelected = false) {
+                                applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(posY = 0.4f) }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            AdvQuickChip(label = "Left", isSelected = false) {
+                                applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(posX = -0.4f) }
+                            }
+                            AdvQuickChip(label = "Right", isSelected = false) {
+                                applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(posX = 0.4f) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ONE-TAP MOTION PRESETS (migrated from the removed standalone Keyframes panel): each
+        // recipe writes real start/end keyframes across the whole clip through the engine.
+        Surface(
+            color = AdvCardBg,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(0.5.dp, AdvPanelBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Motion Presets", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                Text(
+                    "Creates start and end keyframes across the clip duration",
+                    fontSize = 9.sp,
+                    color = TextSecondary
+                )
+                listOf(
+                    listOf("Zoom In" to { viewModel.timelineEngine.applyMotionPresetToSelectedClip(scaleStart = 1.0f, scaleEnd = 1.4f) },
+                           "Zoom Out" to { viewModel.timelineEngine.applyMotionPresetToSelectedClip(scaleStart = 1.4f, scaleEnd = 1.0f) }),
+                    listOf("Pan L → R" to { viewModel.timelineEngine.applyMotionPresetToSelectedClip(posXStart = -0.35f, posXEnd = 0.35f) },
+                           "Pan R → L" to { viewModel.timelineEngine.applyMotionPresetToSelectedClip(posXStart = 0.35f, posXEnd = -0.35f) }),
+                    listOf("Cinematic Spin" to { viewModel.timelineEngine.applyMotionPresetToSelectedClip(rotationStart = 0f, rotationEnd = 360f) },
+                           "Fade In / Out" to { viewModel.timelineEngine.applyMotionPresetToSelectedClip(opacityStart = 0f, opacityEnd = 1.0f) }),
+                    listOf("Ken Burns Drift" to { viewModel.timelineEngine.applyMotionPresetToSelectedClip(scaleStart = 1.0f, scaleEnd = 1.25f, posXStart = -0.1f, posXEnd = 0.1f, posYStart = -0.05f, posYEnd = 0.05f) },
+                           "Pulse Breathe" to { viewModel.timelineEngine.applyMotionPresetToSelectedClip(scaleStart = 0.95f, scaleEnd = 1.15f) })
+                ).forEach { rowPresets ->
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        rowPresets.forEach { (title, action) ->
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = AdvControlSectionBg,
+                                border = BorderStroke(0.5.dp, AdvPanelBorder),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable {
+                                        action()
+                                        onNotify("$title applied")
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = AccentCyan, modifier = Modifier.size(11.dp))
+                                    Text(title, fontSize = 9.sp, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // PER-KEYFRAME COLOUR & EFFECTS (migrated from the removed standalone Keyframes panel):
+        // the GPU renderer consumes blur/brightness/contrast/saturation (look uniforms) and
+        // effectParam (shader uniform) at render time, so these animate the actual picture.
+        Surface(
+            color = AdvCardBg,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(0.5.dp, AdvPanelBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Colour & Effects", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                AdvKfSlider("Blur", activeKf.blur, 0f, 1f, "%.0f%%", displayScale = 100f) { v ->
+                    applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(blur = v) }
+                }
+                AdvKfSlider("Brightness", activeKf.brightness, -1f, 1f, "%+.2f") { v ->
+                    applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(brightness = v) }
+                }
+                AdvKfSlider("Contrast", activeKf.contrast, 0f, 3f, "%.2fx") { v ->
+                    applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(contrast = v) }
+                }
+                AdvKfSlider("Saturation", activeKf.saturation, 0f, 3f, "%.2fx") { v ->
+                    applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(saturation = v) }
+                }
+                AdvKfSlider("Effect Intensity", activeKf.effectParam, 0f, 1f, "%.0f%%", displayScale = 100f) { v ->
+                    applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(effectParam = v) }
+                }
+            }
+        }
+
+        // PER-KEYFRAME AUDIO (migrated from the removed standalone Keyframes panel): the
+        // interpolated clip volume feeds the audio pipeline, so this animates loudness.
+        Surface(
+            color = AdvCardBg,
+            shape = RoundedCornerShape(8.dp),
+            border = BorderStroke(0.5.dp, AdvPanelBorder),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("Audio", fontSize = 10.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+                AdvKfSlider("Volume", activeKf.volume, 0f, 2f, "%.0f%%", displayScale = 100f) { v ->
+                    applyKeyframeEdit(viewModel, activeKf, relTimeMs) { it.copy(volume = v) }
                 }
             }
         }
@@ -636,6 +995,57 @@ private fun AdvKfSlider(
         valueColor = AccentCyan,
         valueFontSize = 9.sp,
     )
+}
+
+/** Compact one-tap chip used by the migrated keyframe quick controls. */
+@Composable
+private fun AdvQuickChip(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = if (isSelected) AccentCyan else AdvControlSectionBg,
+        border = BorderStroke(0.5.dp, if (isSelected) AccentCyan else AdvPanelBorder),
+        modifier = Modifier.clickable { onClick() }
+    ) {
+        Text(
+            label,
+            fontSize = 9.sp,
+            color = if (isSelected) Color.Black else TextSecondary,
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+        )
+    }
+}
+
+/**
+ * Write path for the controls migrated from the removed standalone Keyframes panel.
+ * When a keyframe already sits at the playhead the edit updates that keyframe in place (no
+ * history churn while dragging); otherwise an interpolated keyframe is created at the playhead
+ * first — the engine fills every animated field from the current interpolation, so the object
+ * never jumps — and the edit is applied to it.
+ */
+private fun applyKeyframeEdit(
+    viewModel: StudioViewModel,
+    activeKf: ClipKeyframe,
+    relTimeMs: Long,
+    transform: (ClipKeyframe) -> ClipKeyframe
+) {
+    val engine = viewModel.timelineEngine
+    val atHead = engine.getKeyframeAtPlayhead()
+    if (atHead != null) {
+        engine.updateKeyframe(atHead.id, transform)
+    } else {
+        engine.addKeyframeToSelectedClip()
+        val createdId = engine.selectedKeyframeIds.value.firstOrNull()
+        if (createdId != null) {
+            engine.updateKeyframe(createdId, transform)
+        } else {
+            engine.addKeyframeToSelectedClip(transform(activeKf.copy(timeMs = relTimeMs)))
+        }
+    }
 }
 
 // -------------------------------------------------------------------------------------------------

@@ -72,7 +72,8 @@ class EditorToolsRepository {
       EditorToolItem("tool_canvas", "Canvas", "TOOL_CANVAS", "canvas", 11, true),
       EditorToolItem("tool_chroma", "Chroma Key", "TOOL_CHROMA", "cutout", 12, true),
       EditorToolItem("tool_masks", "Mask", "TOOL_MASKS", "layers", 13, true),
-      EditorToolItem("tool_keyframe", "Keyframes", "TOOL_KEYFRAME", "animation", 14, true),
+      // "Keyframes" tool removed: the standalone bottom-navigation Keyframes panel no longer
+      // exists. The ONLY keyframes interface is Pro Motion → Advanced Animation → Keyframes.
       EditorToolItem("tool_ai", "AI Suite", "TOOL_AI_TOOLS", "ai", 16, true),
       EditorToolItem("tool_elements", "Elements", "TOOL_SHAPES", "graphics", 17, true),
       // "Asset Store" tool removed: it had no real backend catalog (was an empty shell).

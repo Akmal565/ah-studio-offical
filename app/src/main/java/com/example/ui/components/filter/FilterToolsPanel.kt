@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +53,11 @@ import com.ahstudio.color.core.LutState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import com.ahstudio.face.overlay.ArAdjustmentFormat
+import com.ahstudio.face.overlay.ArAdjustmentMath
+import com.ahstudio.face.overlay.ArAdjustmentSpec
 import com.example.ui.StudioViewModel
+import com.example.ui.components.ar.SlimArSlider
 import com.example.ui.theme.BlueGreenCyan
 import com.example.ui.theme.BlueGreenEmerald
 import com.example.ui.theme.FilterPanelBgBottom
@@ -105,6 +110,17 @@ enum class CustomiseTool(val title: String, val icon: ImageVector) {
   GRAIN("Grain", Icons.Default.Grain)
 }
 
+/** 0..100% intensity control law shared with the existing slim AR slider (4dp rail, 14dp thumb). */
+private val FilterIntensitySpec = ArAdjustmentSpec(
+  id = "filter_intensity",
+  label = "Intensity",
+  min = 0f,
+  max = 1f,
+  step = 0.01f,
+  defaultValue = 1f,
+  format = ArAdjustmentFormat.PERCENT,
+)
+
 /**
  * Filter Tools Panel:
  * - 45% screen height bottom-sheet style container over editor
@@ -147,11 +163,8 @@ fun FilterToolsPanel(
     selectedClip?.takeIf { sc -> timeline.videoClips.any { it.id == sc.id } }
   }
 
-  // The LUT stored on the target clip (the same colour grade the Color panel edits), hoisted
-  // so the live status bar can show it and clear it from any tab.
+  // The LUT stored on the target clip (the same colour grade the Color panel edits).
   val lutGrade = remember(lutClip?.colorGradeJson) { ColorEngineHost.decodeOrDefault(lutClip?.colorGradeJson) }
-  val liveLutId = lutGrade.lut?.lutId?.takeIf { it.isNotBlank() }
-  val liveLutName = liveLutId?.let { id -> ColorEngineHost.BUNDLED_LUTS.firstOrNull { it.first == id }?.second }
 
   /** Writes (or clears) the bundled LUT look on the target clip and refreshes the preview. */
   val commitActiveLut: (String?, Float) -> Unit = { lutId, intensity ->
@@ -280,8 +293,9 @@ fun FilterToolsPanel(
       Row(
         modifier = Modifier
           .fillMaxWidth()
+          .height(36.dp)
           .background(Color(0xFF081B22))
-          .padding(horizontal = 12.dp, vertical = 2.dp),
+          .padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
       ) {
@@ -321,26 +335,18 @@ fun FilterToolsPanel(
         }
 
         // Center: Title (Slim)
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-          Text(
-            text = "Filter Tools",
-            color = Color.White,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.sp
-          )
-          Text(
-            text = if (selectedClip != null) "Clip: ${selectedClip.name.take(18)}" else "Timeline Master",
-            color = BlueGreenEmerald,
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Medium
-          )
-        }
+        Text(
+          text = "Filter Tools",
+          color = Color.White,
+          fontWeight = FontWeight.Bold,
+          fontSize = 13.sp
+        )
 
         // Right: Close Button (X) (Slim)
         IconButton(
           onClick = onClose,
           modifier = Modifier
-            .size(28.dp)
+            .size(36.dp)
             .testTag("filter_tools_close_button")
         ) {
           Icon(
@@ -459,21 +465,6 @@ fun FilterToolsPanel(
         }
       }
 
-      // 4. LIVE STATUS BAR — exactly what is applied right now, and where.
-      //    A slider value alone was never proof that a look reached the picture; this strip
-      //    is the panel's own record of the live look, and every chip can be cleared in place.
-      LiveLookStatusBar(
-        scope = if (selectedClip != null) "Clip: ${selectedClip.name.take(14)}" else "Project",
-        entries = appliedLookEntries(
-          adjustments = currentAdjustments,
-          filter = currentFilter,
-          lutName = liveLutName,
-          onAdjustmentsChange = applyAdjustments,
-          onFilterChange = applyLook,
-          onClearLut = { commitActiveLut(null, 1f) }
-        ),
-        modifier = Modifier.testTag("live_look_status_bar")
-      )
     }
   }
 }
@@ -540,79 +531,6 @@ internal fun appliedLookEntries(
   if (adj.denoise > 0.01f) out += AppliedLookEntry("denoise", "Denoise", pct(adj.denoise)) { onAdjustmentsChange(adj.copy(denoise = 0f)) }
   if (adj.antiFlicker > 0.01f) out += AppliedLookEntry("antiFlicker", "Flicker", pct(adj.antiFlicker)) { onAdjustmentsChange(adj.copy(antiFlicker = 0f)) }
   return out
-}
-
-/**
- * The strip under the tabs: the scope (clip vs project) plus one removable chip per live
- * value. It makes "which slider did I move" visible at a glance on every tab.
- */
-@Composable
-private fun LiveLookStatusBar(
-  scope: String,
-  entries: List<AppliedLookEntry>,
-  modifier: Modifier = Modifier
-) {
-  Row(
-    modifier = modifier
-      .fillMaxWidth()
-      .background(Color(0xFF06151B))
-      .padding(horizontal = 8.dp, vertical = 4.dp),
-    verticalAlignment = Alignment.CenterVertically
-  ) {
-    Text(
-      text = scope,
-      color = BlueGreenEmerald,
-      fontSize = 9.5.sp,
-      fontWeight = FontWeight.Bold,
-      maxLines = 1,
-      modifier = Modifier.testTag("live_look_scope")
-    )
-    Spacer(modifier = Modifier.width(6.dp))
-    if (entries.isEmpty()) {
-      Text(
-        text = "No look applied",
-        color = TextSecondary,
-        fontSize = 9.5.sp,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier.weight(1f)
-      )
-    } else {
-      Row(
-        modifier = Modifier
-          .weight(1f)
-          .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-      ) {
-        entries.forEach { entry ->
-          Surface(
-            shape = RoundedCornerShape(8.dp),
-            color = BlueGreenEmerald.copy(alpha = 0.16f),
-            border = BorderStroke(1.dp, BlueGreenEmerald.copy(alpha = 0.55f)),
-            contentColor = Color.White,
-            onClick = entry.onClear,
-            modifier = Modifier.testTag("live_look_chip_${entry.key}")
-          ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-              verticalAlignment = Alignment.CenterVertically
-            ) {
-              Text(text = entry.label, color = Color.White, fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold)
-              Spacer(modifier = Modifier.width(3.dp))
-              Text(text = entry.value, color = BlueGreenEmerald, fontSize = 9.5.sp, fontWeight = FontWeight.Bold)
-              Spacer(modifier = Modifier.width(3.dp))
-              Icon(
-                Icons.Default.Close,
-                contentDescription = "Clear ${entry.label}",
-                tint = TextSecondary,
-                modifier = Modifier.size(10.dp)
-              )
-            }
-          }
-        }
-      }
-    }
-  }
 }
 
 /**
@@ -750,58 +668,50 @@ private fun FiltersTabContent(
       }
     }
 
-    // Selected look + intensity. Without this the preset strength was settable from nowhere
-    // in the UI: a tapped look always landed at 100% with no way to dial it back.
+    // Selected look intensity: a slim floating slider (no card, no filter name, no filename).
+    // Shown only while a look is applied so the preset gallery gets the space otherwise.
     if (currentFilter.type != FilterType.NONE) {
-      Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = Color(0xFF0A1F26),
-        border = BorderStroke(1.dp, FilterPanelBorder),
-        modifier = Modifier.fillMaxWidth()
+      val intensity = currentFilter.intensity.coerceIn(0f, 1f)
+      Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .height(28.dp)
+          .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
       ) {
-        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-          ) {
-            Text(
-              text = currentFilter.type.displayName,
-              color = Color.White,
-              fontWeight = FontWeight.Bold,
-              fontSize = 11.5.sp,
-              modifier = Modifier.testTag("selected_filter_name")
-            )
-            Text(
-              text = "${(currentFilter.intensity.coerceIn(0f, 1f) * 100f).roundToInt()}%",
-              color = BlueGreenEmerald,
-              fontWeight = FontWeight.Bold,
-              fontSize = 11.5.sp,
-              modifier = Modifier.testTag("selected_filter_intensity")
-            )
-          }
-          Slider(
-            value = (currentFilter.intensity.coerceIn(0f, 1f) * 100f),
-            onValueChange = { v ->
-              onFilterChange(
-                currentFilter.copy(
-                  type = currentFilter.type,
-                  intensity = (v / 100f).coerceIn(0f, 1f),
-                  enabled = true
-                )
+        SlimArSlider(
+          spec = FilterIntensitySpec,
+          value = intensity,
+          defaultValue = FilterIntensitySpec.defaultValue,
+          onValueChange = { v ->
+            onFilterChange(
+              currentFilter.copy(
+                type = currentFilter.type,
+                intensity = v.coerceIn(0f, 1f),
+                enabled = true
               )
-            },
-            valueRange = 0f..100f,
-            colors = SliderDefaults.colors(
-              thumbColor = BlueGreenEmerald,
-              activeTrackColor = BlueGreenEmerald,
-              inactiveTrackColor = FilterPanelBorder
-            ),
-            modifier = Modifier
-              .height(24.dp)
-              .testTag("filter_intensity_slider")
-          )
-        }
+            )
+          },
+          onValueChangeFinished = null,
+          enabled = true,
+          modifier = Modifier
+            .weight(1f)
+            .fillMaxHeight()
+            .testTag("filter_intensity_slider")
+        )
+        Text(
+          text = ArAdjustmentMath.format(FilterIntensitySpec, intensity),
+          color = BlueGreenEmerald,
+          fontWeight = FontWeight.SemiBold,
+          fontSize = 11.sp,
+          style = TextStyle(fontFeatureSettings = "tnum"),
+          textAlign = TextAlign.End,
+          maxLines = 1,
+          modifier = Modifier
+            .width(40.dp)
+            .testTag("selected_filter_intensity")
+        )
       }
     }
 

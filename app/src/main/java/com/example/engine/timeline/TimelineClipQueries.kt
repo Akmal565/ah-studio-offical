@@ -42,13 +42,29 @@ object TimelineClipQueries {
       timeline.stickerClips.filter { !it.isHidden && TimelineClipVisibility.isActiveAt(posMs, it.timelineStartMs, it.durationMs) }
     } else emptyList()
 
+    val activeStickerIds = activeStickers.map { it.id }.toSet()
+    val activeShapeIds = timeline.shapeClips.filter {
+      timeline.trackSettings[TrackType.SHAPE]?.isHidden != true && !it.isHidden &&
+        TimelineClipVisibility.isActiveAt(posMs, it.timelineStartMs, it.durationMs)
+    }.map { it.id }.toSet()
     val activeEffects = if (!isEffectHidden) {
       timeline.effectClips.filter { clip ->
-        !clip.isHidden && when {
-          clip.targetClipId != null -> activeVideo != null && activeVideo.id == clip.targetClipId &&
-            TimelineClipVisibility.isActiveAt(posMs, activeVideo.timelineStartMs, activeVideo.durationMs)
-          else -> TimelineClipVisibility.isActiveAt(posMs, clip.timelineStartMs, clip.durationMs)
+        if (clip.isHidden) return@filter false
+        val targetId = clip.targetClipId ?: return@filter
+          TimelineClipVisibility.isActiveAt(posMs, clip.timelineStartMs, clip.durationMs)
+        val target = com.example.engine.effects.master.EffectLayerTarget.fromTimeline(timeline, targetId)
+        val targetVisible = when (target?.kind) {
+          com.example.engine.effects.master.EffectLayerKind.MAIN -> activeVideo?.id == targetId
+          com.example.engine.effects.master.EffectLayerKind.OVERLAY -> activeOverlays.any { it.id == targetId }
+          com.example.engine.effects.master.EffectLayerKind.STICKER -> targetId in activeStickerIds
+          com.example.engine.effects.master.EffectLayerKind.SHAPE -> targetId in activeShapeIds
+          null -> false
         }
+        if (!targetVisible) return@filter false
+        val bodySegment = com.example.engine.effects.master.MasterEffectRegistry.isClipBodyEffectType(clip.effectType)
+        val start = if (bodySegment) clip.timelineStartMs else target?.timelineStartMs ?: clip.timelineStartMs
+        val duration = if (bodySegment) clip.durationMs else target?.durationMs ?: clip.durationMs
+        TimelineClipVisibility.isActiveAt(posMs, start, duration)
       }
     } else emptyList()
 

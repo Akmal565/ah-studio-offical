@@ -94,7 +94,7 @@ object EffectThumbnailPipeline {
   private const val TAG = "EffectThumbs"
 
   /** Bump when any effect's rendering changes, so every thumbnail re-renders exactly once. */
-  const val ENGINE_VERSION = 4
+  const val ENGINE_VERSION = 5
 
   /** Thumbnail tile size (3:4 portrait tile). Low-res render, sharp display, tiny memory. */
   const val TILE_W = 216

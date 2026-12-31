@@ -127,36 +127,37 @@ class TimelineEvaluator {
       }
     } else emptyList()
 
+    // Shapes are evaluated before effects so a targeted Body Effect can use the shape's own
+    // visibility and timeline bounds, just like a sticker or overlay.
+    val shapes = if (timeline.trackSettings[TrackType.SHAPE]?.isHidden != true) {
+      timeline.shapeClips.filter {
+        !it.isHidden && TimelineClipVisibility.isActiveAt(posMs, it.timelineStartMs, it.durationMs)
+      }
+    } else emptyList()
+
     // 6. Active Effects (Clip-local vs adjustment layer)
     val activeEffects = if (!isEffectHidden) {
       timeline.effectClips.filter { clip ->
-        !clip.isHidden && when {
-          clip.targetClipId != null &&
-            com.example.engine.effects.master.MasterEffectRegistry.isClipBodyEffectType(clip.effectType) -> {
-            // Body effects are real timeline segments, not clip-wide flags. The target can
-            // also be a visible overlay; use the effect's own half-open interval in both
-            // preview and export, rather than applying it for the whole main clip.
-            val targetVisible = activeClip?.id == clip.targetClipId ||
-              overlays.any { it.clip.id == clip.targetClipId }
-            targetVisible && posMs >= clip.timelineStartMs &&
-              posMs < clip.timelineStartMs + clip.durationMs
-          }
-          clip.targetClipId != null -> {
-            // OVERLAY TARGETS (the audit's silent-no-op finding): a Video/Photo effect committed
-            // onto an overlay clip used to match ONLY the main clip here, so the commit
-            // succeeded and the effect never rendered in preview OR export. Mirror the body
-            // branch: the target may be the active main clip or a visible overlay, and the
-            // effect uses its OWN half-open window in both cases.
-            val targetOverlay = overlays.firstOrNull { it.clip.id == clip.targetClipId }
-            val targetVisible = (activeClip != null && activeClip.id == clip.targetClipId) ||
-              targetOverlay != null
-            val windowStart = targetOverlay?.clip?.timelineStartMs ?: activeClip?.timelineStartMs
-            val windowDuration = targetOverlay?.clip?.durationMs ?: activeClip?.durationMs
-            targetVisible && windowStart != null && windowDuration != null &&
-              posMs >= windowStart && posMs < windowStart + windowDuration
-          }
-          else -> posMs >= clip.timelineStartMs && posMs < clip.timelineStartMs + clip.durationMs
+        if (clip.isHidden) return@filter false
+        val targetId = clip.targetClipId
+        if (targetId == null) {
+          return@filter TimelineClipVisibility.isActiveAt(posMs, clip.timelineStartMs, clip.durationMs)
         }
+        val target = com.example.engine.effects.master.EffectLayerTarget.fromTimeline(timeline, targetId)
+        val targetVisible = when (target?.kind) {
+          com.example.engine.effects.master.EffectLayerKind.MAIN -> activeClip?.id == targetId
+          com.example.engine.effects.master.EffectLayerKind.OVERLAY -> overlays.any { it.clip.id == targetId }
+          com.example.engine.effects.master.EffectLayerKind.STICKER -> stickers.any { it.clip.id == targetId }
+          com.example.engine.effects.master.EffectLayerKind.SHAPE -> shapes.any { it.id == targetId }
+          null -> false
+        }
+        if (!targetVisible) return@filter false
+        // Body presets are independently timed segments. Video/Photo looks retain their
+        // historic host-clip window; both use the target's own bounds, never the main clip's.
+        val bodySegment = com.example.engine.effects.master.MasterEffectRegistry.isClipBodyEffectType(clip.effectType)
+        val windowStart = if (bodySegment) clip.timelineStartMs else target?.timelineStartMs ?: clip.timelineStartMs
+        val windowDuration = if (bodySegment) clip.durationMs else target?.durationMs ?: clip.durationMs
+        TimelineClipVisibility.isActiveAt(posMs, windowStart, windowDuration)
       }.sortedBy { it.timelineStartMs }.map { clip ->
         val relTime = (posMs - clip.timelineStartMs).coerceAtLeast(0L)
         val intensity = KeyframeInterpolator.interpolateEffectIntensity(clip, relTime)
@@ -230,10 +231,7 @@ class TimelineEvaluator {
       trackSolo = timeline.trackSettings.mapValues { it.value.isSolo },
       zOrder = overlays.map { it.clip.trackIndex }.distinct(),
       visualLayerOrder = com.example.engine.layers.LayerOrdering.visualIds(timeline),
-      activeShapes = timeline.shapeClips.filter {
-        timeline.trackSettings[TrackType.SHAPE]?.isHidden != true && !it.isHidden &&
-          TimelineClipVisibility.isActiveAt(posMs, it.timelineStartMs, it.durationMs)
-      }
+      activeShapes = shapes
     )
   }
 }

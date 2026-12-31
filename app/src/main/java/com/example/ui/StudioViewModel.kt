@@ -1978,7 +1978,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     clipDurationMs: Long,
     followRot: Boolean
   ) {
-    val created = timelineEngine.addEffectClip(type)
+    val created = timelineEngine.addEffectClip(type, targetClipId = host.id)
     timelineEngine.updateEffectClip(
       created.copy(
         timelineStartMs = layerStartMs,
@@ -3494,6 +3494,61 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     return getSelectedVideoClip()
   }
 
+  /**
+   * Resolves the actual selected visual layer for Body Effects. Unlike [targetClipForEffects],
+   * this includes shapes and stickers and never falls back to an unrelated main video when the
+   * selection is another layer type.
+   */
+  fun selectedEffectLayer(): com.example.engine.effects.master.EffectLayerTarget? {
+    val tl = timelineEngine.timeline.value
+    val selection = timelineEngine.selectedElement.value
+    // Selecting an EffectClip selects the row, not its host. Resolve targetClipId explicitly so
+    // draft/None/commit operations stay on that host instead of looking up the row id as a layer.
+    val id = if (selection is com.example.engine.SelectedTrackElement.Effect) {
+      tl.effectClips.find { it.id == selection.clipId }?.targetClipId
+    } else {
+      selection.clipIdOrNull
+    } ?: return null
+    return com.example.engine.effects.master.EffectLayerTarget.fromTimeline(tl, id)
+  }
+
+  /** Resolves a media id without changing the panel's explicit target semantics. */
+  fun effectLayerForMediaClip(clip: VideoClip): com.example.engine.effects.master.EffectLayerTarget? =
+    com.example.engine.effects.master.EffectLayerTarget.fromTimeline(timelineEngine.timeline.value, clip.id)
+
+  private fun effectLayer(id: String): com.example.engine.effects.master.EffectLayerTarget? =
+    com.example.engine.effects.master.EffectLayerTarget.fromTimeline(timelineEngine.timeline.value, id)
+
+  /**
+   * The BODY panel's target, with one deliberate fallback: no selection at all may use the
+   * historical main-clip target. Any explicit selection (including audio/text or an unbound
+   * effect row) must resolve to that exact layer or fail; it must never redirect to the main video.
+   */
+  private fun bodyEffectTargetForSelection(explicitClipId: String? = null): com.example.engine.effects.master.EffectLayerTarget? {
+    if (explicitClipId != null) return effectLayer(explicitClipId)
+    val selection = timelineEngine.selectedElement.value
+    if (selection !is com.example.engine.SelectedTrackElement.None) return selectedEffectLayer()
+    return targetClipForEffects()?.let(::effectLayer)
+  }
+
+  /**
+   * Resolves the selected layer (or the historic empty-selection media fallback) without
+   * discarding its type. Panels use this to explain an incompatible selection instead of turning
+   * it into a different, apparently valid target.
+   */
+  fun effectLayerForSelection(): com.example.engine.effects.master.EffectLayerTarget? {
+    val selection = timelineEngine.selectedElement.value
+    if (selection !is com.example.engine.SelectedTrackElement.None) return selectedEffectLayer()
+    return targetClipForEffects()?.let(::effectLayer)
+  }
+
+  /**
+   * Strict media target for VIDEO/PHOTO/AI effect operations. An explicit non-media selection
+   * resolves to null; only an empty selection retains the historic main-clip fallback.
+   */
+  fun mediaEffectLayerForSelection(): com.example.engine.effects.master.EffectLayerTarget? =
+    effectLayerForSelection()?.takeIf { it.isMedia }
+
   private fun mediaClip(id: String): VideoClip? {
     val tl = timelineEngine.timeline.value
     return tl.videoClips.find { it.id == id } ?: tl.overlayClips.find { it.id == id }
@@ -3504,6 +3559,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     val tracker = com.example.engine.effects.ClipBodyTracker(
       context = getApplication<Application>().applicationContext,
       uriFor = { id -> mediaClip(id)?.uri },
+      rasterSourceFor = { id -> effectLayer(id)?.let { it.videoClip == null } == true },
     )
     // A detection lands off the GL thread AFTER the frame that asked for it was rendered
     // (async, non-blocking preview). Without this nudge a PAUSED frame would never re-render,
@@ -3591,11 +3647,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     colorArgb: Long? = null,
     clipId: String? = null,
   ): Boolean {
-    // Use the same explicit target the panel will commit to; its fallback can differ
-    // from the current timeline selection (especially when an overlay is selected).
-    val clip = (if (clipId != null) mediaClip(clipId) else targetClipForEffects())
-      ?.takeIf { it.isVideo }
-    if (clip == null) {
+    // Use the same explicit target the panel will commit to. The descriptor includes shapes and
+    // stickers; only the media-warp processor needs a VideoClip. All other Body presets are
+    // layer effects and can use the layer's rasterised texture as their detection source.
+    val target = bodyEffectTargetForSelection(clipId)
+    if (target == null) {
       // HONEST NO-TARGET PATH (the "Applies to: no video clip on the timeline" state): a silent
       // return used to leave any stale draft alive — the compositor stayed mounted, the mask
       // chip kept running, and NONE could not undo anything (it returned even earlier). Clear
@@ -3612,9 +3668,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       }
       return false
     }
+    if (definition.category != com.example.engine.effects.master.MasterEffectCategory.BODY ||
+      !target.supportsBodyEffect(definition)
+    ) {
+      // Do not leave a previous layer's draft alive when the new explicit target is unsupported.
+      cancelBodyDraft()
+      return false
+    }
     val strength = intensity.coerceIn(0f, 1f)
     when (definition.processor) {
       com.example.engine.effects.master.EffectProcessorKind.POSE_MESH_WARP -> {
+        val clip = target.videoClip?.takeIf { it.isVideo } ?: return false
         val preset = definition.bodyPreset ?: return false
         com.example.engine.effects.master.BodyEffectsDraftRegistry.clear()
         com.example.engine.effects.BodyWarpRegistry.updateDraft(clip.id, preset.scaledBy(strength))
@@ -3622,38 +3686,41 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       }
       com.example.engine.effects.master.EffectProcessorKind.BODY_SEGMENTATION_FX,
       com.example.engine.effects.master.EffectProcessorKind.POSE_CANVAS_OVERLAY -> {
-        // Honest no-person detection: a mask/pose effect draws nothing without a detectable
-        // person, so probe the anchor frame now and let the panel say so instead of leaving
-        // the user with a silently unchanged preview.
-        val previousDraft = com.example.engine.effects.master.BodyEffectsDraftRegistry.draftFor(clip.id, false)
-        if (previousDraft?.definition?.id != definition.id) launchBodyPresenceProbe(clip)
+        // A real person probe is meaningful for media video. Shapes, stickers and still images
+        // use their rasterised content as the detection source; do not run a video-only probe
+        // against them or report a false "person absent" result.
+        resetBodyPresenceProbe()
+        val media = target.videoClip
+        if (media?.isVideo == true) {
+          val previousDraft = com.example.engine.effects.master.BodyEffectsDraftRegistry.draftFor(target.id, false)
+          if (previousDraft?.definition?.id != definition.id) launchBodyPresenceProbe(media)
+        }
         com.example.engine.effects.BodyWarpRegistry.clearDraft()
         com.example.engine.effects.master.BodyEffectsDraftRegistry.set(
-          com.example.engine.effects.master.BodyEffectsDraft(clip.id, definition, strength, colorArgb)
+          com.example.engine.effects.master.BodyEffectsDraft(target.id, definition, strength, colorArgb)
         )
         if (definition.processor == com.example.engine.effects.master.EffectProcessorKind.POSE_CANVAS_OVERLAY) {
           // Skeleton / trails / particles draw REAL BlazePose landmarks: without the tracker
           // registered as the pose source the renderer silently draws nothing at all (the
           // reported "pose effect selected but preview shows nothing" failure).
           ensureBodySource()
-        } else {
-          // Mask FX need a verified person-segmentation model: kick the one-shot background
-          // probe NOW (off the UI thread) so the model is loading while the first frame renders,
-          // instead of the first ensureMask discovering the state lazily a frame later.
+        } else if (media?.isVideo == true || target.isHumanCharacterSticker) {
+          // Media video and character stickers use the person segmenter (with alpha fallback for
+          // the latter). Generic shapes/stickers use their real alpha directly.
           com.example.engine.ai.cutout.SubjectMaskWorker.ensureProbed(getApplication())
           installBodyMaskReadyHook()
         }
       }
       else -> return false
     }
-    bodyDraftClipId = clip.id
+    bodyDraftClipId = target.id
     val engine = playbackEngine
     engine.draftBodyPreviewActive = true
     // ALWAYS re-evaluate + repaint, not only on the false->true transition: switching presets
     // while a draft is already live (Body Glow -> Body Blur) must re-render the paused preview,
     // and the draft lives outside the timeline so nothing else bumps the compositor generation.
     engine.notifyDraftEffectChanged()
-    runCatching { engineController.invalidateClip(clip.id) }
+    runCatching { engineController.invalidateClip(target.id) }
     return true
   }
 
@@ -3662,16 +3729,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     stopEffectAutoPreview()
     resetBodyPresenceProbe()
     com.example.engine.effects.BodyWarpRegistry.clearDraft()
-    val clip = clipId?.let { mediaClip(it) }?.takeIf { it.isVideo }
-    if (clip != null) {
-      // A valid video target: suppress the committed look through the draft registry so the
-      // compositor previews the ORIGINAL video immediately (the committed effect returns when
-      // the user discards with X).
-      com.example.engine.effects.master.BodyEffectsDraftRegistry.suppress(clip.id)
-      bodyDraftClipId = clip.id
+    val target = bodyEffectTargetForSelection(clipId)
+    if (target != null && target.supportsBodyClipEffect) {
+      // Suppress only this layer's committed Body effect. The committed timeline is unchanged
+      // until the user confirms, and X restores it through the same draft registry.
+      com.example.engine.effects.master.BodyEffectsDraftRegistry.suppress(target.id)
+      bodyDraftClipId = target.id
       playbackEngine.draftBodyPreviewActive = true
       playbackEngine.notifyDraftEffectChanged()
-      runCatching { engineController.invalidateClip(clip.id) }
+      runCatching { engineController.invalidateClip(target.id) }
     } else {
       // NO valid video target (photo main track / overlay-only project): there is nothing to
       // suppress — fully clear the draft surfaces instead of silently returning (the old early
@@ -3717,12 +3783,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
    * -owned playback (manual play/scrub in flight) is never hijacked.
    */
   fun revealCommittedBodyEffect(clipId: String) {
-    val clip = mediaClip(clipId) ?: targetClipForEffects() ?: return
+    val target = effectLayer(clipId) ?: return
     if (timelineEngine.isPlaying.value || timelineEngine.isScrubbing.value) return
     val total = timelineEngine.timeline.value.totalDurationMs
-    val target = clip.timelineStartMs.coerceIn(0L, (total - 1L).coerceAtLeast(0L))
-    if (timelineEngine.currentPositionMs.value == target) return
-    timelineEngine.seekTo(target)
+    val start = target.timelineStartMs.coerceIn(0L, (total - 1L).coerceAtLeast(0L))
+    if (timelineEngine.currentPositionMs.value == start) return
+    timelineEngine.seekTo(start)
   }
 
   // --- CapCut-style tap preview (Video / Photo GPU effects) -----------------------------------
@@ -3743,7 +3809,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     // Resolving targetClipForEffects() again here ignored that filter, so tapping a photo
     // effect with a video clip selected previewed it ON the video while commit was blocked
     // for the same target — preview and commit disagreed.
-    val clip = (clipId?.let { id -> mediaClip(id) } ?: targetClipForEffects()) ?: return false
+    val target = if (clipId != null) effectLayer(clipId) else mediaEffectLayerForSelection()
+    val clip = target?.videoClip ?: return false
     if (definition.effectType == null) return false
     com.example.engine.effects.master.VideoEffectsDraftRegistry.set(
       com.example.engine.effects.master.VideoEffectsDraft(clip.id, definition, intensity.coerceIn(0f, 1f), colorArgb)
@@ -3765,7 +3832,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
    * rendering until ✓, which the user read as "selecting NONE does not restore".
    */
   fun previewVideoNone(clipId: String?) {
-    val clip = clipId?.let { id -> mediaClip(id) } ?: targetClipForEffects() ?: return
+    val target = if (clipId != null) effectLayer(clipId) else mediaEffectLayerForSelection()
+    val clip = target?.videoClip ?: return
     stopEffectAutoPreview()
     com.example.engine.effects.master.VideoEffectsDraftRegistry.suppress(
       clip.id,
@@ -3803,9 +3871,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
    * The clip id the BODY panel currently drafts against (the panel's own target resolution),
    * used to bind the person-mask status chip to the clip actually being previewed.
    */
-  fun panelBodyClipId(): String?
-    = bodyDraftClipId
-      ?: (targetClipForEffects() ?: timelineEngine.timeline.value.videoClips.firstOrNull { it.isVideo })?.id
+  fun panelBodyClipId(): String? = bodyEffectTargetForSelection()?.id
+
+  /** True only when the current BODY draft needs the media person-segmentation model. */
+  fun panelBodyRequiresPersonMask(): Boolean {
+    val id = bodyDraftClipId ?: bodyEffectTargetForSelection()?.id ?: return false
+    val target = effectLayer(id) ?: return false
+    return target.videoClip?.isVideo == true || target.isHumanCharacterSticker
+  }
 
   // --- CapCut-style ~3s tap-preview playback + loading indicator ------------------------------
 
@@ -3846,18 +3919,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       _effectPreviewLoading.value = false
       return
     }
-    val clip = (clipId?.let { id -> mediaClip(id) } ?: targetClipForEffects()) ?: run {
+    // Resolve the playback window from the SAME explicit layer used by the draft. In particular,
+    // a sticker/shape has no VideoClip: looking one up here used to fall back to the main media
+    // clip and start an unrelated three-second playback.
+    val previewTarget = if (definition.category == com.example.engine.effects.master.MasterEffectCategory.BODY) {
+      bodyDraftClipId?.let(::effectLayer)
+    } else {
+      (clipId?.let(::effectLayer) ?: mediaEffectLayerForSelection())
+    } ?: run {
       _effectPreviewLoading.value = false
       return
     }
     // Window: body presets commit a 3-second clip-relative window; video/photo effects span the
-    // whole clip. The auto preview plays at most EFFECT_PREVIEW_PLAY_MS from the window start.
+    // whole layer. The auto preview plays at most EFFECT_PREVIEW_PLAY_MS from the window start.
     val windowMs = if (definition.category == com.example.engine.effects.master.MasterEffectCategory.BODY) {
-      minOf(com.example.engine.effects.master.EffectsEngine.BODY_EFFECT_MAX_DURATION_MS, clip.durationMs)
+      minOf(com.example.engine.effects.master.EffectsEngine.BODY_EFFECT_MAX_DURATION_MS, previewTarget.durationMs)
     } else {
-      clip.durationMs
+      previewTarget.durationMs
     }
-    startEffectAutoPreview(clip.timelineStartMs, windowMs)
+    startEffectAutoPreview(previewTarget.timelineStartMs, windowMs)
     beginEffectPreviewLoadingWatch()
   }
 
@@ -4038,13 +4118,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     timeline: com.example.domain.model.Timeline,
   ) {
     if (effectClips.none { it.targetClipId != null }) return
-    val clipsById = (timeline.videoClips + timeline.overlayClips).associateBy { it.id }
     var repaired = 0
     for (effect in effectClips) {
       val clipId = effect.targetClipId ?: continue
-      val clip = clipsById[clipId] ?: continue
-      val clipStartMs = clip.timelineStartMs
-      val clipEndMs = clipStartMs + clip.durationMs
+      val target = com.example.engine.effects.master.EffectLayerTarget.fromTimeline(timeline, clipId)
+        ?: continue
+      val clipStartMs = target.timelineStartMs
+      val clipEndMs = clipStartMs + target.durationMs
       val windowEndMs = effect.timelineStartMs + effect.durationMs
       if (effect.timelineStartMs < clipEndMs && windowEndMs > clipStartMs) continue
       val isBodyEffect =
@@ -4053,10 +4133,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
       val durationMs = if (isBodyEffect) {
         minOf(
           com.example.engine.effects.master.EffectsEngine.BODY_EFFECT_MAX_DURATION_MS,
-          clip.durationMs
+          target.durationMs
         ).coerceAtLeast(0L)
       } else {
-        clip.durationMs
+        target.durationMs
       }
       runCatching {
         timelineEngine.updateEffectClip(

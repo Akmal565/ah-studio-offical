@@ -117,29 +117,40 @@ class EditorToolsReachabilityTest {
       // Audio Effects tool: its own tab + its own panel.
       "TOOL_AUDIO_EFFECTS",
       // Flip Tools: its own tab + its own panel.
-      "TOOL_FLIP", "TOOL_CROP"
+      "TOOL_FLIP", "TOOL_CROP",
+      // Keyframes: relocated to the main bottom toolbar (same panel body as Advanced Animation).
+      "TOOL_KEYFRAMES"
     )
     val reached = keys.mapNotNull { tool(it).mappedTab }.toSet()
     assertEquals(EditorToolbarTab.values().toSet(), reached)
   }
 
   @Test
-  fun standaloneKeyframesPanelIsFullyRemoved() {
-    // The standalone bottom-navigation Keyframes panel was removed end to end: no KEYFRAME
-    // toolbar tab, no default tool row and no TOOL_KEYFRAME mapping remains. The ONLY keyframes
-    // interface is Animation Tools (Pro Motion) → Advanced Animation → Keyframes.
-    assertTrue(EditorToolbarTab.values().none { it.name == "KEYFRAME" })
-    val defaultTools = repo.getDefaultEditorTools()
-    assertTrue(defaultTools.none { it.actionKey == "TOOL_KEYFRAME" || it.actionKey == "TOOL_KEYFRAME_PRESETS" })
-    assertTrue(defaultTools.none { it.name.equals("Keyframes", ignoreCase = true) })
-    // Even a remote (Firestore) tool row carrying TOOL_KEYFRAME can never resurface the dead panel.
+  fun keyframesToolSitsRightAfterFiltersInTheMainToolbar() {
+    val nav = repo.getDefaultEditorTools().navigationTools()
+    val names = nav.map { it.name }
+    val filters = names.indexOf("Filters")
+    assertEquals(listOf("Audio", "Text", "Overlay", "Effects", "Transitions", "Filters", "Keyframes", "Adjust"),
+      names.subList(names.indexOf("Audio"), filters + 3))
+    assertEquals("Keyframes", nav[filters + 1].name)
+    val keyframes = nav[filters + 1]
+    assertEquals("TOOL_KEYFRAMES", keyframes.actionKey)
+    assertEquals(EditorToolbarTab.KEYFRAMES, keyframes.mappedTab)
+    assertTrue(!keyframes.isHiddenFromNavigation)
+    assertEquals(EditorToolRoute.Panel(EditorToolbarTab.KEYFRAMES), keyframes.resolveRoute())
+    // Exactly one Keyframes entry and one panel route.
+    assertEquals(1, nav.count { it.mappedTab == EditorToolbarTab.KEYFRAMES })
+  }
+
+  @Test
+  fun legacyKeyframePinsStillBlockDeadRemoteRows() {
+    // A remote (Firestore) row carrying the pre-relocation keys can never resurface a dead panel.
     assertTrue(tool("TOOL_KEYFRAME", "Keyframes").isHiddenFromNavigation)
     assertTrue(tool("TOOL_KEYFRAME_PRESETS", "Keyframes").isHiddenFromNavigation)
     assertTrue(tool("X", "x", id = "tool_keyframe").isHiddenFromNavigation)
     assertTrue(tool("X", "Keyframes").isHiddenFromNavigation)
-    // Advanced Animation stays reachable as the official keyframes interface.
-    assertTrue(EditorToolbarTab.ADVANCED_ANIMATION in defaultTools.mapNotNull { it.mappedTab }.toSet())
-    assertTrue(!defaultTools.first { it.actionKey == "TOOL_ADVANCED_ANIMATION" }.isHiddenFromNavigation)
+    // Pro Motion (Advanced Animation) stays reachable.
+    assertTrue(!repo.getDefaultEditorTools().first { it.actionKey == "TOOL_ADVANCED_ANIMATION" }.isHiddenFromNavigation)
   }
 
   @Test

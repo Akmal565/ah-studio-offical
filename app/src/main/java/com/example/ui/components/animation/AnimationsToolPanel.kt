@@ -113,7 +113,9 @@ fun AnimationsToolPanel(
     viewModel: StudioViewModel,
     initialIsAdvanced: Boolean = false,
     onClose: () -> Unit = { viewModel.setActiveToolbarTab(null) },
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    /** Opened from the main bottom toolbar: shows only the Keyframes panel (same body, no tab switcher). */
+    keyframesOnly: Boolean = false
 ) {
     val timeline by viewModel.timelineEngine.timeline.collectAsState()
     val selectedElement by viewModel.timelineEngine.selectedElement.collectAsState()
@@ -227,6 +229,34 @@ fun AnimationsToolPanel(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (keyframesOnly) {
+                // Bottom-toolbar Keyframes: a single, selected header label (same chip style as Advanced).
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = AccentCyan,
+                    border = BorderStroke(1.dp, AccentCyan),
+                    modifier = Modifier.testTag("header_keyframes_tab")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Diamond,
+                            contentDescription = null,
+                            tint = Color.Black,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "Keyframes",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Black
+                        )
+                    }
+                }
+            } else {
             // Left & Center: Normal Animation & Advanced Animation Tabs
             Row(
                 modifier = Modifier
@@ -323,6 +353,8 @@ fun AnimationsToolPanel(
                 }
             }
 
+            }
+
             // Right: ✕ Close Button
             IconButton(
                 onClick = { onClose() },
@@ -373,12 +405,13 @@ fun AnimationsToolPanel(
                 modifier = Modifier.weight(1f)
             )
         } else if (isAdvanced) {
-            // ADVANCED ANIMATION SUITE
+            // ADVANCED ANIMATION SUITE (keyframesOnly = the bottom-toolbar Keyframes panel)
             AdvancedAnimationSuiteContent(
                 viewModel = viewModel,
                 activeLayer = activeLayer,
                 currentPosMs = currentPosMs,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
+                lockedTab = if (keyframesOnly) AdvancedAnimationTab.KEYFRAMES else null
             )
         } else {
             // NORMAL ANIMATION CONTROLS

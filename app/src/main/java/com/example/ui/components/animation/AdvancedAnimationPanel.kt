@@ -71,17 +71,20 @@ internal val AccentEmerald = Color(0xFF00D1B2)
 
 /**
  * Dedicated Advanced Animation Suite Content without redundant headers or info bars.
- * Renders the compact category navigation (Keyframes | Motion Path | 3D Animations)
- * followed by ONLY the active category's controls.
+ * Renders the compact category navigation (Motion Path | 3D Animations) followed by ONLY the
+ * active category's controls. Keyframes is no longer listed here: it is opened from the main
+ * bottom toolbar via [lockedTab] = KEYFRAMES, which renders the same Keyframes body with no
+ * category row.
  */
 @Composable
 fun AdvancedAnimationSuiteContent(
     viewModel: StudioViewModel,
     activeLayer: AnimatableLayer?,
     currentPosMs: Long,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    lockedTab: AdvancedAnimationTab? = null
 ) {
-    var activeTab by remember { mutableStateOf(AdvancedAnimationTab.KEYFRAMES) }
+    var activeTab by remember { mutableStateOf(lockedTab ?: AdvancedAnimationTab.MOTION_PATH) }
     var notificationMessage by remember { mutableStateOf<String?>(null) }
     var showPresetDialog by remember { mutableStateOf(false) }
 
@@ -135,8 +138,8 @@ fun AdvancedAnimationSuiteContent(
             }
         }
 
-        // 1. CATEGORY NAVIGATION - compact, clearly visible, exactly three categories
-        Row(
+        // 1. CATEGORY NAVIGATION - compact, clearly visible (Keyframes has its own toolbar entry)
+        if (lockedTab == null) Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -145,7 +148,7 @@ fun AdvancedAnimationSuiteContent(
                 .padding(2.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            AdvancedAnimationTab.values().forEach { tab ->
+            AdvancedAnimationTab.values().filter { it != AdvancedAnimationTab.KEYFRAMES }.forEach { tab ->
                 val isSelected = activeTab == tab
                 Box(
                     modifier = Modifier

@@ -25,6 +25,8 @@ data class EditorToolItem(
       "TOOL_AI_FX" -> EditorToolbarTab.EFFECTS_AI
       "TOOL_ANIMATIONS", "TOOL_MOTION_PRESETS" -> EditorToolbarTab.ANIMATIONS
       "TOOL_ADVANCED_ANIMATION", "TOOL_ADVANCED_ANIMATIONS" -> EditorToolbarTab.ADVANCED_ANIMATION
+      // Keyframes: the same panel body, opened directly from the main bottom toolbar.
+      "TOOL_KEYFRAMES" -> EditorToolbarTab.KEYFRAMES
       "TOOL_COLOR_GRADE" -> EditorToolbarTab.COLOR_GRADE
       "TOOL_AR_EFFECTS" -> EditorToolbarTab.AR_EFFECTS
       "TOOL_MOTION_TRACKING" -> EditorToolbarTab.MOTION_TRACKING
@@ -89,6 +91,7 @@ data class EditorToolItem(
       "TOOL_EFFECTS" -> Icons.Default.MovieFilter
       "TOOL_ANIMATIONS" -> Icons.Default.Animation
       "TOOL_ADVANCED_ANIMATION", "TOOL_ADVANCED_ANIMATIONS" -> Icons.Default.AutoFixHigh
+      "TOOL_KEYFRAMES" -> Icons.Default.Diamond
       "TOOL_COLOR_GRADE" -> Icons.Default.Palette
       "TOOL_AR_EFFECTS" -> Icons.Default.Face
       "TOOL_FACE_EFFECTS" -> Icons.Default.FaceRetouchingNatural
@@ -214,10 +217,9 @@ private val removedEffectToolNames: Set<String> = setOf(
 )
 
 /**
- * The standalone bottom-navigation Keyframes panel was removed end to end: the ONLY keyframes
- * interface is Animation Tools (Pro Motion) → Advanced Animation → Keyframes. The toolbar tab,
- * the action-key mapping and the default tool row are gone; these pins stop a legacy remote
- * (Firestore) "Keyframes" row from resurfacing the dead panel as a broken button.
+ * Legacy keyframe tool keys (pre-relocation). These pins stop a remote (Firestore) "Keyframes"
+ * row carrying the old keys from resurfacing a dead panel. The live Keyframes tool uses
+ * TOOL_KEYFRAMES and is exempt (see [isHiddenFromNavigation]).
  */
 private val removedKeyframeToolActionKeys: Set<String> = setOf(
   "TOOL_KEYFRAME",
@@ -233,6 +235,13 @@ private fun normalizedToolName(name: String): String =
   name.trim().lowercase().filter { it.isLetterOrDigit() }
 
 val EditorToolItem.isHiddenFromNavigation: Boolean
+  get() = if (isMainKeyframesTool) false else isLegacyHiddenFromNavigation
+
+/** The bottom-toolbar Keyframes tool (relocated from Advanced Animation). Never hidden by the pins. */
+private val EditorToolItem.isMainKeyframesTool: Boolean
+  get() = id == "tool_keyframes" && actionKey.trim().uppercase() == "TOOL_KEYFRAMES"
+
+private val EditorToolItem.isLegacyHiddenFromNavigation: Boolean
   get() = id == "tool_asset_packs" || id == "tool_ai_tools" || id == "tool_emojis" || id == "tool_captions" ||
     id == "tool_keyframe" ||
     actionKey.trim().uppercase().let {

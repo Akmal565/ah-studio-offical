@@ -65,19 +65,19 @@ class EditorToolsRepository {
       EditorToolItem("tool_effects", "Effects", "TOOL_EFFECTS", "effects", 4, true),
       EditorToolItem("tool_transitions", "Transitions", "TOOL_TRANSITIONS", "transitions", 5, true),
       EditorToolItem("tool_filters", "Filters", "TOOL_FILTERS", "filters", 6, true),
-      EditorToolItem("tool_adjust", "Adjust", "TOOL_ADJUST", "adjust", 7, true),
-      EditorToolItem("tool_stickers", "Stickers", "TOOL_STICKERS", "stickers", 8, true),
-      EditorToolItem("tool_animations", "Animations", "TOOL_ANIMATIONS", "animation", 9, true),
-      EditorToolItem("tool_motion_tracking", "Tracking", "TOOL_MOTION_TRACKING", "animation", 10, true),
-      EditorToolItem("tool_canvas", "Canvas", "TOOL_CANVAS", "canvas", 11, true),
-      EditorToolItem("tool_chroma", "Chroma Key", "TOOL_CHROMA", "cutout", 12, true),
-      EditorToolItem("tool_masks", "Mask", "TOOL_MASKS", "layers", 13, true),
-      // "Keyframes" tool removed: the standalone bottom-navigation Keyframes panel no longer
-      // exists. The ONLY keyframes interface is Pro Motion → Advanced Animation → Keyframes.
-      EditorToolItem("tool_ai", "AI Suite", "TOOL_AI_TOOLS", "ai", 16, true),
-      EditorToolItem("tool_elements", "Elements", "TOOL_SHAPES", "graphics", 17, true),
+      // Keyframes: the existing Advanced Animation keyframes panel, promoted to the main toolbar.
+      EditorToolItem("tool_keyframes", "Keyframes", "TOOL_KEYFRAMES", "animation", 7, true),
+      EditorToolItem("tool_adjust", "Adjust", "TOOL_ADJUST", "adjust", 8, true),
+      EditorToolItem("tool_stickers", "Stickers", "TOOL_STICKERS", "stickers", 9, true),
+      EditorToolItem("tool_animations", "Animations", "TOOL_ANIMATIONS", "animation", 10, true),
+      EditorToolItem("tool_motion_tracking", "Tracking", "TOOL_MOTION_TRACKING", "animation", 11, true),
+      EditorToolItem("tool_canvas", "Canvas", "TOOL_CANVAS", "canvas", 12, true),
+      EditorToolItem("tool_chroma", "Chroma Key", "TOOL_CHROMA", "cutout", 13, true),
+      EditorToolItem("tool_masks", "Mask", "TOOL_MASKS", "layers", 14, true),
+      EditorToolItem("tool_ai", "AI Suite", "TOOL_AI_TOOLS", "ai", 17, true),
+      EditorToolItem("tool_elements", "Elements", "TOOL_SHAPES", "graphics", 18, true),
       // "Asset Store" tool removed: it had no real backend catalog (was an empty shell).
-      EditorToolItem("tool_export", "Export", "TOOL_EXPORT_PRESETS", "export", 19, true)
+      EditorToolItem("tool_export", "Export", "TOOL_EXPORT_PRESETS", "export", 20, true)
     ).let { withRequiredTools(it) }
   }
 }

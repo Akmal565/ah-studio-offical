@@ -1389,6 +1389,13 @@ fun EditorScreen(
                 initialIsAdvanced = true,
                 onClose = { viewModel.setActiveToolbarTab(null) }
               )
+              // Keyframes: the original Advanced Animation Keyframes panel, opened from the bottom toolbar.
+              activeTab == EditorToolbarTab.KEYFRAMES -> AnimationsToolPanel(
+                viewModel = viewModel,
+                initialIsAdvanced = true,
+                keyframesOnly = true,
+                onClose = { viewModel.setActiveToolbarTab(null) }
+              )
               else -> {}
             }
           }
@@ -2177,7 +2184,8 @@ private fun EditorAnimationPreviewOverlay(
   playheadState: State<Long>,
   activeTab: EditorToolbarTab?
 ) {
-  if (activeTab != EditorToolbarTab.ANIMATIONS && activeTab != EditorToolbarTab.ADVANCED_ANIMATION) return
+  if (activeTab != EditorToolbarTab.ANIMATIONS && activeTab != EditorToolbarTab.ADVANCED_ANIMATION &&
+    activeTab != EditorToolbarTab.KEYFRAMES) return
   // XC-02/TL-10: the playhead read happens AFTER the visibility guard, so the per-frame
   // subscription exists only while an animation tool tab is open.
   val currentPosMs = playheadState.value

@@ -56,7 +56,8 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
    * by some intensity; custom slider values committed elsewhere read as null (no preset).
    */
   fun committedDefinition(clipId: String, category: MasterEffectCategory): MasterEffectDefinition? {
-    val clip = findClip(clipId) ?: return null
+    val target = findEffectTarget(clipId) ?: return null
+    val clip = target.videoClip
     return when (category) {
       MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO -> {
         val knownTypes = categoryEffectTypes(category)
@@ -71,7 +72,7 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
           .filter { it.targetClipId == clipId && it.effectType in categoryEffectTypes(MasterEffectCategory.BODY) }
           .maxByOrNull { it.timelineStartMs }
         clipBased?.let { return definitionForEffectType(it.effectType) }
-        val params = BodyReshapeCodec.decode(clip.bodyReshape)
+        val params = BodyReshapeCodec.decode(clip?.bodyReshape)
         if (!params.isActive()) null
         else MasterEffectRegistry.forCategory(MasterEffectCategory.BODY)
           .filter { !it.isRouteOnly }
@@ -81,7 +82,7 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
           }
       }
       MasterEffectCategory.AI -> {
-        if (clip.isBackgroundRemoved) MasterEffectRegistry.findById("ai_bg_remove") else null
+        if (clip?.isBackgroundRemoved == true) MasterEffectRegistry.findById("ai_bg_remove") else null
       }
     }
   }
@@ -96,7 +97,7 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
           .maxByOrNull { it.timelineStartMs }?.intensity ?: DEFAULT_INTENSITY
       }
       EffectProcessorKind.POSE_MESH_WARP -> {
-        val clip = findClip(clipId) ?: return DEFAULT_INTENSITY
+        val clip = findEffectTarget(clipId)?.videoClip ?: return DEFAULT_INTENSITY
         val stored = BodyReshapeCodec.decode(clip.bodyReshape)
         val preset = definition.bodyPreset
         if (preset == null || !stored.isActive()) return DEFAULT_INTENSITY
@@ -138,33 +139,46 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
     if (definition != null && definition.category != category) {
       return Result.failure(IllegalArgumentException("${definition.id} does not belong to $category"))
     }
-    findClip(clipId)
-      ?: return Result.failure(IllegalArgumentException("No clip with id ${clipId.take(8)} on the timeline"))
-    // BODY-ON-NON-VIDEO GUARD (the audit's silent-saturation finding): the engine API used to
-    // accept a BODY commit on any clip. A person-mask effect committed onto a PHOTO clip then
-    // requested a person segmentation every rendered frame forever — the model never finds a
-    // person on a still photo, saturating the shared worker and pinning the "Preparing the
-    // person mask…" chip with no valid target. (Video/Photo effects stay permissive: their
-    // target filtering is the panel's contract.)
-    if (definition != null && category == MasterEffectCategory.BODY) {
-      val targetClip = findClip(clipId)
-      if (targetClip != null && !targetClip.isVideo) {
-        return Result.failure(
-          IllegalArgumentException("Body effects apply to video clips — this target is a photo")
-        )
-      }
-      // POSE-ON-OVERLAY GUARD: the pose-canvas stage renders draws for the MAIN clip only
-      // (GpuCompositionRenderer.buildBodyPoseDraws consumes frame.activeClip; mask FX do work on
-      // overlays via overlayBodyMaskFxStage, the pose family does not). Committing a pose preset
-      // on an overlay video used to report "applied" and then render NOTHING — silently — in
-      // preview AND export. Until the renderer gains per-overlay pose placement, refuse the
-      // commit honestly instead of producing a no-op.
-      if (targetClip != null && targetClip.trackIndex > 0 && definition.poseOverlay != null) {
-        return Result.failure(
-          IllegalArgumentException(
-            "Pose effects currently apply to the main video track — select a main-track clip"
-          )
-        )
+    val target = findEffectTarget(clipId)
+      ?: return Result.failure(IllegalArgumentException("No layer with id ${clipId.take(8)} on the timeline"))
+    // Body Effects are layer effects, not video-only effects. Mask modes can use a real person
+    // mask when one exists and fall back to the layer's alpha/content mask otherwise. Pose modes
+    // still require real landmarks; the renderer refuses to invent them on shapes or generic
+    // stickers. Video/photo-only warp and AI processors remain restricted to media clips.
+    if (definition != null) {
+      when (category) {
+        MasterEffectCategory.BODY -> {
+          // Keep the established photo error for every BODY processor: existing callers/tests
+          // use its "video clips" wording to distinguish an unsupported media target from a
+          // missing layer. Raster-layer errors below are specific to the selected layer kind.
+          if (target.isImage) {
+            return Result.failure(
+              IllegalArgumentException("Body effects apply to video clips — this target is a photo")
+            )
+          }
+          if ((definition.processor == EffectProcessorKind.POSE_MESH_WARP || definition.bodyPreset != null) &&
+            !target.isVideo
+          ) {
+            return Result.failure(
+              IllegalArgumentException("Body reshape requires a video layer")
+            )
+          }
+          if (!target.supportsBodyEffect(definition)) {
+            val message = if (definition.processor == EffectProcessorKind.POSE_CANVAS_OVERLAY) {
+              "Pose effects require a video or character sticker layer"
+            } else {
+              "This Body preset requires a video, sticker, or shape layer"
+            }
+            return Result.failure(IllegalArgumentException(message))
+          }
+        }
+        MasterEffectCategory.VIDEO, MasterEffectCategory.PHOTO, MasterEffectCategory.AI -> {
+          if (!target.isMedia) {
+            return Result.failure(
+              IllegalArgumentException("${category.title} require a video or photo layer")
+            )
+          }
+        }
       }
     }
 
@@ -186,14 +200,16 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
             // A category owns ONE effect slot: clearing it removes both the reshape preset AND
             // any clip-based body effect, and never touches the other categories' state.
             removeAllCategoryEffectClips(clipId, category)
-            timelineEngine.setClipBodyReshape(clipId, null)
+            if (target.isMedia) timelineEngine.setClipBodyReshape(clipId, null)
             "Body effect removed"
           } else if (definition.effectType != null) {
             // Mask FX / pose overlay: committed as a targeted EffectClip like video/photo, but
             // routed to the dedicated body stages (BodyMaskFxStage / BodyPoseCanvasStage).
             if (definition.bodyPreset != null) return@runCatching failure(definition)
             // Switching between a preset and a clip-based body effect replaces the preset.
-            timelineEngine.setClipBodyReshape(clipId, null)
+            // Shapes/stickers have no VideoClip.bodyReshape field; their EffectClip is the only
+            // persisted state and must not be routed through the media-only reshape API.
+            if (target.isMedia) timelineEngine.setClipBodyReshape(clipId, null)
             commitClipEffect(clipId, definition.effectType!!, intensity.coerceIn(0f, 1f), colorArgb)
             "${definition.displayName} applied"
           } else {
@@ -223,7 +239,7 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
             // ENABLE without clobbering: pass the clip's EXISTING settings through — a
             // previously configured cutout (background image, brush, feather) must survive an
             // Effects-panel commit of the same feature.
-            val existing = findClip(clipId)?.bgRemove
+            val existing = findEffectTarget(clipId)?.videoClip?.bgRemove
             val ok = timelineEngine.setClipBgRemoval(clipId, true, existing)
             if (!ok) error("Clip ${clipId.take(8)} could not enable background removal")
             "${definition.displayName} applied"
@@ -324,7 +340,7 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
     } else {
       clipDurationMs
     }
-    val created = timelineEngine.addEffectClip(type)
+    val created = timelineEngine.addEffectClip(type, targetClipId = clipId)
     timelineEngine.updateEffectClip(
       created.copy(
         timelineStartMs = startMs,
@@ -370,14 +386,12 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
     return MasterEffectRegistry.findById(video ?: photo ?: body ?: return null)
   }
 
-  private fun findClip(clipId: String) =
-    timelineEngine.timeline.value.let { tl ->
-      tl.videoClips.find { it.id == clipId } ?: tl.overlayClips.find { it.id == clipId }
-    }
+  private fun clipBounds(clipId: String): Pair<Long, Long>? =
+    findEffectTarget(clipId)?.let { it.timelineStartMs to it.durationMs }
 
-  private fun clipBounds(clipId: String): Pair<Long, Long>? = findClip(clipId)?.let {
-    it.timelineStartMs to it.durationMs
-  }
+  /** Resolves main/overlay media as well as shape and sticker layers. */
+  private fun findEffectTarget(clipId: String): EffectLayerTarget? =
+    EffectLayerTarget.fromTimeline(timelineEngine.timeline.value, clipId)
 
   private fun matchesPreset(stored: BodyReshapeParams, preset: BodyReshapeParams): Boolean {
     val intensity = committedIntensityForPreset(stored, preset) ?: return false

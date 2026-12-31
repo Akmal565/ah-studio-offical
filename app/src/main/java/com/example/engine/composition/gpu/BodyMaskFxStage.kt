@@ -53,6 +53,9 @@ class BodyMaskFxStage {
   private var uBlocks = 0
   private var uTime = 0
   private var uAspect = 0
+  private var uMaskFromAlpha = 0
+  private var uSourcePremultiplied = 0
+  private val alphaFallbackLogged = mutableSetOf<String>()
 
   private val out = GlFramebuffer()
 
@@ -70,6 +73,14 @@ class BodyMaskFxStage {
      * retry. Committed-only frames carry [COMMITTED_EPOCH] and never re-arm the latch.
      */
     val selectionEpoch: Long = COMMITTED_EPOCH,
+    /** Optional already-computed mask in the source texture's UV space. */
+    val maskTextureId: Int = 0,
+    /** Use the source texture's alpha as the mask (PNG/sticker/shape content, no person model). */
+    val useSourceAlpha: Boolean = false,
+    /** If person detection has no result, use source alpha instead of passing through. */
+    val allowSourceAlphaFallback: Boolean = false,
+    /** Source and destination use premultiplied alpha (Canvas/sticker/shape textures). */
+    val sourcePremultiplied: Boolean = false,
   ) {
     companion object {
       /** Epoch value for params built from COMMITTED state (no live draft): never re-arms. */
@@ -134,19 +145,43 @@ class BodyMaskFxStage {
       // the post-draw check below is the black-frame gate, so the queue starts clean.
       drainPendingGlErrors()
 
-      // The person mask for THIS clip texture. Preview: throttled async analysis, reuses the
-      // latest mask (a few frames old at worst) and re-renders when a fresh one lands. Export:
-      // exact per-bucket mask, deterministic.
-      val hasMask = maskStage.ensureMask(
-        clipId = clipId,
-        srcTex = srcTex,
-        analysisAspect = width.toFloat() / max(1, height),
-        analysisRotation = 0,
-        frameKeyUs = maskKeyUs ?: frameKeyUs,
-        blocking = blocking,
-      )
-      if (!hasMask) return srcTex
-      val maskTex = maskStage.latestMaskTexture(clipId)
+      // Resolve the mask in the source texture's own UV space. Rasterised layers can use their
+      // real alpha directly; media layers use the on-device person mask when available. The
+      // optional alpha fallback is deliberately explicit: it is used only by callers for effects
+      // that are allowed to work without person detection (and for shape/sticker content masks).
+      var maskFromAlpha = params.maskTextureId <= 0 && params.useSourceAlpha
+      val maskTex = when {
+        params.maskTextureId > 0 -> params.maskTextureId
+        params.useSourceAlpha -> srcTex
+        else -> {
+          val hasMask = maskStage.ensureMask(
+            clipId = clipId,
+            srcTex = srcTex,
+            analysisAspect = width.toFloat() / max(1, height),
+            analysisRotation = 0,
+            frameKeyUs = maskKeyUs ?: frameKeyUs,
+            blocking = blocking,
+          )
+          if (!hasMask) {
+            if (!params.allowSourceAlphaFallback) {
+              Log.w(TAG, "Body mask unavailable for layer $clipId; keeping the original texture")
+              return srcTex
+            }
+            maskFromAlpha = true
+            if (alphaFallbackLogged.add(clipId)) {
+              Log.i(TAG, "Body mask unavailable for layer $clipId; using its real alpha mask")
+            }
+            srcTex
+          } else {
+            maskStage.latestMaskTexture(clipId).also { tex ->
+              if (tex <= 0) {
+                Log.w(TAG, "Body mask texture missing for layer $clipId; keeping the original texture")
+                return srcTex
+              }
+            }
+          }
+        }
+      }
       if (maskTex <= 0) return srcTex
 
       out.setup(width, height)
@@ -162,6 +197,10 @@ class BodyMaskFxStage {
       GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
       GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTex)
       GLES20.glUniform1i(uMask, 1)
+      GLES20.glUniform1f(uMaskFromAlpha, if (maskFromAlpha) 1f else 0f)
+      GLES20.glUniform1f(
+        uSourcePremultiplied, if (params.sourcePremultiplied) 1f else 0f
+      )
 
       GLES20.glUniform1i(uMode, params.mode.ordinal)
       val c = params.colorArgb
@@ -249,6 +288,8 @@ class BodyMaskFxStage {
     uBlocks = GLES20.glGetUniformLocation(program, "uBlocks")
     uTime = GLES20.glGetUniformLocation(program, "uTime")
     uAspect = GLES20.glGetUniformLocation(program, "uAspect")
+    uMaskFromAlpha = GLES20.glGetUniformLocation(program, "uMaskFromAlpha")
+    uSourcePremultiplied = GLES20.glGetUniformLocation(program, "uSourcePremultiplied")
   }
 
   /** GL errors pending right now, drained so a failure check is attributable to its own pass. */
@@ -367,6 +408,8 @@ class BodyMaskFxStage {
       uniform vec2 uBlocks;
       uniform float uTime;
       uniform float uAspect;
+      uniform float uMaskFromAlpha;
+      uniform float uSourcePremultiplied;
 
       const int EDGE_TAPS = 12;
       const int WIDE_TAPS = 10;
@@ -393,7 +436,31 @@ class BodyMaskFxStage {
       // Value noise sampled in ASPECT-CORRECTED space so arcs/burns are not stretched.
       float anoise(vec2 uv) { return vnoise(vec2(uv.x * uAspect, uv.y) * 7.0); }
 
-      float maskAt(vec2 uv) { return smoothstep(0.35, 0.62, texture2D(uMask, clamp(uv, 0.0, 1.0)).r); }
+      float maskChannel(vec2 uv) {
+        vec4 sampleMask = texture2D(uMask, clamp(uv, 0.0, 1.0));
+        return uMaskFromAlpha > 0.5 ? sampleMask.a : sampleMask.r;
+      }
+
+      float maskAt(vec2 uv) { return smoothstep(0.35, 0.62, maskChannel(uv)); }
+
+      // Sticker/shape textures and their destination layers use premultiplied alpha. All effect
+      // branches above work in straight space, so multiply RGB by the layer alpha once here.
+      // Video masks keep the historical shader output unchanged.
+      vec4 preservePremultipliedAlpha(vec4 color) {
+        if (uSourcePremultiplied > 0.5) color.rgb *= color.a;
+        return color;
+      }
+
+      // Bitmap uploads and Canvas rasterisation are premultiplied. Effect math is clearer and
+      // correct in straight space; convert back only when writing the premultiplied layer output.
+      vec4 sourceSample(vec2 uv) {
+        vec4 sampleSource = texture2D(uTex, clamp(uv, 0.0, 1.0));
+        if (uSourcePremultiplied > 0.5) {
+          if (sampleSource.a > 0.0001) sampleSource.rgb /= sampleSource.a;
+          else sampleSource.rgb = vec3(0.0);
+        }
+        return sampleSource;
+      }
 
       // The mask edge: difference between a dilated and an eroded sample over [radius] texels.
       float maskEdge(vec2 uv, float radius) {
@@ -406,13 +473,13 @@ class BodyMaskFxStage {
       }
 
       void main() {
-        vec4 src = texture2D(uTex, vUv);
-        float raw = texture2D(uMask, vUv).r;
+        vec4 src = sourceSample(vUv);
+        float raw = maskChannel(vUv);
         // Clean the confidence mask: solid interior, softly feathered edge.
         float m = smoothstep(0.35, 0.62, raw);
 
         if (uMode == 0) {
-          gl_FragColor = vec4(mix(src.rgb, uColor, m * uIntensity), src.a);
+          gl_FragColor = preservePremultipliedAlpha(vec4(mix(src.rgb, uColor, m * uIntensity), src.a));
           return;
         }
 
@@ -420,17 +487,17 @@ class BodyMaskFxStage {
           // Outline: difference between the dilated and eroded mask over a tight ring.
           float dmin = m; float dmax = m; float g = 0.0;
           for (int i = 0; i < EDGE_TAPS; i++) {
-            float mm = smoothstep(0.35, 0.62, texture2D(uMask, clamp(vUv + ringOffset(i, EDGE_TAPS, 2.6) * uTexel, 0.0, 1.0)).r);
+            float mm = smoothstep(0.35, 0.62, maskChannel(vUv + ringOffset(i, EDGE_TAPS, 2.6) * uTexel));
             dmin = min(dmin, mm); dmax = max(dmax, mm);
           }
           for (int i = 0; i < WIDE_TAPS; i++) {
-            g += smoothstep(0.35, 0.62, texture2D(uMask, clamp(vUv + ringOffset(i, WIDE_TAPS, 9.0) * uTexel, 0.0, 1.0)).r);
+            g += smoothstep(0.35, 0.62, maskChannel(vUv + ringOffset(i, WIDE_TAPS, 9.0) * uTexel));
           }
           g /= float(WIDE_TAPS);
           float edge = clamp(dmax - dmin, 0.0, 1.0);
           float halo = clamp(g - m, 0.0, 1.0);
           vec3 neon = uColor * (edge * 1.35 + halo * 0.55);
-          gl_FragColor = vec4(src.rgb + neon * uIntensity, src.a);
+          gl_FragColor = preservePremultipliedAlpha(vec4(src.rgb + neon * uIntensity, src.a));
           return;
         }
 
@@ -438,20 +505,20 @@ class BodyMaskFxStage {
           // Glow: wide blurred mask, additive over the frame, plus a gentle inner lift.
           float g = 0.0;
           for (int i = 0; i < WIDE_TAPS; i++) {
-            g += smoothstep(0.35, 0.62, texture2D(uMask, clamp(vUv + ringOffset(i, WIDE_TAPS, 8.0) * uTexel, 0.0, 1.0)).r);
+            g += smoothstep(0.35, 0.62, maskChannel(vUv + ringOffset(i, WIDE_TAPS, 8.0) * uTexel));
           }
           g /= float(WIDE_TAPS);
           float halo = clamp(g - m * 0.35, 0.0, 1.0);
           vec3 lift = src.rgb * (0.30 * m);
-          gl_FragColor = vec4(src.rgb + uColor * (halo * 0.85 + m * 0.30) * uIntensity + lift * uIntensity, src.a);
+          gl_FragColor = preservePremultipliedAlpha(vec4(src.rgb + uColor * (halo * 0.85 + m * 0.30) * uIntensity + lift * uIntensity, src.a));
           return;
         }
 
         if (uMode == 3) {
           vec2 cell = uBlocks * uTexel;
           vec2 cellUv = (floor(vUv / cell) + 0.5) * cell;
-          vec3 px = texture2D(uTex, cellUv).rgb;
-          gl_FragColor = vec4(mix(src.rgb, px, m * uIntensity), src.a);
+          vec3 px = sourceSample(cellUv).rgb;
+          gl_FragColor = preservePremultipliedAlpha(vec4(mix(src.rgb, px, m * uIntensity), src.a));
           return;
         }
 
@@ -461,16 +528,16 @@ class BodyMaskFxStage {
           for (int i = 0; i < EDGE_TAPS; i++) {
             vec2 off = ringOffset(i, EDGE_TAPS, 1.0);
             vec2 uv = clamp(vUv + off * 5.0 * uTexel, 0.0, 1.0);
-            float w = smoothstep(0.35, 0.62, texture2D(uMask, uv).r);
-            acc += texture2D(uTex, uv).rgb * w;
+            float w = smoothstep(0.35, 0.62, maskChannel(uv));
+            acc += sourceSample(uv).rgb * w;
             wsum += w;
             vec2 uv2 = clamp(vUv + off * 10.0 * uTexel, 0.0, 1.0);
-            float w2 = smoothstep(0.35, 0.62, texture2D(uMask, uv2).r) * 0.6;
-            acc += texture2D(uTex, uv2).rgb * w2;
+            float w2 = smoothstep(0.35, 0.62, maskChannel(uv2)) * 0.6;
+            acc += sourceSample(uv2).rgb * w2;
             wsum += w2;
           }
           vec3 blurred = acc / wsum;
-          gl_FragColor = vec4(mix(src.rgb, blurred, m * uIntensity), src.a);
+          gl_FragColor = preservePremultipliedAlpha(vec4(mix(src.rgb, blurred, m * uIntensity), src.a));
           return;
         }
 
@@ -490,10 +557,10 @@ class BodyMaskFxStage {
           wide /= float(WIDE_TAPS);
           float ghost = clamp(wide * 1.15 - m * 0.55, 0.0, 1.0);
           // Chromatic split: sample the frame where the ghost body sits.
-          vec3 gc = texture2D(uTex, clamp(vUv + vec2(drift, rise) * 2.4, 0.0, 1.0)).rgb;
+          vec3 gc = sourceSample(clamp(vUv + vec2(drift, rise) * 2.4, 0.0, 1.0)).rgb;
           vec3 tint = uColor * (0.65 + 0.35 * sin(uTime * 3.3 + gm * 9.0));
           vec3 glow = mix(gc, tint, 0.55) * ghost;
-          gl_FragColor = vec4(src.rgb + glow * uIntensity * 1.35, src.a);
+          gl_FragColor = preservePremultipliedAlpha(vec4(src.rgb + glow * uIntensity * 1.35, src.a));
           return;
         }
 
@@ -510,7 +577,7 @@ class BodyMaskFxStage {
           float dash = step(0.35, fract((vUv.x + vUv.y) * 90.0 + uTime * 0.6));
           vec3 paper = vec3(1.0) - src.rgb;
           vec3 inkCol = uColor * ink * (0.55 + 0.45 * dash);
-          gl_FragColor = vec4(src.rgb + inkCol * uIntensity + paper * ink * 0.08 * uIntensity, src.a);
+          gl_FragColor = preservePremultipliedAlpha(vec4(src.rgb + inkCol * uIntensity + paper * ink * 0.08 * uIntensity, src.a));
           return;
         }
 
@@ -528,7 +595,7 @@ class BodyMaskFxStage {
           halo = clamp(halo / float(WIDE_TAPS) - m, 0.0, 1.0) * 0.35;
           vec3 hot = uColor * (band * (0.9 + 0.6 * flicker) + halo * flicker);
           vec3 white = vec3(1.0) * band * flicker * 0.45;
-          gl_FragColor = vec4(src.rgb + (hot + white) * uIntensity, src.a);
+          gl_FragColor = preservePremultipliedAlpha(vec4(src.rgb + (hot + white) * uIntensity, src.a));
           return;
         }
 
@@ -551,7 +618,7 @@ class BodyMaskFxStage {
           vec3 ember = mix(vec3(1.0, 0.55, 0.1), vec3(1.0, 0.15, 0.02), embers);
           vec3 burn = ember * (front * 1.25 + front * embers * 1.8) + uColor * front * 0.35;
           vec3 charred = src.rgb * (1.0 - 0.5 * front * uIntensity);
-          gl_FragColor = vec4(charred + burn * uIntensity, src.a);
+          gl_FragColor = preservePremultipliedAlpha(vec4(charred + burn * uIntensity, src.a));
           return;
         }
 
@@ -573,14 +640,14 @@ class BodyMaskFxStage {
           cracks = clamp(cracks, 0.0, 1.0);
           vec3 glassy = src.rgb * (0.92 + 0.20 * m);
           vec3 sheen = vec3(0.85, 0.93, 1.0) * (flash * 0.55 + cracks * 0.85);
-          gl_FragColor = vec4(mix(src.rgb, glassy, m * uIntensity) + sheen * m * uIntensity, src.a);
+          gl_FragColor = preservePremultipliedAlpha(vec4(mix(src.rgb, glassy, m * uIntensity) + sheen * m * uIntensity, src.a));
           return;
         }
 
         // Spotlight: dim everything that is not the person.
         float soft = max(m, smoothstep(0.35, 0.9, raw) * 0.25);
         float dim = mix(1.0 - 0.75 * uIntensity, 1.0, soft);
-        gl_FragColor = vec4(src.rgb * dim, src.a);
+        gl_FragColor = preservePremultipliedAlpha(vec4(src.rgb * dim, src.a));
       }
     """
   }

@@ -320,6 +320,8 @@ class GpuCompositionRenderer(private val context: Context) {
   /** Mask-based Body Effects (silhouette / outline / glow / pixelate / blur / spotlight). */
   private val bodyMaskFxStage = BodyMaskFxStage()
   private val overlayBodyMaskFxStage = BodyMaskFxStage()
+  /** Sticker/shape mask outputs must stay alive until the whole layer list has been submitted. */
+  private val rasterBodyMaskStages = mutableMapOf<String, BodyMaskFxStage>()
   /** Pose-based Body Effects (skeleton / neon skeleton / trails / particles). */
   private val bodyPoseCanvasStage = BodyPoseCanvasStage()
   private val fboTransitionA = GlFramebuffer()
@@ -384,6 +386,14 @@ class GpuCompositionRenderer(private val context: Context) {
    */
   private class MainGeometry(val placement: FaceWarpMapper.Placement, val opacity: Float)
   private var mainGeometry: MainGeometry? = null
+
+  /** One visual layer's tracking time and the exact transform used to draw its source texture. */
+  private data class BodyPoseTarget(
+    val id: String,
+    val sourceTimeUs: Long,
+    val placement: FaceWarpMapper.Placement,
+    val includeProjectWideEffects: Boolean = false,
+  )
 
   /** Overlay placement and the two crop bounds: selected source window + crop-free target frame. */
   private data class OverlayDrawTransform(
@@ -728,6 +738,7 @@ class GpuCompositionRenderer(private val context: Context) {
     }
 
     val nativeLayers = mutableListOf<NativeLayer>()
+    val bodyPoseTargets = mutableListOf<BodyPoseTarget>()
     /** Set when the main clip's OES→2D conversion failed this frame (see its black-frame gate). */
     var mainPassFailed = false
 
@@ -953,6 +964,16 @@ class GpuCompositionRenderer(private val context: Context) {
       )
 
       if (main2dTexId > 0) {
+        frame.activeClip?.let { clip ->
+          bodyPoseTargets += BodyPoseTarget(
+            id = clip.id,
+            sourceTimeUs = faceSourceTimeUs(clip, frame.timelinePosMs),
+            placement = mainGeometry?.placement
+              ?: faceClipPlacement(clip, frame.timelinePosMs, viewportWidth, viewportHeight, frame.activeClipTransform),
+            // Legacy untargeted Body rows remain main-clip adjustments; they must not leak onto PIPs.
+            includeProjectWideEffects = true,
+          )
+        }
         val baseLayer = NativeLayer(
           id = frame.activeClip?.id?.hashCode()?.toLong() ?: 1L,
           textureId = main2dTexId,
@@ -1078,7 +1099,6 @@ class GpuCompositionRenderer(private val context: Context) {
         )
         val ovMatrix = ovDraw.matrix
         val ovPlacement = ovDraw.placement
-
         // Background removal for PIP / overlay clips. The overlay texture is the clip's raw frame
         // (rotation is applied later by the layer matrix), so analyse it with its raw aspect and
         // rotate it upright for the segmenter only.
@@ -1120,6 +1140,16 @@ class GpuCompositionRenderer(private val context: Context) {
         }
         val ov2dTexId = if (ovCutoutTexId > 0) ovCutoutTexId else ovSettled
         if (ov2dTexId > 0) {
+          bodyPoseTargets += BodyPoseTarget(
+            id = overlay.clip.id,
+            sourceTimeUs = overlay.sourcePosMs * 1000L,
+            placement = FaceWarpMapper.Placement.fromRenderMatrix(
+              viewportWidth = viewportWidth,
+              viewportHeight = viewportHeight,
+              naturalRotation = if (isOvOes) overlay.clip.naturalRotation else 0,
+              mvp = ovMatrix,
+            ),
+          )
           val calculatedZ = frame.visualZ(overlay.clip.id)
           val overlayLayer = NativeLayer(
             id = overlay.clip.id.hashCode().toLong(),
@@ -1142,7 +1172,6 @@ class GpuCompositionRenderer(private val context: Context) {
 
     // Each procedural effect has its own texture/order (never a hardcoded type band).
     val trackedBlocking = flipYForEncoder || deterministicMasks
-    val bodyPoseDraws = buildBodyPoseDraws(frame, viewportWidth, viewportHeight, trackedBlocking)
     val proceduralOverlayEffects = frame.activeEffects.filter { isProceduralOverlayEffect(it.effectType) }
     fun addEffectTexture(cached: CachedTexture?, id: Long, z: Int) {
       if (cached == null || cached.texId <= 0) return
@@ -1158,24 +1187,31 @@ class GpuCompositionRenderer(private val context: Context) {
     for (effect in proceduralOverlayEffects) {
       val cached = getOrCreateProceduralEffectTexture(
         frame.copy(activeEffects = listOf(effect)), viewportWidth, viewportHeight,
-        blocking = trackedBlocking, cacheKey = "effect:${effect.clip.id}"
+        blocking = trackedBlocking,
+        cacheKey = "effect:${effect.clip.id}:${effect.clip.targetClipId ?: "global"}",
       )
       addEffectTexture(cached, effect.clip.id.hashCode().toLong(), frame.visualZ(effect.clip.id))
     }
-    if (bodyPoseDraws.isNotEmpty()) {
-      val cached = getOrCreateProceduralEffectTexture(
-        frame.copy(activeEffects = emptyList()), viewportWidth, viewportHeight,
-        bodyPoseDraws, trackedBlocking, cacheKey = "body_pose_overlay"
-      )
-      addEffectTexture(cached, 99998888L, (frame.activeClip?.let { frame.visualZ(it.id) } ?: 0) + 2)
-    }
-
     // 3. Process Sticker Layers (Deterministically ordered)
     for (i in frame.activeStickers.indices) {
       val sticker = frame.activeStickers[i]
-      val cached = getOrCreateStickerTexture(sticker.clip, viewportWidth, viewportHeight)
+      val needsBodyBitmap = hasBodyPoseForTarget(
+        frame, sticker.clip.id, blocking = trackedBlocking
+      )
+      if (!needsBodyBitmap) com.example.engine.effects.BodyLayerBitmapRegistry.remove(sticker.clip.id)
+      val cached = getOrCreateStickerTexture(
+        sticker.clip, viewportWidth, viewportHeight, refreshSnapshot = needsBodyBitmap
+      )
       if (cached != null && cached.texId > 0) {
         cached.lastFrameUsed = currentFrameCounter
+        val stickerTextureId = applyRasterBodyMask(
+          clipId = sticker.clip.id,
+          frame = frame,
+          srcTex = cached.texId,
+          width = cached.width,
+          height = cached.height,
+          blocking = trackedBlocking,
+        )
         val isGraphicSticker = sticker.clip.badgeType == null && sticker.clip.elementId == null
         val scaleX: Float
         val scaleY: Float
@@ -1201,11 +1237,22 @@ class GpuCompositionRenderer(private val context: Context) {
             stkMatrix, sticker.rotationX, sticker.rotationY, sticker.depthZ, sticker.perspective
           )
         }
+        bodyPoseTargets += BodyPoseTarget(
+          id = sticker.clip.id,
+          sourceTimeUs = frame.timelinePosMs * 1000L,
+          // The cached sticker texture is sprite-only; stkMatrix is the transform that places it.
+          placement = FaceWarpMapper.Placement.fromRenderMatrix(
+            viewportWidth = viewportWidth,
+            viewportHeight = viewportHeight,
+            naturalRotation = 0,
+            mvp = stkMatrix,
+          ),
+        )
 
         val calculatedZ = frame.visualZ(sticker.clip.id)
         val stickerLayer = NativeLayer(
           id = sticker.clip.id.hashCode().toLong(),
-          textureId = cached.texId,
+          textureId = stickerTextureId,
           type = NativeLayerType.IMAGE_STICKER,
           isVisible = true,
           zOrder = calculatedZ,
@@ -1263,27 +1310,80 @@ class GpuCompositionRenderer(private val context: Context) {
       val hash = listOf(shape, viewportWidth, viewportHeight, frame.timelinePosMs.takeIf {
         shape.keyframes.isNotEmpty() || !shape.trackBindJson.isNullOrBlank()
       }).hashCode()
+      val needsBodyBitmap = hasBodyPoseForTarget(frame, shape.id, blocking = trackedBlocking)
+      if (!needsBodyBitmap) com.example.engine.effects.BodyLayerBitmapRegistry.remove(shape.id)
       var cached = shapeTextureCache[shape.id]
-      if (cached == null || cached.hash != hash) {
+      val textureValid = cached != null && cached.hash == hash && cached.texId > 0
+      val snapshotRequired = needsBodyBitmap &&
+        (!textureValid || !com.example.engine.effects.BodyLayerBitmapRegistry.contains(shape.id))
+      if (!textureValid || snapshotRequired) {
         val bitmap = obtainTextScratchBitmap(viewportWidth, viewportHeight)
         bitmap.eraseColor(android.graphics.Color.TRANSPARENT)
         com.example.engine.composition.ShapeLayerRenderer.draw(
           Canvas(bitmap), shape, frame.timelinePosMs, viewportWidth, viewportHeight
         )
-        val tex = GlShaderUtil.uploadBitmapToTexture(bitmap, cached?.texId ?: 0,
-          reuseStorage = cached?.let { it.width == viewportWidth && it.height == viewportHeight } == true)
-        cached = CachedTexture(tex, viewportWidth, viewportHeight, hash, currentFrameCounter)
-        shapeTextureCache[shape.id] = cached
+        if (snapshotRequired) {
+          // The tracker receives an owned, downsampled snapshot. The scratch bitmap can now be
+          // reused by the next layer without invalidating ML Kit's input.
+          com.example.engine.effects.BodyLayerBitmapRegistry.put(shape.id, bitmap)
+        }
+        if (!textureValid) {
+          val tex = GlShaderUtil.uploadBitmapToTexture(bitmap, cached?.texId ?: 0,
+            reuseStorage = cached?.let {
+              it.texId > 0 && it.width == viewportWidth && it.height == viewportHeight
+            } == true)
+          cached = CachedTexture(tex, viewportWidth, viewportHeight, hash, currentFrameCounter)
+          shapeTextureCache[shape.id] = cached
+        }
       }
-      cached.lastFrameUsed = currentFrameCounter
+      val shapeTexture = cached ?: continue
+      if (shapeTexture.texId <= 0) continue
+      shapeTexture.lastFrameUsed = currentFrameCounter
+      val shapeTextureId = applyRasterBodyMask(
+        clipId = shape.id,
+        frame = frame,
+        srcTex = shapeTexture.texId,
+        width = shapeTexture.width,
+        height = shapeTexture.height,
+        blocking = trackedBlocking,
+      )
+      bodyPoseTargets += BodyPoseTarget(
+        id = shape.id,
+        sourceTimeUs = frame.timelinePosMs * 1000L,
+        // ShapeLayerRenderer bakes position/scale/rotation into this full-viewport bitmap.
+        placement = fullBleedPlacement(viewportWidth, viewportHeight),
+      )
       val shapeMatrix = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
       nativeLayers.add(NativeLayer(
-        id = shape.id.hashCode().toLong(), textureId = cached.texId,
+        id = shape.id.hashCode().toLong(), textureId = shapeTextureId,
         type = NativeLayerType.IMAGE_STICKER, isVisible = true,
         zOrder = frame.visualZ(shape.id), opacity = 1f,
         vScale = -1f, vOffset = 1f, blendMode = NativeBlendMode.PREMULTIPLIED,
         useCustomMatrix = true, transformMatrix = shapeMatrix
       ))
+    }
+
+    // Pose overlays are separate transparent layers, one per target. The placement above maps the
+    // detected source landmarks through that target's actual draw matrix; no main-clip texture or
+    // placement is shared with another layer.
+    val poseDrawsByTarget = buildBodyPoseDraws(frame, bodyPoseTargets, trackedBlocking)
+    for ((targetId, draws) in poseDrawsByTarget) {
+      val cached = getOrCreateProceduralEffectTexture(
+        frame.copy(activeEffects = emptyList()), viewportWidth, viewportHeight,
+        bodyPoseDraws = draws,
+        blocking = trackedBlocking,
+        cacheKey = "body_pose_overlay:$targetId",
+      )
+      addEffectTexture(
+        cached,
+        id = "body_pose:$targetId".hashCode().toLong(),
+        z = frame.visualZ(targetId) + 2,
+      )
+    }
+
+    val activeRasterIds = frame.activeStickers.map { it.clip.id }.toSet() + frame.activeShapes.map { it.id }
+    rasterBodyMaskStages.keys.filter { it !in activeRasterIds }.forEach { id ->
+      rasterBodyMaskStages.remove(id)?.release()
     }
 
     // 5. Clean up stale textures periodically
@@ -1971,6 +2071,40 @@ class GpuCompositionRenderer(private val context: Context) {
       .filter { it.clip.targetClipId == null || it.clip.targetClipId == targetClipId }
       .map { it.clip.copy(intensity = it.intensity) }
 
+  private fun hasBodyPoseForTarget(frame: ComposedFrame, clipId: String, blocking: Boolean): Boolean {
+    if (BodyEffectsDraftRegistry.suppressesFor(clipId, blocking)) return false
+    if (frame.activeEffects.any {
+        it.clip.targetClipId == clipId &&
+          MasterEffectRegistry.poseOverlayForType(it.effectType) != null
+      }) return true
+    return !blocking && BodyEffectsDraftRegistry.draftFor(clipId, blocking = false)
+      ?.definition?.poseOverlay != null
+  }
+
+  /** Applies a mask to a sticker/shape texture without sharing its output FBO with another layer. */
+  private fun applyRasterBodyMask(
+    clipId: String,
+    frame: ComposedFrame,
+    srcTex: Int,
+    width: Int,
+    height: Int,
+    blocking: Boolean,
+  ): Int {
+    if (srcTex <= 0) return srcTex
+    val params = bodyMaskParamsFor(clipId, frame, blocking) ?: return srcTex
+    val stage = rasterBodyMaskStages.getOrPut(clipId) { BodyMaskFxStage() }
+    return stage.apply(
+      clipId = clipId,
+      params = params,
+      srcTex = srcTex,
+      width = width,
+      height = height,
+      maskStage = subjectCutoutStage,
+      frameKeyUs = frame.timelinePosMs * 1000L,
+      blocking = blocking,
+    )
+  }
+
   /**
    * The mask-FX body params for [clipId] this frame: the panel's draft wins in the preview
    * (drafts never reach export — see [BodyEffectsDraftRegistry]); otherwise the committed
@@ -1978,6 +2112,18 @@ class GpuCompositionRenderer(private val context: Context) {
    */
   private fun bodyMaskParamsFor(clipId: String?, frame: ComposedFrame, blocking: Boolean): BodyMaskFxStage.Params? {
     if (clipId == null || BodyEffectsDraftRegistry.suppressesFor(clipId, blocking)) return null
+    val sticker = frame.activeStickers.firstOrNull { it.clip.id == clipId }?.clip
+    val isShape = frame.activeShapes.any { it.id == clipId }
+    val isRasterLayer = sticker != null || isShape
+    val isCharacterSticker = sticker?.let {
+      it.elementCategory?.equals("characters", ignoreCase = true) == true ||
+        it.elementId?.startsWith("characters_", ignoreCase = true) == true ||
+        it.category?.equals("characters", ignoreCase = true) == true
+    } == true
+    // Geometric shapes and generic sprites have no person segmenter to wait for: their real alpha
+    // is the content mask. Character sprites try person segmentation first, then use alpha.
+    val useSourceAlpha = isRasterLayer && !isCharacterSticker
+    val allowSourceAlphaFallback = isRasterLayer
     BodyEffectsDraftRegistry.draftFor(clipId, blocking)?.let { draft ->
       val mode = draft.definition.maskMode ?: return null
       // The draft's selection epoch flows into the stage so a RE-TAP of the same preset
@@ -1985,67 +2131,79 @@ class GpuCompositionRenderer(private val context: Context) {
       return BodyMaskFxStage.Params(
         mode, draft.colorArgb ?: draft.definition.defaultColorArgb, draft.intensity,
         selectionEpoch = BodyEffectsDraftRegistry.selectionEpoch,
+        useSourceAlpha = useSourceAlpha,
+        allowSourceAlphaFallback = allowSourceAlphaFallback,
+        sourcePremultiplied = isRasterLayer,
       )
     }
+    val isMainClip = clipId == frame.activeClip?.id
     val composed = frame.activeEffects.firstOrNull {
-      (it.clip.targetClipId == null || it.clip.targetClipId == clipId) &&
+      (it.clip.targetClipId == clipId || (isMainClip && it.clip.targetClipId == null)) &&
         MasterEffectRegistry.maskModeForType(it.effectType) != null
     } ?: return null
     val mode = MasterEffectRegistry.maskModeForType(composed.effectType) ?: return null
     val def = MasterEffectRegistry.bodyEffects.firstOrNull { it.effectType == composed.effectType } ?: return null
-    return BodyMaskFxStage.Params(mode, composed.clip.colorArgb ?: def.defaultColorArgb, composed.intensity)
+    return BodyMaskFxStage.Params(
+      mode, composed.clip.colorArgb ?: def.defaultColorArgb, composed.intensity,
+      useSourceAlpha = useSourceAlpha,
+      allowSourceAlphaFallback = allowSourceAlphaFallback,
+      sourcePremultiplied = isRasterLayer,
+    )
   }
 
   /**
-   * Gathers every pose-canvas draw for this frame: committed pose effects on the active clip,
-   * plus the panel's draft pose effect (preview only). Poses come from the tracking subsystem
-   * (never invented); export asks the tracker for the exact frame pose (blocking), preview coasts
-   * on the latest detection and re-renders when a fresh one lands.
+   * Gathers pose-canvas draws independently for every visual layer. A target with no pose effect
+   * returns before asking the tracker, so ordinary frames do not pay for detection. The placement
+   * supplied by the caller is the transform of that layer's source texture, not the main clip's.
    */
   private fun buildBodyPoseDraws(
     frame: ComposedFrame,
-    viewportWidth: Int,
-    viewportHeight: Int,
+    targets: List<BodyPoseTarget>,
     blocking: Boolean,
-  ): List<BodyPoseCanvasStage.Draw> {
-    val source = BodyWarpRegistry.poseSource ?: return emptyList()
+  ): Map<String, List<BodyPoseCanvasStage.Draw>> {
+    val source = BodyWarpRegistry.poseSource ?: return emptyMap()
     val spec = com.example.engine.effects.master.BodyPoseOverlaySpec
-    val draws = ArrayList<BodyPoseCanvasStage.Draw>(2)
-
-    fun addDraw(clipId: String, kind: com.example.engine.effects.master.BodyPoseOverlayKind, colorArgb: Long, intensity: Float, placement: FaceWarpMapper.Placement, clip: VideoClip) {
-      val srcTimeUs = faceSourceTimeUs(clip, frame.timelinePosMs)
-      val pose = source.poseAt(clipId, srcTimeUs, blocking) ?: return
-      val confidenceGate = spec.confidenceGate(kind, pose) ?: return
-      draws += BodyPoseCanvasStage.Draw(
-        kind = kind,
-        colorArgb = colorArgb,
-        intensity = intensity,
-        pose = pose,
-        history = source.poseHistory(clipId, spec.TRAIL_WINDOW_US * 2),
-        nowUs = srcTimeUs,
-        placement = placement,
-        confidenceGate = confidenceGate,
-      )
-    }
-
-    frame.activeClip?.let { clip ->
-      val placement = mainGeometry?.placement
-        ?: faceClipPlacement(clip, frame.timelinePosMs, viewportWidth, viewportHeight, frame.activeClipTransform)
-      val draft = BodyEffectsDraftRegistry.draftFor(clip.id, blocking)
-      if (BodyEffectsDraftRegistry.suppressesFor(clip.id, blocking)) {
-        // None previews the committed effect removed without changing export state.
-      } else if (draft?.definition?.poseOverlay != null) {
-        addDraw(clip.id, draft.definition.poseOverlay!!, draft.colorArgb ?: draft.definition.defaultColorArgb, draft.intensity, placement, clip)
+    val result = mutableMapOf<String, List<BodyPoseCanvasStage.Draw>>()
+    for (target in targets) {
+      if (BodyEffectsDraftRegistry.suppressesFor(target.id, blocking)) continue
+      val draft = BodyEffectsDraftRegistry.draftFor(target.id, blocking)
+      val requests = mutableListOf<Triple<com.example.engine.effects.master.BodyPoseOverlayKind, Long, Float>>()
+      if (draft?.definition?.poseOverlay != null) {
+        requests += Triple(
+          draft.definition.poseOverlay!!,
+          draft.colorArgb ?: draft.definition.defaultColorArgb,
+          draft.intensity,
+        )
       } else if (draft == null) {
-        for (ce in frame.activeEffects) {
-          if (ce.clip.targetClipId != null && ce.clip.targetClipId != clip.id) continue
-          val kind = MasterEffectRegistry.poseOverlayForType(ce.effectType) ?: continue
-          val def = MasterEffectRegistry.bodyEffects.firstOrNull { it.effectType == ce.effectType } ?: continue
-          addDraw(clip.id, kind, ce.clip.colorArgb ?: def.defaultColorArgb, ce.intensity, placement, clip)
+        frame.activeEffects.forEach { composed ->
+          val targeted = composed.clip.targetClipId == target.id ||
+            (target.includeProjectWideEffects && composed.clip.targetClipId == null)
+          if (!targeted) return@forEach
+          val kind = MasterEffectRegistry.poseOverlayForType(composed.effectType) ?: return@forEach
+          val definition = MasterEffectRegistry.bodyEffects.firstOrNull { it.effectType == composed.effectType }
+            ?: return@forEach
+          requests += Triple(kind, composed.clip.colorArgb ?: definition.defaultColorArgb, composed.intensity)
         }
       }
+      if (requests.isEmpty()) continue
+      val draws = ArrayList<BodyPoseCanvasStage.Draw>(requests.size)
+      for ((kind, colorArgb, intensity) in requests) {
+        val pose = source.poseAt(target.id, target.sourceTimeUs, blocking) ?: continue
+        val confidenceGate = spec.confidenceGate(kind, pose) ?: continue
+        draws += BodyPoseCanvasStage.Draw(
+          kind = kind,
+          colorArgb = colorArgb,
+          intensity = intensity,
+          pose = pose,
+          history = source.poseHistory(target.id, spec.TRAIL_WINDOW_US * 2),
+          nowUs = target.sourceTimeUs,
+          placement = target.placement,
+          confidenceGate = confidenceGate,
+        )
+      }
+      if (draws.isNotEmpty()) result[target.id] = draws
     }
-    return draws
+    return result
   }
 
   /** Pre-multiplies the clip-local crop affine in physical-pixel coordinates, converted to NDC. */
@@ -3086,13 +3244,23 @@ class GpuCompositionRenderer(private val context: Context) {
   private fun getOrCreateStickerTexture(
     clip: StickerClip,
     viewportWidth: Int,
-    viewportHeight: Int
+    viewportHeight: Int,
+    refreshSnapshot: Boolean = false,
   ): CachedTexture? {
-    val hash = clip.emojiOrAsset.hashCode() xor clip.badgeType.hashCode() xor viewportWidth
+    // Sprite pixels depend on the asset/element data and both viewport dimensions, not on the
+    // sticker's screen transform (that transform is applied by stkMatrix below).
+    val hash = listOf(
+      clip.emojiOrAsset, clip.badgeType, clip.elementId, clip.elementCategory,
+      clip.elementData, clip.customColor, clip.secondaryColor, clip.category,
+      viewportWidth, viewportHeight,
+    ).hashCode()
     val cached = stickerTextureCache[clip.id]
-    if (cached != null && cached.hash == hash && cached.texId > 0) {
-      return cached
-    }
+    val textureValid = cached != null && cached.hash == hash && cached.texId > 0
+    // A static sprite needs only one owned snapshot. Re-rasterise when the sprite changes or the
+    // registry entry is absent; do not allocate/copy a full sprite on every playback frame.
+    val snapshotRequired = refreshSnapshot &&
+      (!textureValid || !com.example.engine.effects.BodyLayerBitmapRegistry.contains(clip.id))
+    if (textureValid && !snapshotRequired) return cached
 
     val isBadge = clip.badgeType != null
     val isElement = clip.elementId != null
@@ -3119,6 +3287,18 @@ class GpuCompositionRenderer(private val context: Context) {
       height = targetHeight,
       opacity = 1f
     )
+    if (snapshotRequired) {
+      // The registry returns owned copies to ML Kit, so this scratch bitmap can be recycled after
+      // the copy/upload without invalidating an in-flight detector.
+      com.example.engine.effects.BodyLayerBitmapRegistry.put(clip.id, bitmap)
+    }
+
+    if (textureValid) {
+      // Only the CPU snapshot was missing; the existing GPU texture is still current.
+      bitmap.recycle()
+      cached!!.lastFrameUsed = currentFrameCounter
+      return cached
+    }
 
     val oldTexId = cached?.texId ?: 0
     val texId = GlShaderUtil.uploadBitmapToTexture(bitmap, oldTexId)
@@ -3168,28 +3348,32 @@ class GpuCompositionRenderer(private val context: Context) {
     val overlayEffects = frame.activeEffects.filter { isProceduralOverlayEffect(it.effectType) }
     if ((overlayEffects.isEmpty() && bodyPoseDraws.isEmpty()) || viewportWidth <= 0 || viewportHeight <= 0) return null
 
-    val timeStep = (frame.timelinePosMs / 33L).toInt()
-    var hash = timeStep xor viewportWidth xor (viewportHeight shl 16)
+    val timeStep = frame.timelinePosMs / 33L
+    // Use ordered mixing rather than XOR: equal values in two different fields must not cancel
+    // each other. ComposedEffect includes its persisted target id, intensity, colour and timing;
+    // BodyPose includes every landmark, including the eye joints used by the eye presets.
+    var hash = listOf(timeStep, viewportWidth.toLong(), viewportHeight.toLong()).hashCode()
     for (eff in overlayEffects) {
-      // colorArgb drives the output of several procedural presets (colour pickers); leaving it
-      // out of the signature reused the previous colour's canvas for one cache generation.
-      hash = hash xor eff.clip.id.hashCode() xor eff.effectType.hashCode() xor
-        (eff.intensity * 1000f).toInt() xor (eff.clip.colorArgb?.toInt() ?: 0)
+      hash = 31 * hash + eff.hashCode()
     }
-    // Pose draws change with the DETECTED landmarks (not just the timeline step): a paused frame
-    // whose tracking just landed must repaint the canvas, so the signature includes the joints.
     for (d in bodyPoseDraws) {
-      hash = hash xor (d.kind.ordinal + 1)
-      hash = hash xor d.pose.confidence.hashCode()
-      listOf(
-        d.pose.nose, d.pose.leftShoulder, d.pose.rightShoulder, d.pose.leftElbow, d.pose.rightElbow,
-        d.pose.leftWrist, d.pose.rightWrist, d.pose.leftHip, d.pose.rightHip,
-        d.pose.leftKnee, d.pose.rightKnee, d.pose.leftAnkle, d.pose.rightAnkle
-      ).forEach { jt ->
-        if (jt != null) hash = hash xor (jt.x.toRawBits() * 31 + jt.y.toRawBits())
-      }
-      hash = hash xor (d.history.size * 8191)
-      hash = hash xor (d.history.lastOrNull()?.first?.hashCode() ?: 0)
+      hash = 31 * hash + d.kind.hashCode()
+      hash = 31 * hash + d.colorArgb.hashCode()
+      hash = 31 * hash + d.intensity.toRawBits()
+      hash = 31 * hash + d.confidenceGate.toRawBits()
+      hash = 31 * hash + d.pose.hashCode()
+      hash = 31 * hash + d.history.hashCode()
+      hash = 31 * hash + d.nowUs.hashCode()
+      val placement = d.placement
+      hash = 31 * hash + listOf(
+        placement.viewportWidth, placement.viewportHeight, placement.naturalRotation
+      ).hashCode()
+      hash = 31 * hash + placement.totalRotation.toRawBits()
+      hash = 31 * hash + placement.localScaleX.toRawBits()
+      hash = 31 * hash + placement.localScaleY.toRawBits()
+      hash = 31 * hash + placement.translateX.toRawBits()
+      hash = 31 * hash + placement.translateY.toRawBits()
+      hash = 31 * hash + (placement.mvp?.contentHashCode() ?: 0)
     }
 
     val key = cacheKey
@@ -3652,6 +3836,8 @@ class GpuCompositionRenderer(private val context: Context) {
     subjectCutoutStage.onContextLost()
     bodyMaskFxStage.onContextLost()
     overlayBodyMaskFxStage.onContextLost()
+    rasterBodyMaskStages.values.forEach { it.onContextLost() }
+    rasterBodyMaskStages.clear()
     shapeTextureCache.clear()
     textTextureCache.clear()
     stickerTextureCache.clear()
@@ -3695,6 +3881,9 @@ class GpuCompositionRenderer(private val context: Context) {
     subjectCutoutStage.release()
     bodyMaskFxStage.release()
     overlayBodyMaskFxStage.release()
+    rasterBodyMaskStages.values.forEach { it.release() }
+    rasterBodyMaskStages.clear()
+    com.example.engine.effects.BodyLayerBitmapRegistry.clear()
     fboChromaBackground.release()
     fboCutoutBackground.release()
     chromaBackgroundBitmaps.clear()

@@ -300,28 +300,32 @@ fun EffectsLibraryPanel(
   val selectedElement by viewModel.timelineEngine.selectedElement.collectAsState()
   val engine = viewModel.effectsEngine
 
-  // Target resolution per category — each category uses its own real target rules.
+  // One target descriptor per category. BODY may fall back to the main video only when nothing
+  // is selected; an overlay, shape or sticker selection must never redirect an effect to an
+  // unrelated main clip. VIDEO/PHOTO/AI retain their existing media-only target rules.
   val target = remember(timeline, selectedElement, category) {
+    val mediaTarget = viewModel.mediaEffectLayerForSelection()
     when (category) {
-      MasterEffectCategory.VIDEO -> viewModel.targetClipForEffects()
-      MasterEffectCategory.PHOTO -> viewModel.targetClipForEffects()?.takeIf { !it.isVideo }
-      // BODY falls back to the timeline's first video clip when nothing is selected: the cards
-      // must preview on the user's OWN uploaded footage (the reference frames only apply when
-      // the clip has no decodable frame), not on a bundled generic picture.
-      // BODY targets a VIDEO clip: honour an overlay-VIDEO selection (the Effects panel's shared
-      // resolver returns overlays too), then fall back to the main track's own video clips.
-      // getSelectedVideoClip() alone searched main-track clips only, so with a video overlay
-      // selected, BODY previews and committed onto an unrelated main clip instead.
-      MasterEffectCategory.BODY -> viewModel.targetClipForEffects()?.takeIf { it.isVideo }
-        ?: timeline.videoClips.firstOrNull { it.isVideo }
-      MasterEffectCategory.AI -> viewModel.getSelectedCutoutClip()
+      MasterEffectCategory.VIDEO -> mediaTarget
+      MasterEffectCategory.PHOTO -> mediaTarget?.takeIf { !it.isVideo }
+      MasterEffectCategory.BODY -> {
+        if (selectedElement !is com.example.engine.SelectedTrackElement.None) {
+          // An explicit audio/text/Effect row is not a license to retarget to the main video.
+          viewModel.selectedEffectLayer()
+        } else {
+          mediaTarget?.takeIf { it.isVideo } ?: timeline.videoClips.firstOrNull { it.isVideo }?.let {
+            com.example.engine.effects.master.EffectLayerTarget.forVideoClip(it)
+          }
+        }
+      }
+      MasterEffectCategory.AI -> mediaTarget
     }
   }
   val clipId = target?.id
 
   // Photo category requires an image clip; tell the truth when a video is selected instead.
   val photoTargetIsVideo = category == MasterEffectCategory.PHOTO &&
-    viewModel.targetClipForEffects()?.isVideo == true
+    viewModel.effectLayerForSelection()?.isVideo == true
   val timelineHasImage = remember(timeline) {
     (timeline.videoClips + timeline.overlayClips).any { !it.isVideo }
   }
@@ -371,7 +375,17 @@ fun EffectsLibraryPanel(
     Unit
   }
 
-  val results = remember(category, searchQuery) { MasterEffectRegistry.search(category, searchQuery) }
+  val results = remember(category, searchQuery, target) {
+    MasterEffectRegistry.search(category, searchQuery).filter { definition ->
+      when {
+        category != MasterEffectCategory.BODY || target == null -> true
+        // A still photo remains unsupported (worksOnImage=false); raster layers use the
+        // definition-specific mask/pose capabilities rather than a blanket media flag.
+        target.isImage -> definition.worksOnImage
+        else -> target.supportsBodyEffect(definition)
+      }
+    }
+  }
 
   Column(
     modifier = modifier
@@ -524,24 +538,24 @@ fun EffectsLibraryPanel(
     }
 
     // ---- Target / availability states -------------------------------------------------------
+    val unsupportedBodyTarget = category == MasterEffectCategory.BODY &&
+      target != null && !target.supportsBodyClipEffect
     val canBrowse = when {
+      unsupportedBodyTarget -> false
       clipId == null && category == MasterEffectCategory.PHOTO && !timelineHasImage -> false
       clipId == null -> false
       else -> true
     }
 
     if (!canBrowse) {
-      EmptyTargetMessage(category, timelineHasImage, Modifier.weight(1f))
-      return@Column
-    }
-
-    if (photoTargetIsVideo) {
-      Text(
-        "A video clip is selected. Photo Effects apply to photo clips — tap a photo on the timeline first.",
-        fontSize = 11.sp,
-        color = Color(0xFFFBBF24),
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp)
+      EmptyTargetMessage(
+        category,
+        timelineHasImage,
+        Modifier.weight(1f),
+        bodyTargetUnsupported = unsupportedBodyTarget,
+        photoTargetIsVideo = photoTargetIsVideo,
       )
+      return@Column
     }
 
     // Contextual status line — only rendered when it is actually relevant (e.g. the selected
@@ -561,8 +575,11 @@ fun EffectsLibraryPanel(
     // once, and every preset card renders its REAL effect on that frame through the thumbnail
     // pipeline (background worker + disk cache; scrolling never blocks).
     val thumbState by EffectThumbnailController.thumbs.collectAsState()
-    LaunchedEffect(category, clipId, timeline) {
-      val source = EffectThumbnailController.resolveSource(context, target)
+    val thumbnailSourceKey = EffectThumbnailController.layerSourceKeyFor(target)
+    LaunchedEffect(category, clipId, timeline, results) {
+      val source = EffectThumbnailController.resolveLayerSource(context, target)
+      // Raster layers use the honest null-frame Failed fallback; never substitute another
+      // layer's media or the bundled person picture for the selected shape/sticker.
       results.forEach { definition -> EffectThumbnailController.request(context, definition, source) }
     }
     Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
@@ -619,7 +636,7 @@ fun EffectsLibraryPanel(
             description = "${definition.displayName}. ${definition.description} Rendered by ${definition.processor.label}.",
             selected = draft?.id == definition.id,
             thumbnailRes = thumbnailFor(definition),
-            thumb = thumbState[definition.id],
+            thumb = thumbState[definition.id]?.takeIf { it.sourceKey == thumbnailSourceKey },
             onClick = {
               draft = definition
               draftIntensity = if (clipId != null && definition.id == committed?.id) {
@@ -914,7 +931,9 @@ private fun CategoryStatusOverlay(
       // Only when the SELECTED effect consumes the person mask (glowing double / hand drawn /
       // electric border / electric burn / flash glassing). Nothing is shown while the gallery is
       // merely being browsed or a pose effect is selected.
-      val maskStatus = if (drafted?.maskMode != null) bodyMaskStatusLine(viewModel.panelBodyClipId()) else null
+      val maskStatus = if (drafted?.maskMode != null && viewModel.panelBodyRequiresPersonMask()) {
+        bodyMaskStatusLine(viewModel.panelBodyClipId())
+      } else null
       val personLine = if (drafted != null && personMissing) {
         "No person detected on this frame — ${drafted.displayName} draws on a visible person. " +
           "Scrub to a frame with a person or pick another clip."
@@ -1054,9 +1073,15 @@ private fun StatusChip(
 private fun EmptyTargetMessage(
   category: MasterEffectCategory,
   timelineHasImage: Boolean,
-  modifier: Modifier = Modifier
+  modifier: Modifier = Modifier,
+  bodyTargetUnsupported: Boolean = false,
+  photoTargetIsVideo: Boolean = false,
 ) {
-  val message = when (category) {
+  val message = if (photoTargetIsVideo) {
+    "A video clip is selected. Photo Effects apply to photo clips — tap a photo on the timeline first."
+  } else if (bodyTargetUnsupported) {
+    "Body Effects require a video, sticker, or shape layer. The selected photo is not a supported target."
+  } else when (category) {
     MasterEffectCategory.VIDEO -> "Add a video or photo clip to the timeline first, then open Effects."
     MasterEffectCategory.PHOTO ->
       // timelineHasImage counts photo overlays too: when a photo exists but is not the resolved
@@ -1066,7 +1091,7 @@ private fun EmptyTargetMessage(
       } else {
         "No photo clip found. Import a photo, then tap it on the timeline to apply photo effects."
       }
-    MasterEffectCategory.BODY -> "Select a video clip on the timeline — body effects work on video with a detectable person."
+    MasterEffectCategory.BODY -> "Select a video, sticker, or shape layer — Body Effects need a real detection source or layer alpha."
     MasterEffectCategory.AI -> "Select a video or photo clip on the timeline to use AI effects."
   }
   Box(modifier = modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {

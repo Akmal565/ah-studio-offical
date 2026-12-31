@@ -10,9 +10,11 @@ import com.example.engine.ai.MlKitDetectorPool
 import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.pose.PoseLandmark
+import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Pose source for body reshape. Detection runs off the caller thread.
@@ -31,6 +33,13 @@ import java.util.concurrent.TimeUnit
 class ClipBodyTracker(
   private val context: Context,
   private val uriFor: (String) -> String?,
+  /**
+   * Optional compositor-rasterised source. The supplier returns an OWNED bitmap: the detection
+   * task recycles it on completion. The default registry returns a fresh copy for each lookup.
+   */
+  private val bitmapFor: (String) -> Bitmap? = { id -> BodyLayerBitmapRegistry.get(id) },
+  /** Distinguishes compositor raster layers from media whose URI is temporarily unavailable. */
+  private val rasterSourceFor: (String) -> Boolean = { id -> uriFor(id) == null },
 ) : BodyPoseSource {
 
   /** Fired (off the GL thread) after a new detection lands, so a paused preview can re-render. */
@@ -44,6 +53,37 @@ class ClipBodyTracker(
     Thread(r, "body-track").apply { isDaemon = true; priority = Thread.NORM_PRIORITY - 1 }
   }
   private val inflight = ConcurrentHashMap.newKeySet<String>()
+
+  /** Owned raster input whose cancellation and detector-completion recycling are idempotent. */
+  private inner class OwnedRaster(val bitmap: Bitmap) {
+    private val claimed = AtomicBoolean(false)
+    private val recycled = AtomicBoolean(false)
+
+    @Synchronized
+    fun claim(): Boolean {
+      if (recycled.get()) return false
+      claimed.set(true)
+      return true
+    }
+
+    /** Safe for timeout/teardown only while no detector has claimed the input. */
+    @Synchronized
+    fun recycleIfUnclaimed() {
+      if (!claimed.get()) recycleLocked()
+    }
+
+    /** Detector completion may recycle a claimed input exactly once. */
+    @Synchronized
+    fun recycle() = recycleLocked()
+
+    private fun recycleLocked() {
+      if (!recycled.compareAndSet(false, true)) return
+      bitmap.recycle()
+      pendingRaster.remove(this)
+    }
+  }
+
+  private val pendingRaster = ConcurrentHashMap.newKeySet<OwnedRaster>()
 
   /** Per-clip locks so parallel workers never touch one clip's MediaMetadataRetriever at once. */
   private val retrieverLocks = ConcurrentHashMap<String, Any>()
@@ -68,12 +108,24 @@ class ClipBodyTracker(
     if (cached != null) return cached
     if (!blocking) {
       if (inflight.add(clipId)) {
-        executor.execute {
-          try {
-            detectAndCache(clipId, sourceTimeUs)
-          } finally {
-            inflight.remove(clipId)
+        // Capture the compositor's owned snapshot BEFORE queuing work. The registry may replace
+        // its entry on the next rendered layer/frame; a worker must never resolve the latest bitmap
+        // later and cache those newer pixels under this request's older timestamp.
+        val rasterised = captureRasterised(clipId)
+        try {
+          executor.execute {
+            try {
+              detectAndCache(clipId, sourceTimeUs, rasterised)
+            } finally {
+              inflight.remove(clipId)
+            }
           }
+        } catch (t: Throwable) {
+          // RejectedExecutionException during teardown must not leave an owned copy behind or make
+          // the preview's non-blocking lookup throw.
+          rasterised?.recycle()
+          inflight.remove(clipId)
+          android.util.Log.w(TAG, "Could not queue body tracking for $clipId", t)
         }
       }
       // Coast: a RECENT cached pose is better than dropping the warp mid-gesture, but an
@@ -96,9 +148,16 @@ class ClipBodyTracker(
     // off-thread. The prewarm (`ExportTrackingPrewarm`) saturates this executor before the
     // render loop starts, so most blocking lookups here are already cache hits and the
     // future is never even started.
-    val future = executor.submit<Pair<Long, BodyPose?>> {
-      val detected = detectAndCache(clipId, sourceTimeUs)
-      sourceTimeUs to detected
+    val rasterised = captureRasterised(clipId)
+    val future = try {
+      executor.submit<Pair<Long, BodyPose?>> {
+        val detected = detectAndCache(clipId, sourceTimeUs, rasterised)
+        sourceTimeUs to detected
+      }
+    } catch (t: Throwable) {
+      rasterised?.recycle()
+      android.util.Log.w(TAG, "Could not queue blocking body tracking for $clipId", t)
+      return coast(clipId, sourceTimeUs, EXPORT_COAST_US)
     }
     return try {
       // The ML Kit client's own 8 s await (in `detect(...)`) is the upper bound on a single
@@ -108,8 +167,15 @@ class ClipBodyTracker(
       pose ?: coast(clipId, sourceTimeUs, EXPORT_COAST_US)
     } catch (_: java.util.concurrent.TimeoutException) {
       future.cancel(true)
+      rasterised?.recycleIfUnclaimed()
       coast(clipId, sourceTimeUs, EXPORT_COAST_US)
     } catch (_: java.util.concurrent.ExecutionException) {
+      rasterised?.recycleIfUnclaimed()
+      coast(clipId, sourceTimeUs, EXPORT_COAST_US)
+    } catch (_: InterruptedException) {
+      future.cancel(true)
+      rasterised?.recycleIfUnclaimed()
+      Thread.currentThread().interrupt()
       coast(clipId, sourceTimeUs, EXPORT_COAST_US)
     }
   }
@@ -120,13 +186,42 @@ class ClipBodyTracker(
    * the history cache instead of paying ML Kit latency on the GL thread. Never blocks, never throws.
    */
   override fun requestAhead(clipId: String, timesUs: List<Long>) {
+    // Media frames have a URI and can be decoded at future source times. A shape/sticker snapshot
+    // instead represents ONE compositor frame; assigning that same image to future timestamps
+    // would invent a track for animation that has not been rendered yet. Leave raster lookups to
+    // the normal per-frame path, which captures the snapshot at request time.
+    val hasMediaSource = !runCatching { rasterSourceFor(clipId) }.getOrDefault(true) &&
+      runCatching { uriFor(clipId) }.getOrNull() != null
+    if (!hasMediaSource || timesUs.isEmpty()) return
     for (t in timesUs) {
-      executor.execute {
-        runCatching {
-          if (nearest(clipId, t, BLOCK_TOLERANCE_US) == null) detectAndCache(clipId, t)
+      try {
+        executor.execute {
+          runCatching {
+            if (nearest(clipId, t, BLOCK_TOLERANCE_US) == null) detectAndCache(clipId, t, null)
+          }
         }
+      } catch (t: Throwable) {
+        android.util.Log.w(TAG, "Could not queue body prefetch for $clipId", t)
+        return
       }
     }
+  }
+
+  /** Raster layers are rendered frame-by-frame, so there is no honest bulk prewarm for them. */
+  override fun warmAll(clipId: String, timesUs: List<Long>, deadlineMs: Long): Int {
+    val hasMediaSource = !runCatching { rasterSourceFor(clipId) }.getOrDefault(true) &&
+      runCatching { uriFor(clipId) }.getOrNull() != null
+    if (!hasMediaSource) return 0
+    return super<BodyPoseSource>.warmAll(clipId, timesUs, deadlineMs)
+  }
+
+  /** Returns an owned raster copy only for non-media layers; media always keeps its retriever path. */
+  private fun captureRasterised(clipId: String): OwnedRaster? {
+    val bitmap = runCatching {
+      if (rasterSourceFor(clipId)) bitmapFor(clipId) else null
+    }.getOrNull() ?: return null
+    if (bitmap.isRecycled) return null
+    return OwnedRaster(bitmap).also { pendingRaster += it }
   }
 
   /** Nearest cached pose for [clipId] within [maxDistanceUs]; null when none is close enough. */
@@ -152,8 +247,12 @@ class ClipBodyTracker(
     return if (kotlin.math.abs(hit.first - sourceTimeUs) <= maxAgeUs) hit.second else null
   }
 
-  private fun detectAndCache(clipId: String, sourceTimeUs: Long): BodyPose? {
-    val raw = detect(clipId, sourceTimeUs) ?: return null
+  private fun detectAndCache(
+    clipId: String,
+    sourceTimeUs: Long,
+    rasterised: OwnedRaster?,
+  ): BodyPose? {
+    val raw = detect(clipId, sourceTimeUs, rasterised) ?: return null
     val smoothed = smoothInto(clipId, sourceTimeUs, raw)
     synchronized(histories) {
       val history = histories.getOrPut(clipId) {
@@ -229,56 +328,128 @@ class ClipBodyTracker(
       r
     }
 
-  private fun detect(clipId: String, sourceTimeUs: Long): BodyPose? {
-    // The pool's documented gate for EVERY detector entry point: a detection started while the
-    // panel's warm-up pass is still holding the pose detector would collide on the SAME ML Kit
-    // client (inference-in-flight throws) - the "panel opens, body tracking silently dead" bug
-    // class. MotionTrackerEngine already awaits; this path bypassed it. Cheap no-op once warm.
-    runCatching { kotlinx.coroutines.runBlocking { MlKitDetectorPool.awaitWarmUp() } }
-    // Per-clip lock: parallel prewarm workers (4 threads in ExportTrackingPrewarm) can run
-    // detection for different clips at once, but the per-clip MediaMetadataRetriever is not
-    // thread-safe so two threads must never enter `detect` for the same clip simultaneously.
-    val lock = retrieverLocks.computeIfAbsent(clipId) { Any() }
-    return synchronized(lock) {
-      val uri = uriFor(clipId)
-      if (uri == null) {
-        // No source for this clip: the body reshape cannot be drawn for any frame. Recorded, because
-        // a silently missing effect is exactly what makes an export look "fine" while the user sees
-        // the slider do nothing.
-        com.example.engine.export.TrackingHealth.record(clipId, sourceTimeUs, "no media uri for clip $clipId")
-        return null
-      }
-      val retriever = try {
-        retrieverFor(uri)
-      } catch (t: Throwable) {
-        com.example.engine.export.TrackingHealth.record(
-          clipId, sourceTimeUs, "could not open media for body tracking: ${t.message ?: t.javaClass.simpleName}"
-        )
-        return null
-      }
-      try {
-        val bmp = if (Build.VERSION.SDK_INT >= 27) {
-          retriever.getScaledFrameAtTime(sourceTimeUs, MediaMetadataRetriever.OPTION_CLOSEST, 640, 640)
-        } else {
-          retriever.getFrameAtTime(sourceTimeUs, MediaMetadataRetriever.OPTION_CLOSEST)
+  /**
+   * Last-resort completion cleanup for a detector whose completion listener could not be
+   * registered. The bitmap remains alive until the task actually finishes; recycling it here on
+   * the caller's thread could invalidate ML Kit's still-running input.
+   */
+  private fun recycleWhenTaskCompletes(
+    task: com.google.android.gms.tasks.Task<com.google.mlkit.vision.pose.Pose>,
+    recycle: () -> Unit,
+  ) {
+    try {
+      Thread({
+        var completed = false
+        try {
+          Tasks.await(task)
+          completed = true
+        } catch (_: InterruptedException) {
+          // Interruption is not proof that ML Kit stopped reading the input. Keep the bitmap
+          // alive rather than recycling a possibly-running detector input.
+          Thread.currentThread().interrupt()
+        } catch (_: Throwable) {
+          // A failed/cancelled task is complete too; its input can now be released.
+          completed = task.isComplete
         }
-        if (bmp == null) {
-          com.example.engine.export.TrackingHealth.record(
-            clipId, sourceTimeUs, "no frame for body tracking at ${sourceTimeUs / 1000}ms"
-          )
+        if (completed) recycle()
+      }, "body-track-bitmap-cleanup").apply {
+        isDaemon = true
+        start()
+      }
+    } catch (t: Throwable) {
+      // Thread creation is exceptional. Never recycle a possibly-running input as a fallback.
+      android.util.Log.w(TAG, "Could not schedule body-tracker bitmap cleanup", t)
+      if (task.isComplete) recycle()
+    }
+  }
+
+  private fun detect(
+    clipId: String,
+    sourceTimeUs: Long,
+    rasterised: OwnedRaster?,
+  ): BodyPose? {
+    // Claim before any work can be cancelled. A timeout may recycle an unclaimed queued input;
+    // once claimed, only this function's finally block or the detector completion listener may do so.
+    if (rasterised != null && !rasterised.claim()) return null
+    var taskOwnsBitmap = false
+    var mediaBitmap: Bitmap? = null
+    val mediaRecycled = AtomicBoolean(false)
+    fun recycleInput() {
+      if (rasterised != null) {
+        rasterised.recycle()
+      } else if (mediaRecycled.compareAndSet(false, true)) {
+        mediaBitmap?.recycle()
+      }
+    }
+    return try {
+      // The pool's documented gate for EVERY detector entry point: a detection started while the
+      // panel's warm-up pass is still holding the pose detector would collide on the SAME ML Kit
+      // client (inference-in-flight throws) - the "panel opens, body tracking silently dead" bug
+      // class. MotionTrackerEngine already awaits; this path bypassed it. Cheap no-op once warm.
+      runCatching { kotlinx.coroutines.runBlocking { MlKitDetectorPool.awaitWarmUp() } }
+      // Per-clip lock: parallel prewarm workers (4 threads in ExportTrackingPrewarm) can run
+      // detection for different clips at once, but the per-clip MediaMetadataRetriever is not
+      // thread-safe so two threads must never enter `detect` for the same clip simultaneously.
+      val lock = retrieverLocks.computeIfAbsent(clipId) { Any() }
+      synchronized(lock) {
+        // Stickers and shapes are rasterised by the compositor instead of stored as media URIs.
+        // [rasterised] was captured by poseAt/request time; never look it up again here, because the
+        // registry may already contain a newer frame. Ordinary media keeps its retriever path even
+        // if a stale raster entry happens to use the same id.
+        val uri = if (rasterised == null) uriFor(clipId) else null
+        if (rasterised == null && uri == null) {
+          // No source for this clip: the body reshape cannot be drawn for any frame. Recorded, because
+          // a silently missing effect is exactly what makes an export look "fine" while the user sees
+          // the slider do nothing.
+          com.example.engine.export.TrackingHealth.record(clipId, sourceTimeUs, "no media uri or rasterised bitmap for clip $clipId")
           return null
+        }
+        val retriever = if (uri != null) {
+          try {
+            retrieverFor(uri)
+          } catch (t: Throwable) {
+            com.example.engine.export.TrackingHealth.record(
+              clipId, sourceTimeUs, "could not open media for body tracking: ${t.message ?: t.javaClass.simpleName}"
+            )
+            return null
+          }
+        } else null
+        // The raster handle owns a fresh copy; media retriever frames are newly allocated too.
+        // Both are recycled exactly once, by the completion listener after inference or by the
+        // outer finally when inference was never started.
+        val bmp: Bitmap = if (rasterised != null) {
+          rasterised.bitmap
+        } else {
+          val source = checkNotNull(retriever)
+          val extracted = if (Build.VERSION.SDK_INT >= 27) {
+            source.getScaledFrameAtTime(sourceTimeUs, MediaMetadataRetriever.OPTION_CLOSEST, 640, 640)
+          } else {
+            source.getFrameAtTime(sourceTimeUs, MediaMetadataRetriever.OPTION_CLOSEST)
+          }
+          if (extracted == null) {
+            com.example.engine.export.TrackingHealth.record(
+              clipId, sourceTimeUs, "no frame for body tracking at ${sourceTimeUs / 1000}ms"
+            )
+            return null
+          }
+          mediaBitmap = extracted
+          extracted
         }
         val w = bmp.width.coerceAtLeast(1).toFloat()
         val h = bmp.height.coerceAtLeast(1).toFloat()
         // A timed-out Tasks.await does not cancel ML Kit inference. Recycle only when
         // the task actually completes, not while the detector may still read the bitmap.
-        val task = try {
-          MlKitDetectorPool.poseDetector().process(InputImage.fromBitmap(bmp, 0))
-        } catch (t: Throwable) {
-          bmp.recycle()
-          throw t
+        val task = MlKitDetectorPool.poseDetector().process(InputImage.fromBitmap(bmp, 0))
+        // Once process() returns, the task (or its completion reaper) owns the input. This flag
+        // is set before listener registration so a registration failure cannot make the outer
+        // finally recycle a bitmap which ML Kit may still be reading.
+        taskOwnsBitmap = true
+        try {
+          task.addOnCompleteListener { recycleInput() }
+        } catch (listenerError: Throwable) {
+          recycleWhenTaskCompletes(task) { recycleInput() }
+          throw listenerError
         }
-        task.addOnCompleteListener { bmp.recycle() }
         val pose = Tasks.await(task, 8, TimeUnit.SECONDS)
         val joints = arrayOfNulls<Vec2>(15)
         fun joint(slot: Int, type: Int) {
@@ -324,19 +495,32 @@ class ClipBodyTracker(
           leftEye = joints[13],
           rightEye = joints[14],
         )
-      } catch (t: Throwable) {
-        // Was swallowed to null, so a failing pose detector quietly dropped the body reshape from the
-        // exported video. The reason is now recorded (and reported by the export).
-        com.example.engine.export.TrackingHealth.record(
-          clipId, sourceTimeUs,
-          "pose detection failed: ${t.javaClass.simpleName}: ${t.message ?: "unknown"}"
-        )
-        null
       }
+    } catch (t: CancellationException) {
+      // Cancellation belongs to the caller/future, not to a frame-level "no pose" result.
+      throw t
+    } catch (t: InterruptedException) {
+      // Tasks.await/future cancellation interrupts this worker. Restore the flag so shutdown and
+      // export teardown do not continue as if the thread were still running normally.
+      Thread.currentThread().interrupt()
+      com.example.engine.export.TrackingHealth.record(clipId, sourceTimeUs, "pose detection interrupted")
+      null
+    } catch (t: Exception) {
+      // A failing pose detector must degrade to no pose, with a useful export diagnostic.
+      com.example.engine.export.TrackingHealth.record(
+        clipId, sourceTimeUs,
+        "pose detection failed: ${t.javaClass.simpleName}: ${t.message ?: "unknown"}"
+      )
+      null
+    } finally {
+      if (!taskOwnsBitmap) recycleInput()
     }
   }
 
   fun shutdown() {
+    // Queued inputs have not been claimed and can be released now. Running inputs stay owned by
+    // their detector completion listener; recycling those here could invalidate ML Kit's input.
+    pendingRaster.toList().forEach { it.recycleIfUnclaimed() }
     executor.shutdownNow()
     synchronized(retrievers) {
       retrievers.values.forEach { runCatching { it.release() } }
@@ -347,6 +531,7 @@ class ClipBodyTracker(
   }
 
   private companion object {
+    const val TAG = "ClipBodyTracker"
     const val HOLD_US = 280_000L
     /** A blocking (export) lookup accepts a pose from an adjacent frame bucket before re-detecting. */
     const val BLOCK_TOLERANCE_US = 33_333L

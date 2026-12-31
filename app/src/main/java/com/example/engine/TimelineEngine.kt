@@ -4517,27 +4517,52 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
 
   // --- Effect Operations ---
 
+  /**
+   * Resolves the effect host for the current selection without retargeting to the main video.
+   * Only an empty selection may use the historical main-clip fallback. An audio/text row, an
+   * unbound effect row, or a stale visual id is not permission to attach the effect elsewhere.
+   */
+  private fun effectTargetForSelection(
+    sel: SelectedTrackElement,
+    fallbackToFirstVideo: Boolean = true,
+  ): com.example.engine.effects.master.EffectLayerTarget? {
+    val tl = _timeline.value
+    val explicitId = when (sel) {
+      is SelectedTrackElement.Video,
+      is SelectedTrackElement.Overlay,
+      is SelectedTrackElement.Sticker,
+      is SelectedTrackElement.Shape -> sel.clipIdOrNull
+      is SelectedTrackElement.Effect -> tl.effectClips.find { it.id == sel.clipId }?.targetClipId
+      is SelectedTrackElement.Audio,
+      is SelectedTrackElement.Text,
+      SelectedTrackElement.None -> null
+    }
+    if (sel !is SelectedTrackElement.None) {
+      return explicitId?.let { com.example.engine.effects.master.EffectLayerTarget.fromTimeline(tl, it) }
+    }
+    return TimelineClipQueries.mainVideoClipAt(tl, _currentPositionMs.value)
+      ?.let { com.example.engine.effects.master.EffectLayerTarget.forVideoClip(it) }
+      ?: tl.videoClips.firstOrNull().takeIf { fallbackToFirstVideo }
+        ?.let { com.example.engine.effects.master.EffectLayerTarget.forVideoClip(it) }
+  }
+
   fun applyEffectToCurrentClip(
     effectType: EffectType,
     intensity: Float = 0.8f,
     customName: String = ""
   ): EffectClip {
-    recordHistory()
     val sel = _selectedElement.value
-    val targetVideoClip = when (sel) {
-      is SelectedTrackElement.Video -> _timeline.value.videoClips.find { it.id == sel.clipId }
-      is SelectedTrackElement.Effect -> {
-        val eff = _timeline.value.effectClips.find { it.id == sel.clipId }
-        eff?.targetClipId?.let { cid -> _timeline.value.videoClips.find { it.id == cid } }
-          ?: TimelineClipQueries.mainVideoClipAt(_timeline.value, _currentPositionMs.value)
-      }
-      else -> TimelineClipQueries.mainVideoClipAt(_timeline.value, _currentPositionMs.value)
-        ?: _timeline.value.videoClips.firstOrNull()
+    val target = effectTargetForSelection(sel)
+    val selectedGlobalEffect = (sel as? SelectedTrackElement.Effect)?.let { effectSelection ->
+      _timeline.value.effectClips.find { it.id == effectSelection.clipId && it.targetClipId == null }
     }
-
-    val startMs = targetVideoClip?.timelineStartMs ?: _currentPositionMs.value
-    val durationMs = targetVideoClip?.durationMs ?: TimelineDefaults.DEFAULT_CLIP_DURATION_MS
-    val targetClipId = targetVideoClip?.id
+    if (sel !is SelectedTrackElement.None && target == null && selectedGlobalEffect == null) {
+      throw IllegalArgumentException("Select a visual layer or an untargeted global effect row first")
+    }
+    recordHistory()
+    val startMs = target?.timelineStartMs ?: _currentPositionMs.value
+    val durationMs = target?.durationMs ?: TimelineDefaults.DEFAULT_CLIP_DURATION_MS
+    val targetClipId = target?.id
 
     val existing = if (targetClipId != null) {
       // STRICT targeting: an effect row binds to its host by targetClipId only. The old fallback
@@ -4582,17 +4607,8 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     withStateLock {
       recordHistory()
       val sel = _selectedElement.value
-      val targetClip = when (sel) {
-        is SelectedTrackElement.Video -> _timeline.value.videoClips.find { it.id == sel.clipId }
-        is SelectedTrackElement.Effect -> {
-          val eff = _timeline.value.effectClips.find { it.id == sel.clipId }
-          eff?.targetClipId?.let { cid -> _timeline.value.videoClips.find { it.id == cid } }
-            ?: _timeline.value.videoClips.find { _currentPositionMs.value >= it.timelineStartMs && _currentPositionMs.value < it.timelineStartMs + it.durationMs }
-        }
-        else -> _timeline.value.videoClips.find { _currentPositionMs.value >= it.timelineStartMs && _currentPositionMs.value < it.timelineStartMs + it.durationMs }
-          ?: _timeline.value.videoClips.firstOrNull()
-      }
-      val targetClipId = targetClip?.id
+      val target = effectTargetForSelection(sel)
+      val targetClipId = target?.id
 
       // STRICT targeting: remove the rows bound to this host (or the explicitly selected row).
       // The old window-equality and playhead-overlap clauses deleted UNRELATED rows - e.g.
@@ -4609,7 +4625,7 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
         _timeline.value = _timeline.value.copy(effectClips = list)
         if (sel is SelectedTrackElement.Effect && sel.clipId in removeIds) {
           if (targetClipId != null) {
-            selection.select(SelectedTrackElement.Video(targetClipId))
+            selection.selectClip(targetClipId)
           } else {
             selection.select(SelectedTrackElement.None)
           }
@@ -4618,19 +4634,38 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
     }
   }
 
-  fun addEffectClip(effectType: EffectType): EffectClip {
+  fun addEffectClip(effectType: EffectType, targetClipId: String? = null): EffectClip {
+    val selection = _selectedElement.value
+    // EffectsEngine already resolved the host. Passing it explicitly avoids creating a row against
+    // the currently selected/main clip and then repairing targetClipId in a second mutation.
+    val target = if (targetClipId != null) {
+      com.example.engine.effects.master.EffectLayerTarget.fromTimeline(_timeline.value, targetClipId)
+        ?: error("Effect target $targetClipId is no longer on the timeline")
+    } else {
+      // Preserve the original addEffectClip contract for an empty selection: if the playhead is
+      // outside every video clip, create a global row rather than inventing a first-clip target.
+      // EffectsEngine and the panel pass an explicit host id for targeted commits.
+      effectTargetForSelection(selection, fallbackToFirstVideo = false)
+    }
+    val selectedGlobalEffect = (selection as? SelectedTrackElement.Effect)?.let { effectSelection ->
+      _timeline.value.effectClips.find { it.id == effectSelection.clipId && it.targetClipId == null }
+    }
+    if (targetClipId == null && selection !is SelectedTrackElement.None &&
+      target == null && selectedGlobalEffect == null
+    ) {
+      throw IllegalArgumentException("Select a visual layer or an untargeted global effect row first")
+    }
     recordHistory()
     val nextTrack = com.example.engine.timeline.TimelineTrackManager.allocateEffectTrackIndex(_timeline.value)
-    val startMs = _currentPositionMs.value
-    val targetVideoClip = _timeline.value.videoClips.find { startMs >= it.timelineStartMs && startMs < it.timelineStartMs + it.durationMs }
-    val durationMs = targetVideoClip?.durationMs ?: TimelineDefaults.DEFAULT_CLIP_DURATION_MS
+    val startMs = target?.timelineStartMs ?: _currentPositionMs.value
+    val durationMs = target?.durationMs ?: TimelineDefaults.DEFAULT_CLIP_DURATION_MS
     val newEffect = EffectClip(
       effectType = effectType,
       timelineStartMs = startMs,
       durationMs = durationMs,
       intensity = 0.8f,
       customName = effectType.displayName,
-      targetClipId = targetVideoClip?.id,
+      targetClipId = target?.id,
       trackIndex = nextTrack
     )
     val list = _timeline.value.effectClips.toMutableList()

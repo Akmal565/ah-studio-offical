@@ -1,6 +1,9 @@
 package com.example.ui.components.effects
 
 import androidx.test.core.app.ApplicationProvider
+import com.example.domain.model.ShapeClip
+import com.example.engine.effects.master.EffectLayerKind
+import com.example.engine.effects.master.EffectLayerTarget
 import com.example.engine.effects.master.EffectProcessorKind
 import com.example.engine.effects.master.MasterEffectCategory
 import com.example.engine.effects.master.MasterEffectDefinition
@@ -74,7 +77,7 @@ class EffectThumbnailControllerTest {
   }
 
   @Test
-  fun `resolveSource without a clip yields the null-frame source (bundled fallback keying)`() = runBlocking {
+  fun `resolveSource without a clip yields the honest null-frame source`() = runBlocking {
     val frame = EffectThumbnailController.resolveSource(context, null)
     assertEquals("no_clip", frame.key)
     assertNull(frame.bitmap)
@@ -85,6 +88,32 @@ class EffectThumbnailControllerTest {
     val first = EffectThumbnailController.resolveSource(context, null)
     val second = EffectThumbnailController.resolveSource(context, null)
     assertEquals(first, second)
+  }
+
+  @Test
+  fun `raster layer uses its own null-frame source and never reuses an edited layer thumbnail`() = runBlocking {
+    val shape = ShapeClip(id = "shape", timelineStartMs = 100L, durationMs = 2_000L)
+    val target = EffectLayerTarget(
+      id = shape.id,
+      kind = EffectLayerKind.SHAPE,
+      timelineStartMs = shape.timelineStartMs,
+      durationMs = shape.durationMs,
+      shapeClip = shape,
+    )
+    val frame = EffectThumbnailController.resolveLayerSource(context, target)
+
+    assertNull(frame.bitmap)
+    assertEquals(EffectThumbnailController.layerSourceKeyFor(target), frame.key)
+    val edited = target.copy(shapeClip = shape.copy(opacity = 0.5f))
+    assertTrue(
+      "editing raster content must invalidate the source identity",
+      frame.key != EffectThumbnailController.layerSourceKeyFor(edited)
+    )
+
+    val definition = MasterEffectRegistry.findById("body_glowing_double")!!
+    EffectThumbnailController.request(context, definition, frame)
+    val state = awaitState(definition.id, frame.key)
+    assertTrue("expected the honest Failed fallback, got $state", state is EffectThumbnailController.EffectThumbUi.Failed)
   }
 
   @Test

@@ -87,26 +87,35 @@ jobs:
           key: robolectric-android-all-9-robolectric-4913185-2-i7-13-robolectric-9030017-i7-14-robolectric-10818077-i7-15-robolectric-13954326-i7-16-robolectric-13921718-i7
 
       - name: Prefetch Robolectric android-all jars (repo1.maven.org 429-throttles CI at test time; Robolectric skips fetching when the jar already exists locally)
-        timeout-minutes: 6
-        continue-on-error: true
+        # Download the five SDK jars concurrently. Sequential curl retries could exceed the old
+        # six-minute step timeout and, with continue-on-error, look green while tests later fail.
+        # Each attempt is bounded; the step timeout is only a final safety net.
+        timeout-minutes: 12
         run: |
           b="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
           mkdir -p "$b"
           miss=0
+          pids=""
           for v in 9-robolectric-4913185-2-i7 13-robolectric-9030017-i7 14-robolectric-10818077-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
-            d="$b/$v"
-            mkdir -p "$d"
-            f="android-all-instrumented-$v.jar"
-            if [ ! -s "$d/$f" ]; then
-              curl -fsSL --retry 4 --retry-all-errors --retry-delay 4 --connect-timeout 15 --max-time 40 \
-                -o "$d/$f.part" \
-                "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$f" \
-                && mv "$d/$f.part" "$d/$f" && echo "fetched $f" || rm -f "$d/$f.part"
-            fi
-            if [ -s "$d/$f" ]; then du -h "$d/$f"; else echo "MISSING $f"; miss=1; fi
+            (
+              d="$b/$v"
+              mkdir -p "$d"
+              f="android-all-instrumented-$v.jar"
+              if [ ! -s "$d/$f" ]; then
+                curl -fsSL --retry 2 --retry-all-errors --retry-delay 4 --connect-timeout 15 --max-time 180 \
+                  -o "$d/$f.part" \
+                  "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/$f" \
+                  && mv "$d/$f.part" "$d/$f" && echo "fetched $f" || rm -f "$d/$f.part"
+              fi
+              if [ -s "$d/$f" ]; then du -h "$d/$f"; else echo "MISSING $f"; exit 1; fi
+            ) &
+            pids="$pids $!"
+          done
+          for pid in $pids; do
+            if ! wait "$pid"; then miss=1; fi
           done
           if [ "$miss" != "0" ]; then
-            echo "Robolectric jars missing after bounded prefetch; continuing so the rest of the workflow can finish."
+            echo "Robolectric jars missing after bounded prefetch."
             exit 1
           fi
 

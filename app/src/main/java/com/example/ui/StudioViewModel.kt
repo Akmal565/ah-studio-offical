@@ -3528,7 +3528,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     if (explicitClipId != null) return effectLayer(explicitClipId)
     val selection = timelineEngine.selectedElement.value
     if (selection !is com.example.engine.SelectedTrackElement.None) return selectedEffectLayer()
-    return targetClipForEffects()?.let(::effectLayer)
+    return targetClipForEffects()?.let { effectLayer(it.id) }
   }
 
   /**
@@ -3539,7 +3539,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   fun effectLayerForSelection(): com.example.engine.effects.master.EffectLayerTarget? {
     val selection = timelineEngine.selectedElement.value
     if (selection !is com.example.engine.SelectedTrackElement.None) return selectedEffectLayer()
-    return targetClipForEffects()?.let(::effectLayer)
+    return targetClipForEffects()?.let { effectLayer(it.id) }
   }
 
   /**

@@ -50,8 +50,10 @@ object TimelineClipQueries {
     val activeEffects = if (!isEffectHidden) {
       timeline.effectClips.filter { clip ->
         if (clip.isHidden) return@filter false
-        val targetId = clip.targetClipId ?: return@filter
-          TimelineClipVisibility.isActiveAt(posMs, clip.timelineStartMs, clip.durationMs)
+        val targetId = clip.targetClipId
+        if (targetId == null) {
+          return@filter TimelineClipVisibility.isActiveAt(posMs, clip.timelineStartMs, clip.durationMs)
+        }
         val target = com.example.engine.effects.master.EffectLayerTarget.fromTimeline(timeline, targetId)
         val targetVisible = when (target?.kind) {
           com.example.engine.effects.master.EffectLayerKind.MAIN -> activeVideo?.id == targetId

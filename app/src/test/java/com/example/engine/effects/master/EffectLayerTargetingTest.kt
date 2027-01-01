@@ -68,8 +68,13 @@ class EffectLayerTargetingTest {
     assertEquals(2, effects.size)
     assertEquals(setOf(sticker.id, shape.id), effects.map { it.targetClipId }.toSet())
     assertTrue(effects.none { it.targetClipId == main.id })
+    // BODY commits use the established first-3-seconds window, clamped to shorter layers.
+    // The direct TimelineEngine API below has a separate whole-layer contract.
     assertEquals(
-      mapOf(sticker.id to sticker.durationMs, shape.id to shape.durationMs),
+      mapOf(
+        sticker.id to minOf(EffectsEngine.BODY_EFFECT_MAX_DURATION_MS, sticker.durationMs),
+        shape.id to minOf(EffectsEngine.BODY_EFFECT_MAX_DURATION_MS, shape.durationMs),
+      ),
       effects.associate { it.targetClipId to it.durationMs }
     )
   }

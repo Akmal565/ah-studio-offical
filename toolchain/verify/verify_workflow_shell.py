@@ -127,7 +127,9 @@ def main() -> int:
           and 'exit "$status"' in instrumented_text
           and "trap on_exit EXIT" in instrumented_text,
           "Gradle exit code and diagnostics stay in one shell")
-
+    for needed in ("adb logcat -b crash", "device-diag/tombstones.txt", "dumpsys dropbox --print"):
+        check(needed in instrumented_text,
+              f"live device crash diagnostics include: {needed}")
     # Keep the single-line invocation conservative: no construct may span lines, and no variable
     # may be read by a later line of the action's script value.
     code = [line.strip() for line in script.splitlines()
@@ -168,6 +170,8 @@ def main() -> int:
             gate_text = handle.read()
     for needed in ("failures", "errors", "suites that never reported a result", "sys.exit(1)"):
         check(needed in gate_text, f"the gate checks: {needed}")
+    check("Device crash evidence" in gate_text and "annotation_text" in gate_text,
+          "the gate exposes encoded crash evidence as annotations")
     check("python3 toolchain/verify/gate_instrumented.py" in (steps.get(
         "Gate on the instrumented reports") or {}).get("run", ""),
         "the gate step invokes the gate script")

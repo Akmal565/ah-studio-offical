@@ -14,7 +14,15 @@ on_exit() {
   # Diagnostics are best-effort and must never replace the real Gradle result.
   set +e
   echo "$rc" > gradle-exit.txt
-  timeout 120 adb logcat -d -v brief > logcat.txt 2>/dev/null
+  mkdir -p device-diag
+  # Capture crash evidence while the emulator action still owns a live device. The later
+  # workflow diagnostics step runs after the action has torn the AVD down.
+  timeout 120 adb logcat -d -v threadtime > logcat.txt 2>/dev/null
+  timeout 120 adb logcat -b crash -d -v threadtime > device-diag/crash-buffer.txt 2>&1
+  timeout 120 adb shell ls -l /data/tombstones > device-diag/tombstones.txt 2>&1
+  timeout 120 adb shell "cat /data/tombstones/* 2>/dev/null" >> device-diag/tombstones.txt 2>&1
+  timeout 120 adb shell dumpsys dropbox --print data_app_crash > device-diag/dropbox-crash.txt 2>&1
+  timeout 120 adb shell dumpsys dropbox --print SYSTEM_TOMBSTONE >> device-diag/dropbox-crash.txt 2>&1
   wc -l logcat.txt
   timeout 120 adb exec-out "run-as $APP_ID cat files/look-verification.txt" > look-internal.txt 2> look-pull-status.txt
   timeout 120 adb shell "run-as $APP_ID ls -l files/" >> look-pull-status.txt 2>&1

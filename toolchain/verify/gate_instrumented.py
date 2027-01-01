@@ -107,11 +107,57 @@ if os.path.exists("gradle-exit.txt"):
     except ValueError:
         gradle_exit = None
 
+def annotation_text(value: str) -> str:
+    """Encode a value for a GitHub workflow-command annotation."""
+    return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def crash_excerpts():
+    """Return bounded, useful crash evidence without dumping the whole logcat."""
+    markers = (
+        "FATAL EXCEPTION", "AndroidRuntime", "Fatal signal", "SIGSEGV", "SIGABRT",
+        "SIGILL", "SIGBUS", "DEBUG   :", "tombstone", "OutOfMemoryError",
+        "UnsatisfiedLinkError", "NoClassDefFoundError", "Process com.aistudio",
+        "am_crash", "am_anr", "ANR in",
+    )
+    paths = [
+        "device-diag/crash-buffer.txt",
+        "device-diag/tombstones.txt",
+        "device-diag/dropbox-crash.txt",
+        "logcat.txt",
+    ]
+    paths.extend(
+        path for path in glob.glob("app/build/outputs/androidTest-results/**/*.txt", recursive=True)
+        if not os.path.basename(path).startswith("logcat-")
+    )
+    excerpts = []
+    seen = set()
+    for path in paths:
+        try:
+            lines = open(path, errors="replace").read().splitlines()
+        except Exception:
+            continue
+        for index, line in enumerate(lines):
+            if not any(marker in line for marker in markers):
+                continue
+            excerpt = "\n".join(lines[max(0, index - 2):min(len(lines), index + 12)])
+            excerpt = f"{path}:\n{excerpt}"[:2400]
+            if excerpt not in seen:
+                seen.add(excerpt)
+                excerpts.append(excerpt)
+            if len(excerpts) >= 8:
+                return excerpts
+    return excerpts
+
+
 print(f"instrumented gate: {suites} XML suites, {total} cases, failures={failures}, errors={errors}; gradle exit code: {gradle_exit}")
 for detail in failure_details[:20]:
-    print(f"::error::{detail}")
+    print(f"::error::{annotation_text(detail)}")
 if len(failure_details) > 20:
     print(f"... {len(failure_details) - 20} additional failing cases omitted")
+if failures or errors or never or gradle_exit not in (None, 0):
+    for detail in crash_excerpts():
+        print(f"::error title=Device crash evidence::{annotation_text(detail)}")
 if never:
     print("suites that never reported a result:")
     for name in never:

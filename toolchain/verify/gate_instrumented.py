@@ -73,6 +73,9 @@ for path in glob.glob("app/build/outputs/androidTest-results/**/*.xml", recursiv
             node = case.find(kind)
             if node is not None:
                 message = (node.get("message") or "").strip().replace("\n", " ").replace("\r", " ")
+                trace = " ".join((node.text or "").split())
+                if trace:
+                    message = (message + " | " if message else "") + trace[:1200]
                 failure_details.append(
                     f"{classname}.{case.get('name', '?')}: {message or kind}"
                 )

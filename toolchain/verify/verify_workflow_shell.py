@@ -111,17 +111,25 @@ def main() -> int:
     steps = {step.get("name"): step for step in device.get("steps") or []}
     runner = steps.get("Run instrumented tests on the emulator") or {}
     script = (runner.get("with") or {}).get("script", "")
-    # The gradle invocation inside the emulator script must capture its exit code on the same
-    # line it runs on (`|| status=$?`, checked-failure form so it is safe even if the action
-    # runs the script with `set -e`) and the script must propagate it (`exit $status`). The
-    # older `echo $? > gradle-exit.txt; ...; cat gradle-exit.txt` form always exited 0.
-    check("> gradle-connected.log 2>&1 || status=$?" in script
-          and "exit $status" in script,
-          "gradle's exit code is captured on its own line and propagated")
+    # The emulator-runner action splits a multi-line `script:` value into separate `sh -c`
+    # invocations. A trap or status variable in the YAML block therefore cannot survive to the
+    # Gradle line. Invoke one script file so the whole test run shares one shell and exit trap.
+    check(script.strip() == "bash toolchain/verify/run_instrumented_tests.sh",
+          "the emulator action invokes one script in one shell")
+    instrumented_script = os.path.join(REPO, "toolchain", "verify", "run_instrumented_tests.sh")
+    instrumented_text = ""
+    if os.path.exists(instrumented_script):
+        with open(instrumented_script, encoding="utf-8") as handle:
+            instrumented_text = handle.read()
+    # The Gradle invocation must capture its status in the same shell as the EXIT trap, and the
+    # script must return that status instead of masking a failed connected-test task.
+    check("> gradle-connected.log 2>&1 || status=$?" in instrumented_text
+          and 'exit "$status"' in instrumented_text
+          and "trap on_exit EXIT" in instrumented_text,
+          "Gradle exit code and diagnostics stay in one shell")
 
-    # The emulator-runner action splits `script:` into one command per line and runs each line in
-    # its own `/usr/bin/sh -c`, so a line is the unit of execution: no construct may span lines,
-    # and no variable may be read by a later line.
+    # Keep the single-line invocation conservative: no construct may span lines, and no variable
+    # may be read by a later line of the action's script value.
     code = [line.strip() for line in script.splitlines()
             if line.strip() and not line.strip().startswith("#")]
     check(bool(code), "the emulator script has commands")

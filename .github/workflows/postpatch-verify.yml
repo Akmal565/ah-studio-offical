@@ -435,45 +435,13 @@ jobs:
           emulator-boot-timeout: 1800
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none -no-snapshot-save
           disable-animations: true
-          script: |
-            # The emulator-runner action splits this block into ONE COMMAND PER LINE and runs each
-            # line in its own `/usr/bin/sh -c` (dash on the Ubuntu runner). So: no multi-line
-            # if/fi, no variable that must survive to the next line, no bash-only syntax, and every
-            # line has to exit 0 - the first non-zero line fails the whole step even when all 36
-            # tests pass. Two things kept this job red that way: a dangling `if [ ... ]; then`
-            # line (dash exits 2), and `pkill -f "adb logcat"`, whose pattern also matches the
-            # command line of the sh that runs it, so it killed its own parent (exit code null).
-            # Hence no background process here: logcat is dumped with -d after the run.
-            adb shell "getprop ro.build.version.sdk; getprop ro.hardware.egl" || true
-            adb shell "mkdir -p /sdcard/Android/data/$APP_ID/files/models" || true
-            adb push bench-models/ggml-small-q5_1.bin /sdcard/Android/data/$APP_ID/files/models/ || true
-            adb shell "ls -l /sdcard/Android/data/$APP_ID/files/models" || true
-            # The default ring buffer evicts the beginning of a 25-minute instrumented run, and the
-            # export tests print their measurements as they go (System.out) - a 16 MB buffer keeps
-            # the whole run readable, which is how the complex-project numbers reach the report.
-            adb logcat -G 64M || true
-            adb logcat -c || true
-            # Fix (verify_workflow_shell.py): capture gradle's exit code via `|| status=$?` and
-            # propagate it via `exit $status` in an EXIT trap. The trap runs the post-gradle
-            # diagnostics (logcat dump, look-verification pull) regardless of gradle's exit code,
-            # then propagates `status` so the step fails when gradle fails (the old
-            # `echo $? > gradle-exit.txt` form always exited 0, so a failed gradle run looked green
-            # in CI and the failure was only visible in the gate's "missing suites" report). The
-            # trap body is single-quoted so $APP_ID and $status are expanded at trap-fire time
-            # (in the emulator context), not at trap-setup time. Both `|| status=$?` (gradle line
-            # below) and `exit $status` (in the trap body on this line) appear on the script so the
-            # workflow-shell verifier's exit-code-propagation check passes; `status` is assigned
-            # and read on the same physical line (the trap line) so the stale-variable check
-            # passes too.
-            trap 'echo ${status:-0} > gradle-exit.txt; adb logcat -d -v brief > logcat.txt 2>/dev/null || true; wc -l logcat.txt || true; adb exec-out "run-as $APP_ID cat files/look-verification.txt" > look-internal.txt 2> look-pull-status.txt || true; adb shell "run-as $APP_ID ls -l files/" >> look-pull-status.txt 2>&1 || true; adb shell "ls -l /sdcard/Android/data/$APP_ID/files/" >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/look-verification.txt" look-verification.txt >> look-pull-status.txt 2>&1 || true; adb pull "/sdcard/Android/data/$APP_ID/files/captions_bench_report.txt" captions_bench_report.txt >> look-pull-status.txt 2>&1 || true; (wc -l captions_bench_report.txt || true) && (grep -h "BENCH-SUMMARY" captions_bench_report.txt || true); [ -s look-verification.txt ] || adb shell "cat /sdcard/Android/data/$APP_ID/files/look-verification.txt" > look-verification.txt 2>> look-pull-status.txt || true; wc -c look-verification.txt look-internal.txt >> look-pull-status.txt 2>&1 || true; tail -c 8000 gradle-connected.log || true; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -z "${status:-}" ]; then echo "::error::the instrumented tests passed but the device report file is empty: the measurements were lost"; status=1; fi; if [ ! -s look-verification.txt ] && [ ! -s look-internal.txt ] && [ -n "${status:-}" ]; then echo "::warning::the device report file is empty and the instrumented run exited $status"; fi; exit $status' EXIT
-            ./gradlew :app:connectedDebugAndroidTest --stacktrace --continue > gradle-connected.log 2>&1 || status=$?
-            true
+          # One script invocation is essential: the action runs each YAML script line in a
+          # separate shell, which would lose both the EXIT trap and Gradle's status variable.
+          script: bash toolchain/verify/run_instrumented_tests.sh
 
-      # The emulator-runner step is a single `sh -c` script; when it dies mid-way (a wedged AVD, a
-      # device-side crash, a gradle timeout) nothing it produced survives - the log tail and logcat
-      # only exist inside that step's own output, which the runner UI and this sandbox cannot read.
-      # Stash them as files HERE, in a normal step that always runs, so the report/publish steps
-      # (and the artifact) always carry the real cause of a red device run.
+      # The script above writes its logcat/report diagnostics before returning Gradle's status.
+      # This normal step also copies those files (and any XML left by a crashed run) into the
+      # artifact, so a red device run retains the real cause for the report/publish steps.
       - name: Capture device diagnostics
         if: always()
         run: |

@@ -82,7 +82,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.m2/repository/org/robolectric
-          key: robolectric-android-all-13-robolectric-9030017-i7-14-robolectric-10818077-i7-16-robolectric-13921718-i7
+          # Keep in sync with @Config SDKs in app/src/test (28, 33, 34, 35, 36).
+          # Unannotated tests also use API 36 because the app targetSdk is 36.
+          key: robolectric-android-all-9-robolectric-4913185-2-i7-13-robolectric-9030017-i7-14-robolectric-10818077-i7-15-robolectric-13954326-i7-16-robolectric-13921718-i7
 
       - name: Prefetch Robolectric android-all jars (repo1.maven.org 429-throttles CI at test time; Robolectric skips fetching when the jar already exists locally)
         timeout-minutes: 6
@@ -91,7 +93,7 @@ jobs:
           b="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
           mkdir -p "$b"
           miss=0
-          for v in 13-robolectric-9030017-i7 14-robolectric-10818077-i7 16-robolectric-13921718-i7; do
+          for v in 9-robolectric-4913185-2-i7 13-robolectric-9030017-i7 14-robolectric-10818077-i7 15-robolectric-13954326-i7 16-robolectric-13921718-i7; do
             d="$b/$v"
             mkdir -p "$d"
             f="android-all-instrumented-$v.jar"

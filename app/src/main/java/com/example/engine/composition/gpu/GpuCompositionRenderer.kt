@@ -1741,12 +1741,6 @@ class GpuCompositionRenderer(private val context: Context) {
     imageTextureCache[uri]?.let { return it }
     val bitmap = try {
       val parsed = android.net.Uri.parse(uri)
-      val stream = when (parsed.scheme?.lowercase()) {
-        "file" -> java.io.File(parsed.path ?: return null).inputStream()
-        "content", "android.resource" -> context.contentResolver.openInputStream(parsed) ?: return null
-        null, "" -> java.io.File(uri).inputStream()
-        else -> context.contentResolver.openInputStream(parsed) ?: return null
-      }
       // Bound the decode (16-agent memory audit): this ran a FULL-resolution
       // BitmapFactory.decodeStream on the GL thread - a 12 MP photo was a 48 MB Java bitmap +
       // a 48 MB GPU texture, twice per distinct background, decoded ON THE RENDER THREAD. Cap
@@ -1763,8 +1757,22 @@ class GpuCompositionRenderer(private val context: Context) {
       var sample = 1
       while (maxOf(boundsOpts.outWidth, boundsOpts.outHeight) / (sample * 2) >= MAX_IMAGE_EDGE) sample *= 2
       val decodeOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }
-      stream.use { java.io.BufferedInputStream(it) }
-        .use { android.graphics.BitmapFactory.decodeStream(it, null, decodeOpts) }
+      // Open the decode stream AFTER the bounds pass (the early returns above used to leak the
+      // first stream). The nested use keeps the stream OPEN while BitmapFactory reads it: the
+      // previous `stream.use { BufferedInputStream(it) }` closed the underlying stream and
+      // returned a wrapper over it, so decodeStream always hit "Stream Closed" and this GL-side
+      // fallback could never produce a bitmap (silent missing chroma background).
+      val stream = when (parsed.scheme?.lowercase()) {
+        "file" -> java.io.File(parsed.path ?: return null).inputStream()
+        "content", "android.resource" -> context.contentResolver.openInputStream(parsed) ?: return null
+        null, "" -> java.io.File(uri).inputStream()
+        else -> context.contentResolver.openInputStream(parsed) ?: return null
+      }
+      stream.use { s ->
+        java.io.BufferedInputStream(s).use { buffered ->
+          android.graphics.BitmapFactory.decodeStream(buffered, null, decodeOpts)
+        }
+      }
     } catch (t: Throwable) {
       Log.w(TAG, "Chroma background image could not be decoded: $uri", t)
       null
@@ -3886,7 +3894,6 @@ class GpuCompositionRenderer(private val context: Context) {
     com.example.engine.effects.BodyLayerBitmapRegistry.clear()
     fboChromaBackground.release()
     fboCutoutBackground.release()
-    chromaBackgroundBitmaps.clear()
     fboMain2D.release()
     fboTransitionA.release()
     fboTransitionB.release()
@@ -3905,6 +3912,10 @@ class GpuCompositionRenderer(private val context: Context) {
     fboOverlayFxMap.clear()
 
     val texturesToDelete = mutableListOf<Int>()
+    // Chroma background textures too: the old bare chromaBackgroundBitmaps.clear() above
+    // (without this loop) leaked up to 33 MB of GL texture per 4K background for the life of
+    // the EGL context — invalidateAll() deletes them correctly, release() did not.
+    for (c in chromaBackgroundBitmaps.values) texturesToDelete.add(c.texId)
     for (s in shapeTextureCache.values) texturesToDelete.add(s.texId)
     for (t in textTextureCache.values) texturesToDelete.add(t.texId)
     for (s in stickerTextureCache.values) texturesToDelete.add(s.texId)
@@ -3922,6 +3933,7 @@ class GpuCompositionRenderer(private val context: Context) {
     stickerTextureCache.clear()
     imageTextureCache.clear()
     proceduralEffectCache.clear()
+    chromaBackgroundBitmaps.clear()
     projectBackgroundTex = 0
     projectBackgroundArgb = Long.MIN_VALUE
     proceduralBitmap?.recycle()

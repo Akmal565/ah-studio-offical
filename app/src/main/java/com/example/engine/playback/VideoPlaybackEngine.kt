@@ -2066,6 +2066,9 @@ class VideoPlaybackEngine(
    */
   fun onClipMediaReplaced(clipId: String) {
     try {
+      // The backing media of a clip changed (re-encode / proxy regen / relink): stale
+      // playability verdicts for the old file must never keep a dead URI marked playable.
+      com.example.engine.media.MediaRelinkManager.invalidatePlayableVerdictCache()
       proxyEngine?.invalidateClip(clipId)
       engineController.proxyMediaEngine.invalidateClip(clipId)
       // Overlay / audio players are keyed by URI, so a changed URI is picked up on the next sync.
@@ -2252,8 +2255,14 @@ class VideoPlaybackEngine(
 
   fun stepFrame(forward: Boolean, fps: Int? = null) {
     pause()
-    val frameMs = frameStepMs(_activeClip.value?.frameRate, fps)
-    seekTo(if (forward) currentPosMs + frameMs else currentPosMs - frameMs)
+    val effectiveFps = fps ?: (_activeClip.value?.frameRate?.toInt() ?: TimelineDefaults.DEFAULT_TIMELINE_FPS).coerceIn(12, 120)
+    // FRAME-EXACT stepping (20-agent timeline audit): the old `currentPosMs ± (1000/fps)` used
+    // INTEGER division (30 fps -> 33 ms instead of 33.33, 60 fps -> 16 ms instead of 16.67), so
+    // every step drifted up to 4% and N steps landed N*drift ms off the frame grid. Convert to
+    // the frame grid and back — the exact math TimelineEngine.stepFrames already uses.
+    val currentFrame = com.example.engine.timeline.TimelineFrameMath.timeToFrame(currentPosMs, effectiveFps)
+    val targetFrame = (if (forward) currentFrame + 1 else currentFrame - 1).coerceAtLeast(0L)
+    seekTo(com.example.engine.timeline.TimelineFrameMath.frameToTime(targetFrame, effectiveFps))
   }
 
   fun previewTrimRange(clip: VideoClip, startMs: Long, endMs: Long, loop: Boolean = true) {

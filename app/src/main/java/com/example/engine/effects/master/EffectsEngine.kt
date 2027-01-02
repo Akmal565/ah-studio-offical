@@ -140,7 +140,10 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
       return Result.failure(IllegalArgumentException("${definition.id} does not belong to $category"))
     }
     val target = findEffectTarget(clipId)
-      ?: return Result.failure(IllegalArgumentException("No layer with id ${clipId.take(8)} on the timeline"))
+      ?: run {
+        Log.w(TAG, "Effect commit rejected: no layer with id ${clipId.take(8)} on the timeline (category=$category, definition=${definition?.id})")
+        return Result.failure(IllegalArgumentException("No layer with id ${clipId.take(8)} on the timeline"))
+      }
     // Body Effects are layer effects, not video-only effects. Mask modes can use a real person
     // mask when one exists and fall back to the layer's alpha/content mask otherwise. Pose modes
     // still require real landmarks; the renderer refuses to invent them on shapes or generic
@@ -148,14 +151,12 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
     if (definition != null) {
       when (category) {
         MasterEffectCategory.BODY -> {
-          // Keep the established photo error for every BODY processor: existing callers/tests
-          // use its "video clips" wording to distinguish an unsupported media target from a
-          // missing layer. Raster-layer errors below are specific to the selected layer kind.
-          if (target.isImage) {
-            return Result.failure(
-              IllegalArgumentException("Body effects apply to video clips — this target is a photo")
-            )
-          }
+          // PHOTO TARGETS ARE SUPPORTED (20-agent compositing audit, Agent 07): the previous
+          // blanket photo refusal rested on the false premise that no person is detectable on a
+          // still — BlazePose and the segmenter both run on stills (InputImage.fromBitmap), photo
+          // clips analyse clip-level (one cutout per clip, not per frame), and the pose-canvas
+          // stage already carries per-layer placement for overlays. Warp presets stay video-only
+          // (their mesh-warp path needs per-frame landmarks); raster layers keep their own rule.
           if ((definition.processor == EffectProcessorKind.POSE_MESH_WARP || definition.bodyPreset != null) &&
             !target.isVideo
           ) {
@@ -165,10 +166,11 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
           }
           if (!target.supportsBodyEffect(definition)) {
             val message = if (definition.processor == EffectProcessorKind.POSE_CANVAS_OVERLAY) {
-              "Pose effects require a video or character sticker layer"
+              "Pose effects require a video, photo, or character sticker layer"
             } else {
-              "This Body preset requires a video, sticker, or shape layer"
+              "This Body preset requires a video, photo, sticker, or shape layer"
             }
+            Log.w(TAG, "Body effect ${definition.id} refused on layer ${clipId.take(8)}: $message")
             return Result.failure(IllegalArgumentException(message))
           }
         }
@@ -277,6 +279,9 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
 
   private fun commitClipEffect(clipId: String, type: EffectType, intensity: Float, colorArgb: Long? = null) {
     val category = categoryOfEffectType(type) ?: error("EffectType $type is not registered")
+    // Layer-aware window rule: the Body 3-second cap applies to MEDIA clips only; raster layers
+    // (stickers/shapes) span their full duration.
+    val target = findEffectTarget(clipId)
     // Replace any other effect of the SAME category on this clip, then create/update the wanted
     // one. Two undo steps for a cross-effect replace is acceptable; same-type updates are a
     // single in-place intensity write. The sweep also clears the REMOVED legacy Body presets'
@@ -303,7 +308,10 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
       } else false
       if (desyncedWindow && bounds != null) {
         val (startMs, clipDurationMs) = bounds
-        val durationMs = if (category == MasterEffectCategory.BODY) {
+        // The 3-second window rule is a MEDIA-clip rule (long footage gets a 3 s intro window
+        // the user can extend). Raster layers (stickers/shapes) are finite by construction and
+        // take their FULL duration — clamping a 4 s sticker to 3 s left its tail unaffected.
+        val durationMs = if (category == MasterEffectCategory.BODY && target?.isMedia == true) {
           minOf(BODY_EFFECT_MAX_DURATION_MS, clipDurationMs).coerceAtLeast(0L)
         } else {
           clipDurationMs
@@ -335,7 +343,9 @@ class EffectsEngine(private val timelineEngine: TimelineEngine) {
     // export and saved projects alike (they all read this same EffectClip window).
     val bounds = clipBounds(clipId) ?: error("Clip ${clipId.take(8)} vanished during commit")
     val (startMs, clipDurationMs) = bounds
-    val durationMs = if (category == MasterEffectCategory.BODY) {
+    // Media clips: the Body Effects 3-second rule (FIRST 3 SECONDS of the selected clip, or
+    // its full duration when shorter). Raster layers (stickers/shapes) span their full duration.
+    val durationMs = if (category == MasterEffectCategory.BODY && target?.isMedia == true) {
       minOf(BODY_EFFECT_MAX_DURATION_MS, clipDurationMs).coerceAtLeast(0L)
     } else {
       clipDurationMs

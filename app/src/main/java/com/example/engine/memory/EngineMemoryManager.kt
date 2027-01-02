@@ -219,11 +219,12 @@ class RenderFrameCache(private val maxCacheSizeMb: Int = 64) {
 
   @Synchronized
   fun clear() {
-    for ((_, bmp) in cache) {
-      if (!bmp.isRecycled) {
-        try { bmp.recycle() } catch (ignored: Exception) {}
-      }
-    }
+    // DO NOT recycle() these bitmaps (20-agent memory audit): ProxyMediaEngine stores the SAME
+    // instances in its own frame cache and hands them to the UI. Recycling here — on cache
+    // overflow from put(), or from onTrimMemory's trimAll() on the MAIN thread — invalidated
+    // bitmaps that were still being drawn ("Canvas: trying to use a recycled bitmap" crashes
+    // during scrub/trim). Dropping the references is sufficient: bitmap pixel memory is
+    // Java-heap managed and reclaimed by GC once every consumer is done.
     cache.clear()
     currentSize = 0L
   }

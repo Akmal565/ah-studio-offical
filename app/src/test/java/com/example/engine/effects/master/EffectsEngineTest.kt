@@ -304,11 +304,13 @@ class EffectsEngineTest {
   }
 
   @Test
-  fun bodyEffectOnAPhotoClipFailsInsteadOfSaturatingTheSegmentationWorker() {
-    // 8-agent audit finding: a BODY commit on a NON-VIDEO clip used to succeed and then request
-    // a person segmentation EVERY rendered frame forever (no person is ever found on a still
-    // photo) — saturating the shared worker and pinning the "Preparing the person mask…" chip.
-    // The engine now refuses the commit transactionally.
+  fun bodyEffectCommitsOnPhotoClips() {
+    // 20-agent compositing audit (Agent 07) CORRECTED this contract: the old version of this test
+    // pinned a video-only refusal on the false premise that "no person is ever found on a still
+    // photo". BlazePose and the segmenter both run on stills (InputImage.fromBitmap), the renderer
+    // already has dedicated still paths (preserveAlpha for !isVideo, resolveClipCutout for
+    // clip-level cutouts on photos), and photo clips on the MAIN track render through the exact
+    // stage chain mask FX use. Photo targets therefore commit exactly like video targets.
     timelineEngine.loadTimeline(
       Timeline(
         videoClips = listOf(
@@ -317,13 +319,13 @@ class EffectsEngineTest {
       )
     )
     val result = engine.commit("p1", MasterEffectCategory.BODY, border(), 1f)
-    assertTrue(result.isFailure)
-    assertTrue(result.exceptionOrNull()?.message?.contains("video clips") == true)
-    // Transactional: nothing was written.
-    assertTrue(timelineEngine.timeline.value.effectClips.isEmpty())
-    assertFalse(timelineEngine.timeline.value.videoClips.single().isBackgroundRemoved)
+    assertTrue("photo commit must succeed: ${result.exceptionOrNull()}", result.isSuccess)
+    val clip = timelineEngine.timeline.value.effectClips.single()
+    assertEquals("p1", clip.targetClipId)
+    assertEquals(border().effectType, clip.effectType)
     // None (definition == null) still works as the removal path on the same clip.
     assertTrue(engine.commit("p1", MasterEffectCategory.BODY, null).isSuccess)
+    assertTrue(timelineEngine.timeline.value.effectClips.isEmpty())
   }
 
   @Test

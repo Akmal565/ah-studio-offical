@@ -33,7 +33,11 @@ plugins {
 tasks.withType<Test>().configureEach {
   retry {
     maxRetries.set(2)
-    maxFailures.set(20)
+    // ZERO failure tolerance (20-agent release audit): the previous limit of 20 let CI stay
+    // green with up to 20 failing test classes, so real regressions merged unnoticed. Retries
+    // still absorb the documented Robolectric class-init flakes; any genuinely failing class
+    // now fails the build.
+    maxFailures.set(0)
     failOnPassedAfterRetry.set(false)
   }
   // One JVM per test class. Robolectric 4.16.1 has an upstream race in

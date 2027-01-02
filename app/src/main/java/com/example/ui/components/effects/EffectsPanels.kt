@@ -313,9 +313,16 @@ fun EffectsLibraryPanel(
           // An explicit audio/text/Effect row is not a license to retarget to the main video.
           viewModel.selectedEffectLayer()
         } else {
-          mediaTarget?.takeIf { it.isVideo } ?: timeline.videoClips.firstOrNull { it.isVideo }?.let {
-            com.example.engine.effects.master.EffectLayerTarget.forVideoClip(it)
-          }
+          // Nothing selected: fall back to the main track's own media — VIDEO FIRST, then a
+          // photo (20-agent compositing audit: image-only projects can preview Body Effects on
+          // their photo too; the old isVideo-only filter left those projects with no target).
+          mediaTarget
+            ?: timeline.videoClips.firstOrNull { it.isVideo }?.let {
+              com.example.engine.effects.master.EffectLayerTarget.forVideoClip(it)
+            }
+            ?: timeline.videoClips.firstOrNull()?.let {
+              com.example.engine.effects.master.EffectLayerTarget.forVideoClip(it)
+            }
         }
       }
       MasterEffectCategory.AI -> mediaTarget

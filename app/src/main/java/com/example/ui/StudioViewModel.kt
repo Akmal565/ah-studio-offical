@@ -2929,6 +2929,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         // (manualSaveProject) and crash-recovery restores are unaffected; turning the toggle off
         // stops the 15 s background write, turning it on resumes it.
         if (!com.example.domain.StudioPreferencesManager.settings.value.autoSaveEnabled) continue
+        // DIRTY CHECK (20-agent project-audit): the 15 s tick used to rewrite the WHOLE project
+        // package (multi-MB JSON serialize + Room REPLACE) forever while the editor simply sat
+        // open, even with zero changes since the last save. Only an UNSAVED project needs the
+        // periodic write; manual saves and the crash-recovery collector are unaffected.
+        if (_saveState.value.status != ProjectSaveStatus.UNSAVED) continue
         if (_activeProjectId.value.isNotBlank() && _currentScreen.value == AppScreen.EDITOR) {
           saveCurrentProject()
         }
@@ -3528,7 +3533,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     if (explicitClipId != null) return effectLayer(explicitClipId)
     val selection = timelineEngine.selectedElement.value
     if (selection !is com.example.engine.SelectedTrackElement.None) return selectedEffectLayer()
-    return targetClipForEffects()?.let(::effectLayer)
+    return targetClipForEffects()?.let { effectLayer(it.id) }
   }
 
   /**
@@ -3539,7 +3544,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
   fun effectLayerForSelection(): com.example.engine.effects.master.EffectLayerTarget? {
     val selection = timelineEngine.selectedElement.value
     if (selection !is com.example.engine.SelectedTrackElement.None) return selectedEffectLayer()
-    return targetClipForEffects()?.let(::effectLayer)
+    return targetClipForEffects()?.let { effectLayer(it.id) }
   }
 
   /**
@@ -3637,9 +3642,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
    * draft the compositor renders on the next frame. X restores the committed look, the
    * checkmark commits through [EffectsEngine] (which then hydrates the real state).
    *
-   * Returns false when no valid video clip was targeted: the caller then skips the auto-preview
-   * (a tap on a photo/overlay-only panel target must not hijack the transport) and the state is
+   * Returns false when no valid media clip was targeted: the caller then skips the auto-preview
+   * (a tap with no clip on the timeline must not hijack the transport) and the state is
    * cleaned up honestly instead of silently keeping stale drafts alive.
+   * Body effects target VIDEO and PHOTO clips alike (mask FX and pose landmarks both work on
+   * stills — the old isVideo filter here silently refused every photo target).
    */
   fun previewBodyDraft(
     definition: com.example.engine.effects.master.MasterEffectDefinition,

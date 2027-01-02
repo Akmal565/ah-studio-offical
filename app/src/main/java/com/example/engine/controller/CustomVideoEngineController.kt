@@ -227,11 +227,13 @@ class CustomVideoEngineController(
     activeClip = timelineSyncManager.findClipAt(currentPosMs)
     timelineSyncManager.setActiveClip(activeClip)
 
-    val clip = activeClip
-    if (clip != null && clip.isVideo && isPlayableInPlayer(clip.uri)) {
-      ensureClipLoaded(clip, targetSeekMs = clip.timelineToSourceMs(currentPosMs), force = true)
-    }
-
+    // NO EXPLICIT FORCE-RELOAD HERE (20-agent playback audit): this used to call
+    // ensureClipLoaded(force = true) before playTimeline, which tore the decoder down and
+    // re-prepared the media item even when the correct clip was already loaded — and
+    // playTimeline -> syncExoPlayerToTimelineState(exact) then performed its own
+    // ensureClipLoaded(force = needsReload) + seekToExact. Every Play therefore paid TWO exact
+    // seeks (100-600 ms extra on 1-2 s GOPs). The sync path below owns loading (it reloads only
+    // when the player is empty/idle/errored or the clip uri changed) AND the exact seek.
     playbackController.playTimeline(currentPosMs)
     timelineSyncManager.startSyncLoop(currentPosMs)
     _engineState.value = _engineState.value.copy(

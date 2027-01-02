@@ -4635,7 +4635,9 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
   }
 
   fun addEffectClip(effectType: EffectType, targetClipId: String? = null): EffectClip {
-    val selection = _selectedElement.value
+    // Named `currentSelection`: a local named `selection` shadowed the TimelineSelection manager
+    // property, so the final `selection.select(...)` below failed to resolve (compile break).
+    val currentSelection = _selectedElement.value
     // EffectsEngine already resolved the host. Passing it explicitly avoids creating a row against
     // the currently selected/main clip and then repairing targetClipId in a second mutation.
     val target = if (targetClipId != null) {
@@ -4645,12 +4647,12 @@ class TimelineEngine : com.example.engine.integration.UnifiedAdvancedTimeline {
       // Preserve the original addEffectClip contract for an empty selection: if the playhead is
       // outside every video clip, create a global row rather than inventing a first-clip target.
       // EffectsEngine and the panel pass an explicit host id for targeted commits.
-      effectTargetForSelection(selection, fallbackToFirstVideo = false)
+      effectTargetForSelection(currentSelection, fallbackToFirstVideo = false)
     }
-    val selectedGlobalEffect = (selection as? SelectedTrackElement.Effect)?.let { effectSelection ->
+    val selectedGlobalEffect = (currentSelection as? SelectedTrackElement.Effect)?.let { effectSelection ->
       _timeline.value.effectClips.find { it.id == effectSelection.clipId && it.targetClipId == null }
     }
-    if (targetClipId == null && selection !is SelectedTrackElement.None &&
+    if (targetClipId == null && currentSelection !is SelectedTrackElement.None &&
       target == null && selectedGlobalEffect == null
     ) {
       throw IllegalArgumentException("Select a visual layer or an untargeted global effect row first")

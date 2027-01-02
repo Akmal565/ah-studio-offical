@@ -14,6 +14,10 @@ object MediaRelinkManager {
   /** Suffix that turns a clip id into the missing-media id of that clip's chroma background. */
   private const val CHROMA_BACKGROUND_SUFFIX = "::chroma_background"
 
+  /** Memoized isRealPlayableMedia verdicts (URI string -> playable). Bounded; see the probe doc. */
+  private val playableVerdictCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+  private const val PLAYABLE_CACHE_MAX_ENTRIES = 512
+
   /**
    * Verifies whether a given URI or file path is currently accessible on the device.
    */
@@ -75,9 +79,30 @@ object MediaRelinkManager {
   /**
    * Verifies if a given URI points to a real, playable file/content stream that can be decoded
    * by ExoPlayer or MediaCodec without throwing source or file-not-found exceptions.
+   *
+   * VERDICT CACHE (20-agent playback audit): this probe does stat()/canRead()/length() per file
+   * URI and a ContentResolver openFileDescriptor binder round-trip per content:// URI — and it
+   * runs on the MAIN thread for every overlay and audio clip on every 33 ms playback tick
+   * (VideoPlaybackEngine.syncOverlayPlayers / syncAudioTrackPlayers). That was measurable jank
+   * proportional to the clip count. The verdict is memoized per URI string; entries are dropped
+   * whenever media is relinked (the only operation that can change what a URI points at) and the
+   * map is bounded so a long editing session cannot grow it without limit.
    */
   fun isRealPlayableMedia(context: Context, uriString: String?): Boolean {
     if (uriString.isNullOrBlank()) return false
+    playableVerdictCache[uriString]?.let { return it }
+    val verdict = computeIsRealPlayableMedia(context, uriString)
+    if (playableVerdictCache.size >= PLAYABLE_CACHE_MAX_ENTRIES) playableVerdictCache.clear()
+    playableVerdictCache[uriString] = verdict
+    return verdict
+  }
+
+  /** Drops memoized playability verdicts; call whenever a URI's backing media changes. */
+  fun invalidatePlayableVerdictCache() {
+    playableVerdictCache.clear()
+  }
+
+  private fun computeIsRealPlayableMedia(context: Context, uriString: String): Boolean {
     if (uriString.startsWith("stock://") ||
       uriString.startsWith("sample://") ||
       uriString.startsWith("demo://") ||
@@ -276,6 +301,9 @@ object MediaRelinkManager {
    * Relinks a specific missing media item to a newly provided URI and updates metadata.
    */
   fun relinkClip(context: Context, timeline: Timeline, clipId: String, newUri: String): Timeline {
+    // A relink is the one operation that can change what an existing URI points at: drop every
+    // memoized playability verdict so the next probe re-validates against the new media.
+    playableVerdictCache.clear()
     val meta = MediaMetadataHelper.extractMetadata(context, newUri)
     val newFileName = resolveFileName(context, newUri)
 

@@ -136,12 +136,21 @@ class EffectLayerTargetingTest {
   }
 
   @Test
-  fun photoRemainsUnsupportedForBodyEffects() {
+  fun photoSupportsBodyEffects() {
+    // CORRECTED by the 20-agent compositing audit (Agent 07): a photo VideoClip renders through
+    // the same mask stage chain as video, and its cutout is clip-level (analysed once per clip),
+    // so photo targets support the clip-based mask presets. The old version of this test pinned
+    // the blanket photo refusal that made Body Effects video-only.
     val photo = main.copy(id = "photo", isVideo = false)
     val target = EffectLayerTarget.fromTimeline(Timeline(videoClips = listOf(photo)), photo.id)!!
     val mask = MasterEffectRegistry.findById("body_glowing_double")!!
+    val pose = MasterEffectRegistry.bodyEffects.first { it.processor == EffectProcessorKind.POSE_CANVAS_OVERLAY }
 
-    assertFalse(target.supportsBodyEffect(mask))
-    assertFalse(target.supportsBodyClipEffect)
+    assertTrue(target.supportsBodyEffect(mask))
+    assertTrue(target.supportsBodyClipEffect)
+    assertTrue("pose presets commit on photos too (stills carry detectable landmarks)", target.supportsBodyEffect(pose))
+    // Warp presets still need per-frame video landmarks.
+    val warp = MasterEffectRegistry.bodyEffects.firstOrNull { it.bodyPreset != null }
+    if (warp != null) assertFalse(target.supportsBodyEffect(warp))
   }
 }

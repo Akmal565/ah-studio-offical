@@ -846,6 +846,13 @@ class AsyncFramePipelineEngine(private val context: Context) {
           try { setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0) } catch (_: Exception) {}
         }
         ExportEncoderSpeedHints.applyForFastExport(this, plan.fps)
+      } else {
+        // The relaxed configure retry used to drop the speed hints entirely, so a fallback
+        // export on a flaky device paced at ~1x realtime. Hints are optional keys: a codec
+        // that rejects them ignores them (they never cause a configure failure), so apply
+        // them on the relaxed path too. B-frames stay at the codec default here — the relaxed
+        // path exists precisely because the strict profile was refused.
+        ExportEncoderSpeedHints.applyForFastExport(this, plan.fps)
       }
     }
 

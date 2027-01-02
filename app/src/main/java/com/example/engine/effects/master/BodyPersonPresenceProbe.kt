@@ -62,7 +62,9 @@ object BodyPersonPresenceProbe {
    * could not decide (no frame / detector failure).
    */
   suspend fun probe(context: Context, clip: VideoClip, atSourceMs: Long): Presence? {
-    if (!clip.isVideo) return null
+    // PHOTO targets are probed too: VideoThumbnailManager decodes image URIs directly
+    // (BitmapFactory path) and BlazePose detects on stills via InputImage.fromBitmap — the old
+    // isVideo early-return made every photo-targeted body effect skip the honesty probe.
     // VideoThumbnailManager may return its CACHED bitmap instance — never recycle the result.
     val bmp = try {
       VideoThumbnailManager.getThumbnail(context, clip.uri, atSourceMs, 480, 480, true, clip.rotationDegrees)

@@ -49,11 +49,13 @@ data class EffectLayerTarget(
 
   /**
    * The active clip-based BODY presets are verified on video and compositor-rasterised layers.
-   * `worksOnImage` describes the separate still-image media path and remains false until that
-   * path is verified; a ShapeClip/StickerClip is not a photo VideoClip.
+   * PHOTO clips are included too (20-agent compositing audit, Agent 07): a photo VideoClip
+   * renders through the same mask stage chain as video, and its cutout is clip-level (analysed
+   * once per clip, not per frame), so the still-image media path is a real pipeline, not an
+   * unverified one. A ShapeClip/StickerClip is not a photo VideoClip.
    */
   val supportsBodyClipEffect: Boolean
-    get() = isVideo || kind == EffectLayerKind.SHAPE || kind == EffectLayerKind.STICKER
+    get() = isVideo || isImage || kind == EffectLayerKind.SHAPE || kind == EffectLayerKind.STICKER
 
   /** Shapes and stickers have a useful alpha/content mask even when no person is present. */
   val supportsContentMask: Boolean
@@ -62,12 +64,12 @@ data class EffectLayerTarget(
   /**
    * Whether this exact layer can execute [definition]. The layer-wide BODY capability above is
    * deliberately broader: mask FX can use layer alpha, while landmark overlays still need a real
-   * video or character-sticker detection source. Keeping the definition in this check prevents a
-   * successful commit from becoming a silent no-op on an arbitrary geometric shape.
+   * video, photo, or character-sticker detection source. Keeping the definition in this check
+   * prevents a successful commit from becoming a silent no-op on an arbitrary geometric shape.
    */
   fun supportsBodyEffect(definition: MasterEffectDefinition): Boolean = when {
     definition.bodyPreset != null || definition.processor == EffectProcessorKind.POSE_MESH_WARP -> isVideo
-    definition.processor == EffectProcessorKind.POSE_CANVAS_OVERLAY -> isVideo || isHumanCharacterSticker
+    definition.processor == EffectProcessorKind.POSE_CANVAS_OVERLAY -> isVideo || isImage || isHumanCharacterSticker
     definition.processor == EffectProcessorKind.BODY_SEGMENTATION_FX -> supportsBodyClipEffect
     else -> false
   }

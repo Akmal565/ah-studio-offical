@@ -124,10 +124,19 @@ Java_com_example_engine_composition_gpu_NativeRenderBridge_nativeOnContextLost(J
 extern "C" JNIEXPORT void JNICALL
 Java_com_example_engine_composition_gpu_NativeRenderBridge_nativeRelease(JNIEnv* env, jobject, jlong handle) {
     auto* engine = getEngine(handle);
-    if (engine && engine->isInitialized() && !getCurrentEngine(env, handle)) return;
-    if (engine) {
-        engine->release();
-        delete engine;
-        LOGI("Native Engine instance %p cleanly released", engine);
+    if (!engine) return;
+    if (engine->isInitialized()) {
+        // Kotlin owns EGL. When its context is no longer current (release after the GL thread
+        // is gone) the context owns the GL resources and frees them itself; reset the handles
+        // instead of issuing GL calls on a dead context. The C++ instance MUST be deleted on
+        // every path — the old early-return here (getCurrentEngine also THROWS when no context
+        // is current, skipping the delete) leaked the native allocation permanently.
+        if (engine->hasCurrentContext()) {
+            engine->release();
+        } else {
+            engine->onContextLost();
+        }
     }
+    LOGI("Native Engine instance %p cleanly released", engine);
+    delete engine;
 }
